@@ -1,0 +1,127 @@
+---
+title: Interface Segregation
+description: Give each client a small interface with only the methods it uses, instead of one large interface for everyone.
+icon: Scissors
+level: intermediate
+related:
+  - /oop/building-blocks/interfaces
+  - /solid/liskov-substitution
+  - /design-patterns/structural/adapter
+---
+
+## In one line
+
+No class should be forced to depend on methods it doesn't use.
+
+## Why it matters
+
+A smart home app has a `Device` interface with `turnOff()` and `batteryLevel()`. A wireless speaker fits. A lamp that plugs into the wall has no battery.
+
+So `Lamp::batteryLevel()` returns 100, because it has to return something. The battery screen then shows a full battery for a lamp that has none. Every method you add to `Device` forces the same choice on each device.
+
+## How it works
+
+Design an interface from the side of the code that uses it, which is called the **client**. Ask what each client needs:
+
+- The "leave home" button needs to turn things off.
+- The battery screen needs a battery level.
+
+Each need becomes a small interface. A class implements the ones that apply, and PHP allows as many as you like.
+
+This often repairs a [Liskov Substitution](/solid/liskov-substitution) problem too. A class needs no fake methods when it can leave out the interface.
+
+If the large interface comes from a library, you can't split it. Write a small one of your own and put an [Adapter](/design-patterns/structural/adapter) between the two.
+
+## Example
+
+`batteryReport()` accepts only devices that have a battery, so a lamp can't get there by accident.
+
+```php title="devices.php"
+<?php
+
+declare(strict_types=1);
+
+interface Switchable
+{
+    public function turnOff(): string;
+}
+
+interface HasBattery
+{
+    public function batteryLevel(): int;
+}
+
+final class Lamp implements Switchable
+{
+    public function turnOff(): string
+    {
+        return 'Lamp off';
+    }
+}
+
+final readonly class Speaker implements Switchable, HasBattery
+{
+    public function __construct(private int $battery) {}
+
+    public function turnOff(): string
+    {
+        return 'Speaker off';
+    }
+
+    public function batteryLevel(): int
+    {
+        return $this->battery;
+    }
+}
+
+function leaveHome(Switchable ...$devices): string
+{
+    return implode(', ', array_map(fn (Switchable $device) => $device->turnOff(), $devices));
+}
+
+function batteryReport(HasBattery $device): string
+{
+    return $device->batteryLevel() < 20 ? 'Charge soon' : 'Battery fine';
+}
+
+$speaker = new Speaker(battery: 15);
+
+echo leaveHome(new Lamp(), $speaker), "\n";
+echo batteryReport($speaker), "\n";
+```
+
+```text title="Output"
+Lamp off, Speaker off
+Charge soon
+```
+
+## Trade-offs
+
+- Classes contain no fake methods, and a test double needs only the methods that the client calls.
+- There are more interfaces to name and find.
+
+## Common mistakes
+
+- **Splitting down to one method every time.** Size is not the goal. An interface with five methods is fine if its clients need all five.
+- **Copying a class's public methods into an interface.** That describes the class, not what a client needs.
+- **Leaving empty methods in place.** An empty body or a made-up return value is the clearest sign that an interface is too wide.
+
+## Quick recall
+
+<Recall q="Who should decide what goes into an interface, the class that implements it or the code that uses it?">
+
+The code that uses it. The interface should list what that client needs and nothing more.
+
+</Recall>
+
+<Recall q="A class returns a made-up value to satisfy an interface. What does that tell you?">
+
+The interface is too wide. The method belongs in a separate interface that this class doesn't implement.
+
+</Recall>
+
+<Recall q="How is this different from single responsibility?">
+
+Single responsibility is about why a class changes. Interface segregation is about what its clients are forced to know. One class can serve several small interfaces.
+
+</Recall>
