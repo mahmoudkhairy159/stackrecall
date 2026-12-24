@@ -1,0 +1,13 @@
+{
+  "title": "Database design",
+  "description": "Turning requirements into tables that keep data correct.",
+  "pages": [
+    "entity-relationship-modelling",
+    "keys",
+    "relationships",
+    "normalization",
+    "denormalization",
+    "constraints",
+    "..."
+  ]
+}

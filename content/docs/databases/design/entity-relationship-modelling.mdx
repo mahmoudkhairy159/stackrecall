@@ -1,0 +1,142 @@
+---
+title: Entity-Relationship Modelling
+description: Listing the things a system stores and how they connect, before you create any table.
+icon: Network
+level: beginner
+related:
+  - /databases/design/relationships
+  - /databases/design/keys
+  - /databases/design/normalization
+---
+
+## In one line
+
+An entity-relationship (ER) model names the things you store, their attributes and how they relate, so that the tables follow from it.
+
+## Why it matters
+
+A vet clinic starts with one `pets` table that has an `owner_phone` column and a `last_visit` column. Then an owner brings a second pet, and the phone number is stored twice. Then the vet asks for the visit before last, and there is nowhere to find it.
+
+Both problems come from missing entities: the owner and the visit. Moving a box in a sketch takes a minute. Splitting a table that already holds data takes a migration.
+
+## How it works
+
+Work through the requirements in this order:
+
+1. **Entities** are the things you must remember, usually nouns: owner, pet, visit. Each becomes a table.
+2. **Attributes** are facts about one entity: a pet's name, a visit's date. Each becomes a column.
+3. **Relationships** are verbs between entities: an owner *has* pets, a pet *makes* visits.
+4. **Cardinality** says how many on each side. Ask it in both directions: how many pets can an owner have, and how many owners can a pet have?
+
+```mermaid
+erDiagram
+  OWNER ||--o{ PET : has
+  PET ||--o{ VISIT : makes
+  OWNER {
+    int id
+    string name
+    string phone
+  }
+  PET {
+    int id
+    int owner_id
+    string name
+  }
+  VISIT {
+    int id
+    int pet_id
+    date visited_on
+    string reason
+  }
+```
+
+`||` means exactly one, and `o{` means zero or more. So one owner has any number of pets, and each pet has one owner.
+
+## Example
+
+The diagram turned into tables. The "many" side of each relationship holds the ID of the "one" side.
+
+```php title="clinic.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec(<<<'SQL'
+    CREATE TABLE owners (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL
+    );
+    CREATE TABLE pets (
+        id INTEGER PRIMARY KEY,
+        owner_id INTEGER NOT NULL REFERENCES owners (id),
+        name TEXT NOT NULL
+    );
+    CREATE TABLE visits (
+        id INTEGER PRIMARY KEY,
+        pet_id INTEGER NOT NULL REFERENCES pets (id),
+        visited_on TEXT NOT NULL,
+        reason TEXT NOT NULL
+    );
+    INSERT INTO owners VALUES (1, 'Lena', '555-0101');
+    INSERT INTO pets VALUES (1, 1, 'Biscuit'), (2, 1, 'Olive');
+    INSERT INTO visits VALUES
+        (1, 1, '2026-01-12', 'vaccination'),
+        (2, 1, '2026-03-02', 'limping'),
+        (3, 2, '2026-03-02', 'check-up');
+    SQL);
+
+$visits = $db->query(<<<'SQL'
+    SELECT visits.visited_on, pets.name AS pet, visits.reason, owners.phone
+    FROM visits
+    JOIN pets ON pets.id = visits.pet_id
+    JOIN owners ON owners.id = pets.owner_id
+    ORDER BY visits.id
+    SQL);
+
+foreach ($visits->fetchAll(PDO::FETCH_ASSOC) as $visit) {
+    echo implode(' | ', $visit), "\n";
+}
+```
+
+```text title="Output"
+2026-01-12 | Biscuit | vaccination | 555-0101
+2026-03-02 | Biscuit | limping | 555-0101
+2026-03-02 | Olive | check-up | 555-0101
+```
+
+The phone number is stored once, and every visit is kept.
+
+## Trade-offs
+
+- A model takes time before you see working software, but it is the cheapest place to find a missing entity.
+- Model what the current requirements need. Entities added "for later" become tables that nobody fills.
+- For two or three obvious tables, a list on paper is enough.
+
+## Common mistakes
+
+- **Storing a thing as a column.** If it has facts of its own or can occur more than once, like a visit, it is an entity.
+- **Asking about cardinality in one direction only.** If a pet can have two owners, `owner_id` on `pets` is wrong and you need a third table.
+- **Modelling screens.** A form that shows an owner and a pet together is still two entities.
+
+## Quick recall
+
+<Recall q="How do you decide whether something is an entity or an attribute?">
+
+If it has its own facts, or can occur many times for one parent, it is an entity. A single fact about something else is an attribute.
+
+</Recall>
+
+<Recall q="Which two questions give you the cardinality between pets and owners?">
+
+How many pets can one owner have, and how many owners can one pet have?
+
+</Recall>
+
+<Recall q="In a one-to-many relationship, which table holds the foreign key?">
+
+The table on the "many" side. Each pet row stores one `owner_id`.
+
+</Recall>
