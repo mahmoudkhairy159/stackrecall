@@ -1,0 +1,127 @@
+---
+title: Dependency Injection
+description: Pass an object the things it needs from outside, so it doesn't create or look them up itself.
+icon: Syringe
+level: beginner
+related:
+  - /solid/dependency-inversion
+  - /oop/relationships/coupling-and-cohesion
+  - /laravel/core/service-container
+---
+
+## In one line
+
+A class asks for what it needs, usually in its constructor, and someone else supplies it.
+
+## Why it matters
+
+A `TrialChecker` decides whether a trial has ended. Inside, it calls `new DateTimeImmutable()` to get the current time.
+
+Now the result of a test depends on the day you run it. You can't ask "what happens on 10 March?" without changing the class. The dependency is also hidden: nothing outside the class shows that it reads the time.
+
+## How it works
+
+A **dependency** is an object that a class needs to do its job. Injecting it means passing it in:
+
+- **Constructor injection** is the default. The constructor lists everything the class needs.
+- **Method injection** passes the dependency to a single method, when only that call needs it.
+
+Something has to create the objects and connect them. Do that in one place, near the start of the program.
+
+Three terms are easy to mix up:
+
+| Term | What it is |
+| --- | --- |
+| Dependency injection | A technique: pass dependencies in |
+| [Dependency inversion](/solid/dependency-inversion) | A principle: business code depends on abstractions, not on technical details |
+| IoC container | A tool: it creates objects and injects their dependencies for you |
+
+The technique works without the other two. In Laravel, the tool is the [service container](/laravel/core/service-container).
+
+## Example
+
+The clock is passed in, so the example can choose the date.
+
+```php title="trial.php"
+<?php
+
+declare(strict_types=1);
+
+interface Clock
+{
+    public function now(): DateTimeImmutable;
+}
+
+final class SystemClock implements Clock
+{
+    public function now(): DateTimeImmutable
+    {
+        return new DateTimeImmutable();
+    }
+}
+
+final readonly class FixedClock implements Clock
+{
+    public function __construct(private string $time) {}
+
+    public function now(): DateTimeImmutable
+    {
+        return new DateTimeImmutable($this->time);
+    }
+}
+
+final readonly class TrialChecker
+{
+    public function __construct(private Clock $clock) {}
+
+    public function hasEnded(DateTimeImmutable $endsAt): bool
+    {
+        return $this->clock->now() >= $endsAt;
+    }
+}
+
+$endsAt = new DateTimeImmutable('2026-03-10');
+
+// The live application would pass new SystemClock() here.
+foreach (['2026-03-09', '2026-03-10'] as $today) {
+    $checker = new TrialChecker(new FixedClock($today));
+    echo $today, ': ', $checker->hasEnded($endsAt) ? 'ended' : 'active', "\n";
+}
+```
+
+```text title="Output"
+2026-03-09: active
+2026-03-10: ended
+```
+
+## Trade-offs
+
+- Dependencies become visible and easy to replace, above all in tests.
+- Whoever creates the object must supply everything. In a large application a container can take over that work.
+- Simple data objects, such as a date or an order line, don't need injecting. Create them with `new`.
+
+## Common mistakes
+
+- **Injecting the container.** A class that fetches things from the container hides its dependencies again. This is called a service locator.
+- **Adding an interface for every class.** Injecting a concrete class works too. Add an interface when you need a second implementation or want to shield business code from a detail.
+- **Ignoring a long constructor.** Eight dependencies usually mean that the class does too much.
+
+## Quick recall
+
+<Recall q="Can you use dependency injection without a container?">
+
+Yes. Passing an object to a constructor is dependency injection. A container only automates it.
+
+</Recall>
+
+<Recall q="You inject a concrete MySQL repository into an order service. Is that injection, inversion or both?">
+
+Only injection. The service still depends on a technical detail. For inversion it would depend on an abstraction that fits its own needs.
+
+</Recall>
+
+<Recall q="Why is receiving the container in a constructor a problem?">
+
+The constructor no longer shows what the class really needs. You have to read the whole class to find out.
+
+</Recall>
