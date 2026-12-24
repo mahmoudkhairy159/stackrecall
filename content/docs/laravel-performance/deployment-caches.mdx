@@ -1,0 +1,91 @@
+---
+title: Deployment caches
+description: Prepare config, routes, events and views once per deploy, so requests don't repeat that work.
+icon: Rocket
+level: beginner
+related:
+  - /laravel/core/request-lifecycle
+  - /laravel/architecture/queues-and-jobs
+  - /laravel-performance/octane
+---
+
+## In one line
+
+`php artisan optimize` prepares files that Laravel would otherwise read and process again on every request.
+
+## Why it matters
+
+Every request starts the framework. It reads each config file, registers every route and finds the event listeners. The result only changes when you deploy, so doing it per request is wasted time. These caches remove it with one command.
+
+They also cause a well-known surprise: after `config:cache`, calls to `env()` in your code start to return `null`.
+
+## How it works
+
+`php artisan optimize` runs four commands:
+
+| Command | What it saves |
+|---|---|
+| `config:cache` | All config files merged into one |
+| `route:cache` | All routes, ready to load |
+| `event:cache` | Which listener belongs to which event |
+| `view:cache` | Blade templates compiled to PHP |
+
+**To see it,** run `php artisan about`. Its cache section shows which of these are cached.
+
+Once the config is cached, Laravel no longer loads `.env`. So `env()` belongs only in config files. Everywhere else, read the value with `config()`.
+
+## Example
+
+```php title="config/services.php"
+'weather' => [
+    'key' => env('WEATHER_API_KEY'),
+    'timeout' => 5,
+],
+```
+
+```php title="app/Services/WeatherClient.php"
+$key = env('WEATHER_API_KEY');         // null once the config is cached
+$key = config('services.weather.key'); // works in both cases
+```
+
+The Laravel part of a deploy script:
+
+```bash title="deploy.sh"
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+php artisan optimize
+php artisan reload
+```
+
+`reload` stops long-running processes such as queue workers and Octane, which still hold the old code. A process monitor such as Supervisor must start them again.
+
+## Common mistakes
+
+- **Running `optimize` on your own machine.** Your next config or route change then seems to do nothing. `php artisan optimize:clear` fixes that.
+- **Running `optimize:clear` on the live server.** It also empties the default cache store, so all cached data has to be rebuilt. Running `optimize` again replaces the old files.
+- **Changing `.env` on the server and stopping there.** The cached config still has the old value. Run `php artisan config:cache` again.
+
+## Quick recall
+
+<Recall q="A key works locally, but env() returns null in production. Why?">
+
+The config is cached there, so `.env` isn't loaded. Read the value in a config file and use `config()` in the code.
+
+</Recall>
+
+<Recall q="You added a route on the server and get a 404. What is a likely cause?">
+
+The route cache is from before the change. Run `route:cache` or `optimize` again.
+
+</Recall>
+
+<Recall q="Why restart queue workers after a deploy?">
+
+They keep running with the code they loaded at the start. Only a new process loads the new version.
+
+</Recall>
+
+## Further reading
+
+- [Deployment: Optimization](https://laravel.com/docs/13.x/deployment#optimization)
+- [Reloading services](https://laravel.com/docs/13.x/deployment#reloading-services)
