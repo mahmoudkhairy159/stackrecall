@@ -1,0 +1,99 @@
+---
+title: API resources
+description: A class that decides exactly which fields of a model appear in a JSON response, and under which names.
+icon: Braces
+level: intermediate
+related:
+  - /laravel/eloquent/relationships
+  - /laravel-performance/n-plus-one-queries
+  - /laravel/core/routing
+---
+
+## In one line
+
+An API resource is a layer between a model and its JSON, where you list the fields that clients get.
+
+## Why it matters
+
+Returning a model directly sends every column that isn't hidden. Add an `internal_notes` column next month and it is public the same day. Rename a column and every client breaks. A resource makes the response a decision instead of a side effect of the table.
+
+## How it works
+
+- `php artisan make:resource OrderResource` creates a class with a `toArray()` method.
+- Inside it, `$this` gives access to the model's properties.
+- `new OrderResource($order)` wraps one model. `OrderResource::collection($orders)` wraps many. Passed a paginator, it adds `links` and `meta` to the response.
+- The output sits under a `data` key by default.
+- `whenLoaded('user')` includes a relationship only if the query already loaded it. The resource never triggers a query by accident.
+
+## Example
+
+Adapted from [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks). Both relationships are optional here.
+
+```php title="app/Http/Resources/OrderResource.php"
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+class OrderResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->id,
+            'order_number' => $this->order_number,
+            'total_amount' => $this->total_amount,
+            'status' => $this->status,
+            'created_at' => $this->created_at,
+            'customer' => $this->whenLoaded('user', fn () => [
+                'id' => $this->user->id,
+                'name' => $this->user->name,
+            ]),
+            'items' => OrderItemResource::collection($this->whenLoaded('items')),
+        ];
+    }
+}
+```
+
+```php title="app/Http/Controllers/OrderController.php"
+public function index(Request $request)
+{
+    $orders = $request->user()->orders()->with('items')->latest()->paginate(20);
+
+    return OrderResource::collection($orders);
+}
+```
+
+The list has `items` but no `customer` key, because `user` wasn't loaded.
+
+## Common mistakes
+
+- **Reading a relationship directly.** `$this->user->name` in a list runs one query per row. Use `whenLoaded()` and load it in the controller.
+- **Queries or business rules in `toArray()`.** A resource only shapes data. Prepare the data before you pass it in.
+- **Returning the model "for now".** Clients start to depend on every field, and removing one later breaks them.
+
+## Quick recall
+
+<Recall q="What goes wrong when a controller returns the model itself?">
+
+The JSON follows the table. New columns leak out and renamed columns break clients.
+
+</Recall>
+
+<Recall q="What does whenLoaded do if the relationship was not loaded?">
+
+It leaves the key out of the response. No query runs.
+
+</Recall>
+
+<Recall q="Who decides whether a response contains the order items?">
+
+The controller, by loading the relationship or not. The resource only describes how items look.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: API resources](https://laravel.com/docs/13.x/eloquent-resources)

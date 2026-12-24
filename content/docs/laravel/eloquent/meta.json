@@ -1,0 +1,13 @@
+{
+  "title": "Eloquent and data",
+  "description": "Working with the database and shaping what you return.",
+  "pages": [
+    "models",
+    "relationships",
+    "scopes-and-casts",
+    "collections",
+    "migrations",
+    "api-resources",
+    "..."
+  ]
+}
