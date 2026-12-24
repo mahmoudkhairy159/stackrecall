@@ -1,0 +1,115 @@
+---
+title: RxJS
+description: RxJS handles values that arrive over time, such as keystrokes, and lets you control how they are processed.
+icon: Radio
+level: intermediate
+related:
+  - /angular/components/signals
+  - /angular/services/http-client
+  - /angular/services/dependency-injection
+---
+
+## In one line
+
+An **Observable** is a stream of values over time. RxJS gives you **operators** to filter, delay and combine those values.
+
+## Why it matters
+
+A search box should wait until the user stops typing, skip a repeated term, and ignore the slow response to an old term. Written with timers and flags, this takes a lot of code and is easy to get wrong. In RxJS each rule is one line.
+
+## How it works
+
+Nothing happens until you **subscribe**. Values then flow through the operators you listed in `pipe()`.
+
+A few operators cover most needs:
+
+| Operator | What it does |
+|---|---|
+| `map` | Changes each value |
+| `filter` | Lets some values through |
+| `debounceTime(300)` | Waits for a 300 ms pause |
+| `distinctUntilChanged` | Skips a value equal to the last one |
+| `switchMap` | Starts new work and cancels the previous |
+| `catchError` | Replaces an error with another stream |
+
+Two functions connect streams to signals: `toObservable(signal)` and `toSignal(observable)`. `toSignal` subscribes for you, and unsubscribes when the component is destroyed.
+
+**Signal or Observable?** Use a signal for a value you have now, such as a selected tab. Use an Observable when timing matters: pauses, cancellation, a WebSocket.
+
+## Example
+
+```ts title="src/app/city-search.ts"
+import { HttpClient } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
+
+@Component({
+  selector: 'app-city-search',
+  template: `
+    <label>City <input #box (input)="term.set(box.value)" /></label>
+    <ul>
+      @for (city of cities(); track city) {
+        <li>{{ city }}</li>
+      }
+    </ul>
+  `,
+})
+export class CitySearch {
+  private readonly http = inject(HttpClient);
+
+  protected readonly term = signal('');
+
+  protected readonly cities = toSignal(
+    toObservable(this.term).pipe(
+      map((term) => term.trim()),
+      debounceTime(300),
+      distinctUntilChanged(),
+      switchMap((term) =>
+        term === ''
+          ? of([])
+          : this.http
+              .get<string[]>('/api/cities', { params: { q: term } })
+              .pipe(catchError(() => of([]))),
+      ),
+    ),
+    { initialValue: [] },
+  );
+}
+```
+
+`catchError` sits on the inner request. On the outer stream, the first failed request would end the search for good.
+
+If you only need to load data when a signal changes, `httpResource` does it with less code.
+
+## Common mistakes
+
+- **Subscribing without unsubscribing.** A stream that never ends keeps running after the component is gone. Use `toSignal`, or add `takeUntilDestroyed()`.
+- **Subscribing inside `subscribe`.** You lose cancellation and error handling. Use `switchMap`.
+- **Using `switchMap` for saves.** A second click cancels the first request. Use `concatMap` to run them in order.
+
+## Quick recall
+
+<Recall q="A user types quickly and an old response arrives last. Which operator prevents the wrong result?">
+
+`switchMap`. It cancels the previous request when a new term arrives.
+
+</Recall>
+
+<Recall q="Why put catchError inside switchMap rather than after it?">
+
+An error ends the stream it reaches. Inside, only that request ends and the search keeps working.
+
+</Recall>
+
+<Recall q="Would you hold the open or closed state of a menu in a signal or an Observable?">
+
+A signal. It is a current value, and timing plays no part.
+
+</Recall>
+
+## Further reading
+
+- [RxJS interop with signals](https://angular.dev/ecosystem/rxjs-interop)
+- [Unsubscribing with `takeUntilDestroyed`](https://angular.dev/ecosystem/rxjs-interop/take-until-destroyed)
+- [RxJS operators](https://rxjs.dev/guide/operators)
