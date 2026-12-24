@@ -1,0 +1,117 @@
+---
+title: Coupling and Cohesion
+description: Coupling is how much classes depend on each other, and cohesion is how well the parts of one class belong together.
+icon: Magnet
+level: beginner
+related:
+  - /solid/single-responsibility
+  - /oop/relationships/dependency-injection
+  - /oop/principles/encapsulation
+---
+
+## In one line
+
+Aim for low coupling between classes and high cohesion inside each one.
+
+## Why it matters
+
+A gym's `CheckInDesk` reads a member's expiry date and compares it with today to decide who may enter. The mobile app does the same comparison.
+
+Then members get a grace period of three days. You update the desk and miss the app, so the app shows "expired" to members whom the desk lets in. The rule is scattered, and both classes depend on how a membership stores its data.
+
+## How it works
+
+**Coupling** is how much one class must know about another. From tight to loose:
+
+1. Reading or changing another object's internal data.
+2. Calling methods of a concrete class.
+3. Calling methods of a small interface.
+
+**Cohesion** is how closely the parts of one class are related. In a cohesive class, the methods work on the same data for the same purpose. A `Utils` class with date, text and email helpers has low cohesion.
+
+The two affect each other. Move a rule next to the data it uses, and cohesion goes up. Other classes then stop needing that data, so coupling goes down.
+
+## Example
+
+The expiry rule sits in `Membership`, beside the date it needs. The other classes ask a question and never see the date.
+
+```php title="membership.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Membership
+{
+    private const int GRACE_DAYS = 3;
+
+    public function __construct(private DateTimeImmutable $expiresOn) {}
+
+    public function allowsEntryOn(DateTimeImmutable $day): bool
+    {
+        return $day <= $this->expiresOn->modify('+' . self::GRACE_DAYS . ' days');
+    }
+}
+
+final class CheckInDesk
+{
+    public function greet(Membership $membership, DateTimeImmutable $day): string
+    {
+        return $membership->allowsEntryOn($day) ? 'Welcome' : 'Please renew';
+    }
+}
+
+final class MobileApp
+{
+    public function badge(Membership $membership, DateTimeImmutable $day): string
+    {
+        return $membership->allowsEntryOn($day) ? 'active' : 'expired';
+    }
+}
+
+$membership = new Membership(new DateTimeImmutable('2026-05-10'));
+$desk = new CheckInDesk();
+$app = new MobileApp();
+
+foreach (['2026-05-13', '2026-05-14'] as $date) {
+    $day = new DateTimeImmutable($date);
+    echo $date, ': ', $desk->greet($membership, $day), ', ', $app->badge($membership, $day), "\n";
+}
+```
+
+```text title="Output"
+2026-05-13: Welcome, active
+2026-05-14: Please renew, expired
+```
+
+A new grace period is now a change to one constant.
+
+## Trade-offs
+
+- Zero coupling is impossible. Classes that work together must know something about each other. Keep it small.
+- Interfaces and events loosen coupling, but make it harder to follow what calls what. Use them where change is likely.
+
+## Common mistakes
+
+- **Splitting too far.** If you cut one class into five that always change together, you lower cohesion and add coupling.
+- **Collecting leftovers in a helper class.** `Helpers` and `Utils` keep growing, because nothing looks out of place there.
+- **Hiding coupling in an array.** If you pass `$data['expires']` around, every reader still depends on that key.
+
+## Quick recall
+
+<Recall q="What is the difference between coupling and cohesion?">
+
+Coupling is about the links between classes. Cohesion is about how well the contents of one class belong together.
+
+</Recall>
+
+<Recall q="Why does moving a rule next to its data improve both?">
+
+The class gains a method that belongs to its data, so cohesion rises. Other classes no longer need that data, so coupling falls.
+
+</Recall>
+
+<Recall q="Two classes always change in the same commit. What might that tell you?">
+
+They are tightly coupled. A rule may be spread over both, or they may really be one class.
+
+</Recall>
