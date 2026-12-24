@@ -1,0 +1,115 @@
+---
+title: Abstraction
+description: Offer a few simple operations, so callers can use an object without knowing how it does the work.
+icon: Layers
+level: beginner
+related:
+  - /oop/principles/encapsulation
+  - /oop/building-blocks/interfaces
+  - /design-patterns/structural/facade
+---
+
+## In one line
+
+Show what an object can do, and leave out how it does it.
+
+## Why it matters
+
+Suppose your app makes short links. If each page creates the code and stores the link itself, every page must know all the steps. When a step changes, you edit every page.
+
+With an abstraction, a page asks for a short link and gets one. That is all it needs to know.
+
+## How it works
+
+Start from the caller, the code that uses your object. Ask what it wants to achieve, and make that the method: `shorten($url)`. Everything the caller doesn't need to know stays inside.
+
+You use abstractions all the time. `sort($names)` sorts an array, and you never need to know which algorithm it uses.
+
+Abstraction and encapsulation are easy to mix up:
+
+| | Abstraction | Encapsulation |
+|---|---|---|
+| Question | What does the caller need to know? | How may the data change? |
+| Goal | Simple to use | Always valid |
+| How | Choose a few clear operations | Make data private and check changes |
+
+Most good classes do both.
+
+## Example
+
+Callers see two operations. The counter, the code format and the storage are details.
+
+```php title="short-links.php"
+<?php
+
+declare(strict_types=1);
+
+class ShortLinks
+{
+    private int $nextId = 1000;
+    private array $urls = [];
+
+    public function shorten(string $url): string
+    {
+        $code = $this->makeCode();
+        $this->urls[$code] = $url;
+
+        return $code;
+    }
+
+    public function find(string $code): ?string
+    {
+        return $this->urls[$code] ?? null;
+    }
+
+    // Writes the number with digits and letters, which makes it shorter.
+    private function makeCode(): string
+    {
+        return base_convert((string) $this->nextId++, 10, 36);
+    }
+}
+
+$links = new ShortLinks();
+$code = $links->shorten('https://example.com/a-very-long-address');
+
+echo $code, "\n";
+echo $links->find($code), "\n";
+```
+
+```text title="Output"
+rs
+https://example.com/a-very-long-address
+```
+
+You could switch to random codes, and the code that calls `shorten()` and `find()` would stay the same.
+
+## Trade-offs
+
+- Callers get simpler, and you can change the inside without touching them.
+- Each layer is one more place to look when you search for a bug.
+- Don't add a layer that hides nothing. A method that only calls another method with the same arguments makes nothing simpler.
+
+## Common mistakes
+
+- **Leaking details in names.** `saveToMysql()` tells callers how it works. `save()` tells them what it does.
+- **Making callers follow steps.** If they must call `connect()`, `prepare()` and `send()` in that order, offer one method that does all three.
+
+## Quick recall
+
+<Recall q="How do abstraction and encapsulation differ?">
+
+Abstraction decides what callers see, to keep the object simple to use. Encapsulation controls how data changes, to keep the object valid.
+
+</Recall>
+
+<Recall q="How can you tell that a method name leaks details?">
+
+It would have to change if you changed how the method works. `saveToMysql()` is wrong once you move to another database.
+
+</Recall>
+
+<Recall q="When does an extra layer not help?">
+
+When it hides nothing. The caller still needs to know the same things, and there is one more place to look.
+
+</Recall>
