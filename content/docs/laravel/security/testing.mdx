@@ -1,0 +1,111 @@
+---
+title: Testing
+description: Sending requests to your application from code, and checking the response and the database.
+icon: FlaskConical
+level: intermediate
+related:
+  - /laravel/security/authorization
+  - /laravel/core/validation
+  - /laravel/core/facades
+---
+
+## In one line
+
+A feature test sends a request to your application in memory, then checks the response and what was saved.
+
+## Why it matters
+
+You change a middleware and one admin page becomes public. Nobody clicks through every page after each change, so nobody notices. A test that runs in under a second would have.
+
+Tests matter most where a mistake is quiet: permissions, money and data that must not be lost.
+
+## How it works
+
+- **Feature tests** in `tests/Feature` start Laravel and test a whole request: route, middleware, validation, controller and database. Write mostly these.
+- **Unit tests** in `tests/Unit` test one class without starting Laravel. Use them for logic such as a price calculation.
+
+The tools you need most:
+
+- `$this->get()` and `$this->postJson()` send a request without a web server.
+- `$this->actingAs($user)` logs a user in for the test.
+- **Factories**, such as `User::factory()->create()`, create test records.
+- The `RefreshDatabase` trait gives each test a clean database.
+- `assertOk()`, `assertForbidden()` and `assertDatabaseHas()` check the result.
+
+A new application uses an in-memory SQLite database for tests, set in `phpunit.xml`. Run the tests with `php artisan test`.
+
+For each endpoint, cover the success case, a visitor, a user without permission and invalid data. Don't test Laravel itself, such as whether the `email` rule works.
+
+## Example
+
+The first test is adapted from [laravel-admin-dashboard-starter](https://github.com/mahmoudkhairy159/laravel-admin-dashboard-starter). It proves that the admin pages are closed to visitors.
+
+```php title="tests/Feature/DashboardAccessTest.php"
+public function test_dashboard_and_settings_require_authentication(): void
+{
+    foreach (['/admin/dashboard', '/admin/settings'] as $url) {
+        $this->get($url)->assertRedirect('/admin/login');
+        $this->getJson($url)->assertUnauthorized();
+    }
+}
+```
+
+The second checks a rule about data: a user can't edit someone else's ticket.
+
+```php title="tests/Feature/UpdateTicketTest.php"
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Ticket;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class UpdateTicketTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_user_cannot_edit_the_ticket_of_someone_else(): void
+    {
+        $ticket = Ticket::factory()->create(['subject' => 'Broken login']);
+
+        $this->actingAs(User::factory()->create())
+            ->putJson("/api/tickets/{$ticket->id}", ['subject' => 'Changed'])
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('tickets', ['id' => $ticket->id, 'subject' => 'Broken login']);
+    }
+}
+```
+
+## Common mistakes
+
+- Testing only the success case. The bugs that hurt are usually in what should be refused.
+- Calling real services. Use `Http::fake()`, `Mail::fake()` or `Queue::fake()`.
+- Running tests with a cached configuration. Laravel then ignores `phpunit.xml`, and `RefreshDatabase` can wipe your development database. Run `php artisan config:clear` first.
+
+## Quick recall
+
+<Recall q="Why does the ticket test check the database after it has checked for a 403?">
+
+The code could save the change and still return a 403. The database check proves that nothing changed.
+
+</Recall>
+
+<Recall q="Which kind of test catches a missing auth middleware, and why?">
+
+A feature test, because it sends a request through the routes and middleware. A unit test calls the class directly.
+
+</Recall>
+
+<Recall q="Two tests pass alone but fail together. Which trait is probably missing?">
+
+`RefreshDatabase`. One test leaves rows behind that the other doesn't expect.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Testing](https://laravel.com/docs/13.x/testing)
+- [Laravel docs: HTTP Tests](https://laravel.com/docs/13.x/http-tests)
