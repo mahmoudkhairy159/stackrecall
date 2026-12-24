@@ -1,0 +1,11 @@
+{
+  "title": "The four principles",
+  "description": "The ideas that the rest of OOP builds on.",
+  "pages": [
+    "encapsulation",
+    "abstraction",
+    "inheritance",
+    "polymorphism",
+    "..."
+  ]
+}

@@ -1,0 +1,116 @@
+---
+title: Encapsulation
+description: An object guards its own data, so the data can only change in ways that keep it valid.
+icon: LockKeyhole
+level: beginner
+related:
+  - /oop/foundations/visibility
+  - /oop/principles/abstraction
+  - /oop/advanced/immutability-and-value-objects
+---
+
+## In one line
+
+Keep an object's data private, and let it change only through methods that check the rules.
+
+## Why it matters
+
+A garage has 2 spaces. If the number of parked cars is public, any code can write `$garage->cars = 50` or `$garage->cars = -1`. Every place that changes the number has to remember the rule, and sooner or later one forgets.
+
+With encapsulation, the rule lives in one place. If the number is ever wrong, you know which class to look in.
+
+## How it works
+
+1. Make the data `private`.
+2. Offer methods named after what happens: `enter()` and `leave()`, not `setCars()`.
+3. Check the rule inside those methods, and refuse a change that breaks it.
+
+[Visibility](/oop/foundations/visibility) is the tool. Encapsulation is what you use it for: an object that can't end up in a wrong state.
+
+## Example
+
+```php title="garage.php"
+<?php
+
+declare(strict_types=1);
+
+class Garage
+{
+    private int $cars = 0;
+
+    public function __construct(private int $spaces) {}
+
+    public function enter(): void
+    {
+        if ($this->cars === $this->spaces) {
+            throw new RuntimeException('The garage is full.');
+        }
+        $this->cars++;
+    }
+
+    public function leave(): void
+    {
+        if ($this->cars === 0) {
+            throw new RuntimeException('The garage is empty.');
+        }
+        $this->cars--;
+    }
+
+    public function freeSpaces(): int
+    {
+        return $this->spaces - $this->cars;
+    }
+}
+
+$garage = new Garage(2);
+$garage->enter();
+$garage->enter();
+echo 'Free: ', $garage->freeSpaces(), "\n";
+
+try {
+    $garage->enter();
+} catch (RuntimeException $error) {
+    echo $error->getMessage(), "\n";
+}
+
+$garage->leave();
+echo 'Free: ', $garage->freeSpaces(), "\n";
+```
+
+```text title="Output"
+Free: 0
+The garage is full.
+Free: 1
+```
+
+No code outside the class can make the number of cars negative or larger than the garage.
+
+## Trade-offs
+
+- Rules are enforced in one place, at the cost of a few more methods.
+- Data without rules doesn't need this. An object that only carries values can use `public readonly` properties.
+
+## Common mistakes
+
+- **Adding a getter and setter for every property.** These are methods that only return or replace one value. A `setCars()` without checks protects no more than a public property.
+- **Checking the rule only outside.** If callers must write `if ($garage->freeSpaces() > 0)` to stay safe, one of them will forget. The object has to check too.
+
+## Quick recall
+
+<Recall q="A class has only private properties, each with a plain getter and setter. Is it encapsulated?">
+
+Not really. Any code can still set any value, so the object doesn't protect its rules.
+
+</Recall>
+
+<Recall q="Why is enter() a better method than setCars()?">
+
+It describes what happens and can check the rule. `setCars()` leaves the caller to work out a correct number.
+
+</Recall>
+
+<Recall q="What is the difference between visibility and encapsulation?">
+
+Visibility is a language feature that limits access. Encapsulation is the design goal: an object that keeps its own data valid.
+
+</Recall>
