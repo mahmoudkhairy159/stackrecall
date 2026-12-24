@@ -1,0 +1,101 @@
+---
+title: Signals
+description: A signal holds a value and tells Angular when it changes, so the page stays in step with your data.
+icon: Zap
+level: beginner
+related:
+  - /angular/application/change-detection
+  - /angular/components/inputs-and-outputs
+  - /angular/services/rxjs
+---
+
+## In one line
+
+A signal is a value in a wrapper. You read it by calling it, and whatever read it is updated when it changes.
+
+## Why it matters
+
+Say a cart shows a subtotal, a delivery fee and a total. With plain fields, each change to the cart must recalculate all three. Forget one and the page shows a wrong price.
+
+With signals you describe how the total is derived, and Angular works out when to recalculate it.
+
+## How it works
+
+- **`signal(value)`** creates a value you can change. Use `set()` to replace it and `update()` to work from the current one.
+- **`computed(() => ...)`** derives a read-only value from other signals. It remembers the result and recalculates only when a signal it read has changed.
+- **`effect(() => ...)`** runs code when the signals it reads change. Use it to reach outside Angular, for example to save to `localStorage`.
+
+Angular tracks reads for you. Any signal called inside a `computed`, an `effect` or a template becomes a dependency.
+
+A signal compares the old and new value with `Object.is`. For arrays and objects, this means you must pass a **new** one. Changing the existing one in place is not noticed.
+
+## Example
+
+Prices are in cents.
+
+```ts title="src/app/cart-summary.ts"
+import { Component, computed, signal } from '@angular/core';
+
+interface Line {
+  name: string;
+  price: number;
+}
+
+@Component({
+  selector: 'app-cart-summary',
+  template: `
+    <button type="button" (click)="addMug()">Add mug</button>
+    <p>Items: {{ lines().length }}</p>
+    <p>Delivery: {{ delivery() }}</p>
+    <p>Total: {{ total() }}</p>
+  `,
+})
+export class CartSummary {
+  protected readonly lines = signal<Line[]>([]);
+
+  protected readonly subtotal = computed(() =>
+    this.lines().reduce((sum, line) => sum + line.price, 0),
+  );
+  protected readonly delivery = computed(() => (this.subtotal() >= 5000 ? 0 : 499));
+  protected readonly total = computed(() => this.subtotal() + this.delivery());
+
+  protected addMug(): void {
+    this.lines.update((lines) => [...lines, { name: 'Mug', price: 1200 }]);
+  }
+}
+```
+
+`addMug` only changes the list. The subtotal, delivery and total follow.
+
+Signals hold a current value. For events over time, such as waiting for a pause in typing, [RxJS](/angular/services/rxjs) often fits better.
+
+## Common mistakes
+
+- **Changing an array in place.** `this.lines().push(line)` keeps the same array, so nothing updates. Use `update()` and return a new array.
+- **Forgetting the parentheses.** `if (this.loading)` is always true, because the signal itself is a function. Write `this.loading()`.
+- **Using `effect` to copy one signal into another.** Use `computed`. It is never out of date and can't cause a loop.
+
+## Quick recall
+
+<Recall q="How does a computed know when to recalculate?">
+
+Angular records which signals it read last time. When one of them changes, the stored result is no longer valid, and the next read recalculates it.
+
+</Recall>
+
+<Recall q="You push an item into the array inside a signal and the page does not change. Why?">
+
+The array is the same object as before, so the signal sees no change. Return a new array from `update()`.
+
+</Recall>
+
+<Recall q="When should you choose effect over computed?">
+
+When you need to act on something outside the signals, such as storage or a chart library. To derive a value, use `computed`.
+
+</Recall>
+
+## Further reading
+
+- [Angular signals](https://angular.dev/guide/signals)
+- [Side effects with `effect`](https://angular.dev/guide/signals/effect)
