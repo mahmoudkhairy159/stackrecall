@@ -1,0 +1,105 @@
+---
+title: Working through large datasets
+description: Process a big table in small batches, so memory stays flat however many rows there are.
+icon: Boxes
+level: intermediate
+related:
+  - /laravel-performance/selecting-less-data
+  - /databases/performance/pagination
+  - /laravel/architecture/task-scheduling
+---
+
+## In one line
+
+When a script must touch every row, read the table in small batches instead of loading it at once.
+
+## Why it matters
+
+A nightly command loads all subscriptions with `get()`. It works for a year. Then the table reaches 400,000 rows and the command dies with "Allowed memory size of 134217728 bytes exhausted". Every row became an object, and all of them were in memory together.
+
+## How it works
+
+**To see it,** print `memory_get_peak_usage(true)` at the end of the command. If it grows with the table, you load too much at once.
+
+| Tool | What it does | Use it when |
+|---|---|---|
+| One `update()` query | The database changes all rows itself | The change needs no PHP |
+| `chunkById(500, ...)` | Passes batches of models to a closure | You work per batch |
+| `lazyById(500)` | Same batches, but as one stream for `foreach` | You work per row |
+| `cursor()` | One query, one model at a time | Simple exports without relationships |
+
+The "ById" versions ask for `WHERE id > last_seen_id`. Plain `chunk()` uses an offset, which has a trap. If your loop changes the column you filter on, rows leave the result and the next offset jumps over others.
+
+## Example
+
+Subscriptions that have ended must expire, and each customer gets a message.
+
+```php title="app/Console/Commands/ExpireSubscriptions.php"
+<?php
+
+namespace App\Console\Commands;
+
+use App\Jobs\SendExpiryNotice;
+use App\Models\Subscription;
+use Illuminate\Console\Command;
+
+class ExpireSubscriptions extends Command
+{
+    protected $signature = 'subscriptions:expire';
+
+    protected $description = 'Expire subscriptions that have ended';
+
+    public function handle(): int
+    {
+        $subscriptions = Subscription::query()
+            ->where('status', 'active')
+            ->where('ends_at', '<', now())
+            ->lazyById(500);
+
+        foreach ($subscriptions as $subscription) {
+            $subscription->update(['status' => 'expired']);
+            SendExpiryNotice::dispatch($subscription);
+        }
+
+        return self::SUCCESS;
+    }
+}
+```
+
+Only 500 models are loaded at a time. If the command stops halfway, run it again. It continues with the rows that are still active.
+
+Without the message, no loop is needed:
+
+```php
+Subscription::where('status', 'active')->where('ends_at', '<', now())->update(['status' => 'expired']);
+```
+
+## Common mistakes
+
+- **Updating the filtered column inside `chunk()`.** Some rows are skipped without an error. Use `chunkById()` or `lazyById()`.
+- **Collecting results while you loop.** Adding each row to an array fills the memory again. Write to a file or the database as you go.
+- **Expecting `cursor()` to eager load.** It can't, so relationships cause one query per row. Use `lazyById()` with `with()`.
+
+## Quick recall
+
+<Recall q="Why can chunk() skip rows when the loop updates the column in the where clause?">
+
+Updated rows drop out of the result, so the remaining ones move up. The next offset then passes over rows that were never processed.
+
+</Recall>
+
+<Recall q="How does chunkById avoid that?">
+
+It continues from the last ID it saw instead of counting an offset, so rows that drop out don't move the position.
+
+</Recall>
+
+<Recall q="When do you not need a loop at all?">
+
+When the change is the same for every row or can be written in SQL. One `update()` query is faster and simpler.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Chunking results](https://laravel.com/docs/13.x/eloquent#chunking-results)
