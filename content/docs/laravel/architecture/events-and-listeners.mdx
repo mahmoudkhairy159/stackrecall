@@ -1,0 +1,102 @@
+---
+title: Events and listeners
+description: Announce that something happened, and let separate classes react without the first one knowing about them.
+icon: Megaphone
+level: intermediate
+related:
+  - /design-patterns/behavioral/observer
+  - /laravel/architecture/queues-and-jobs
+  - /laravel/architecture/observers
+---
+
+## In one line
+
+An event says that something happened, and listeners are the classes that react to it.
+
+## Why it matters
+
+After an order is placed, the shop notifies the admins, gives loyalty points and updates statistics. If the purchase code calls all three, it grows with every new reaction, and a failing mail server can break a purchase. With an event, the purchase code makes one announcement and is done.
+
+## How it works
+
+- **The event** is a small class that holds the data, named in the past tense: `OrderPlaced`.
+- **A listener** has a `handle()` method that type-hints the event. Laravel scans `app/Listeners` and connects it for you.
+- **Dispatching** `OrderPlaced::dispatch($order)` calls each listener in turn, in the same request.
+- **Queued listeners** implement `ShouldQueue`. A worker runs them later, so the user doesn't wait.
+
+An event inside a [transaction](/databases/transactions/transactions-and-acid) needs care. If the transaction rolls back, listeners have already announced an order that doesn't exist. Implement `ShouldDispatchAfterCommit` on the event, and Laravel waits for the commit. After a rollback it drops the event.
+
+## Example
+
+Adapted from the order module in [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks).
+
+```php title="app/Events/OrderPlaced.php"
+<?php
+
+namespace App\Events;
+
+use App\Models\Order;
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
+use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
+
+class OrderPlaced implements ShouldDispatchAfterCommit
+{
+    use Dispatchable, SerializesModels;
+
+    public function __construct(public Order $order) {}
+}
+```
+
+```php title="app/Listeners/SendAdminOrderNotification.php"
+<?php
+
+namespace App\Listeners;
+
+use App\Events\OrderPlaced;
+use App\Jobs\SendOrderPlacedEmail;
+use App\Models\Admin;
+
+class SendAdminOrderNotification
+{
+    public function handle(OrderPlaced $event): void
+    {
+        foreach (Admin::where('is_active', true)->get() as $admin) {
+            SendOrderPlacedEmail::dispatch($event->order, $admin);
+        }
+    }
+}
+```
+
+The listener is quick because each email is a [queued job](/laravel/architecture/queues-and-jobs). To give loyalty points, add another listener. The purchase code doesn't change.
+
+## Common mistakes
+
+- **Registering a listener twice.** A listener in `app/Listeners` is found automatically. Add `Event::listen()` for it as well, and it runs twice. Check with `php artisan event:list`.
+- **Using an event for a required step.** If the order is invalid without it, call it directly inside the transaction. Events are for reactions.
+- **Long chains.** When listeners fire events that fire more events, nobody can follow the flow.
+
+## Quick recall
+
+<Recall q="Reducing stock and emailing an admin both happen after a purchase. Which one belongs in a listener?">
+
+The email. Stock is part of a correct order, so it belongs in the same transaction as the order.
+
+</Recall>
+
+<Recall q="What can go wrong when an event is dispatched inside a transaction?">
+
+Listeners may run before the commit. If the transaction rolls back, they reacted to something that never happened.
+
+</Recall>
+
+<Recall q="An admin gets every order email twice. What do you check first?">
+
+Whether the listener is registered twice, once by discovery and once by hand. `event:list` shows it.
+
+</Recall>
+
+## Further reading
+
+- [Events](https://laravel.com/docs/13.x/events)
+- [Dispatching events after database transactions](https://laravel.com/docs/13.x/events#dispatching-events-after-database-transactions)

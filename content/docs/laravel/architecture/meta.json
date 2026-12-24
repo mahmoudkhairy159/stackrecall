@@ -1,0 +1,13 @@
+{
+  "title": "Application structure",
+  "description": "Where code goes as an application grows.",
+  "pages": [
+    "service-layer",
+    "repositories",
+    "events-and-listeners",
+    "observers",
+    "queues-and-jobs",
+    "task-scheduling",
+    "..."
+  ]
+}
