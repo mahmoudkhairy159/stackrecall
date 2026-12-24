@@ -1,0 +1,119 @@
+---
+title: Inheritance
+description: A class can extend another one, taking over its properties and methods and changing what differs.
+icon: GitFork
+level: beginner
+related:
+  - /oop/principles/polymorphism
+  - /oop/relationships/composition-over-inheritance
+  - /solid/liskov-substitution
+---
+
+## In one line
+
+A child class starts with what its parent class has, then adds or replaces parts.
+
+## Why it matters
+
+A VIP ticket for a concert is a normal ticket with a lounge and a higher price. If you copy the ticket class to make a VIP version, every fix has to be made twice.
+
+With inheritance, you write only the difference.
+
+## How it works
+
+- `class VipTicket extends Ticket` makes `VipTicket` a **child** of `Ticket`, its **parent**.
+- The child can use the parent's public and protected properties and methods.
+- The child can **override** a method: declare it again with a new body.
+- `parent::` calls the parent's version, as in `parent::describe()`.
+- A class can extend only one other class.
+
+Use it when the child **is a** kind of the parent. A VIP ticket is a ticket, so it must work wherever a ticket works.
+
+## Example
+
+```php title="tickets.php"
+<?php
+
+declare(strict_types=1);
+
+class Ticket
+{
+    public function __construct(
+        protected string $event,
+        protected int $price,
+    ) {}
+
+    public function price(): int
+    {
+        return $this->price;
+    }
+
+    public function describe(): string
+    {
+        return "{$this->event} for {$this->price()} euros";
+    }
+}
+
+class VipTicket extends Ticket
+{
+    public function __construct(string $event, int $price, private string $lounge)
+    {
+        parent::__construct($event, $price);
+    }
+
+    public function price(): int
+    {
+        return $this->price * 2;
+    }
+
+    public function describe(): string
+    {
+        return parent::describe() . ", with access to {$this->lounge}";
+    }
+}
+
+$normal = new Ticket('Jazz Night', 40);
+$vip = new VipTicket('Jazz Night', 40, 'the Blue Lounge');
+
+echo $normal->describe(), "\n";
+echo $vip->describe(), "\n";
+```
+
+```text title="Output"
+Jazz Night for 40 euros
+Jazz Night for 80 euros, with access to the Blue Lounge
+```
+
+The parent's `describe()` gives 80 for the VIP ticket. `$this` is a `VipTicket`, so `$this->price()` runs the child's version.
+
+## Trade-offs
+
+- You write shared code once, but the child depends on how the parent works. A change in the parent can break every child.
+- Deep chains are hard to follow. One or two levels is usually enough.
+- To reuse code without an "is a" relation, let one object [use another](/oop/relationships/composition-over-inheritance) instead.
+- Write `final class` when a class isn't meant to be extended.
+
+## Common mistakes
+
+- **Extending only to reuse a method.** An `Invoice` isn't a kind of `PdfWriter`, so it shouldn't extend it. Let it use a `PdfWriter` object.
+- **Forgetting `parent::__construct()`.** PHP doesn't call it for you when the child has its own constructor, so the parent's properties stay unset.
+
+## Quick recall
+
+<Recall q="Which question tells you whether inheritance fits?">
+
+Is the child a kind of the parent, and does it work everywhere the parent works? If not, use another object instead of extending.
+
+</Recall>
+
+<Recall q="A parent method calls $this->price(), and the child overrides price(). Which version runs for a child object?">
+
+The child's version, because `$this` is the child object.
+
+</Recall>
+
+<Recall q="What must a child with its own constructor usually do?">
+
+Call `parent::__construct()`, so that the parent's properties get their values.
+
+</Recall>
