@@ -1,0 +1,92 @@
+---
+title: Request lifecycle
+description: The path every HTTP request takes, from public/index.php to the response and back out.
+icon: ArrowRightLeft
+level: beginner
+related:
+  - /laravel/core/service-providers
+  - /laravel/core/service-container
+  - /design-patterns/behavioral/chain-of-responsibility
+---
+
+## In one line
+
+Laravel builds the application, boots its service providers, passes the request through middleware to a route, and sends the response back out the same way.
+
+## Why it matters
+
+When something fails, the lifecycle tells you where to look. A few examples:
+
+- A controller never runs, because a middleware returned a response first.
+- A route middleware does nothing for an unknown URL, because no route matched.
+- A binding is missing, because its provider was never registered.
+
+If you know the order, you check one place instead of five.
+
+## How it works
+
+1. **Entry.** The web server sends every request to `public/index.php`. It loads Composer's autoloader and gets the application from `bootstrap/app.php`.
+2. **Bootstrap.** The HTTP kernel, the framework class that handles requests, loads the environment and configuration. Then it calls `register()` on all service providers, and after that `boot()` on all of them.
+3. **Global middleware.** The request passes through the middleware that runs for every request.
+4. **Routing.** The router finds the matching route. If there is none, the result is a 404.
+5. **Route middleware.** The middleware of that route runs, such as `auth`.
+6. **Your code.** The controller or closure returns a response.
+7. **The way back.** The response travels back through the same middleware in reverse order, and Laravel sends it.
+
+You rarely touch the kernel. You configure these steps in `bootstrap/app.php`, and list your own providers in `bootstrap/providers.php`.
+
+## Example
+
+This is the file that ties the steps together. Each call configures one part of the journey.
+
+```php title="bootstrap/app.php"
+<?php
+
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        // Steps 3 and 5: add or change middleware.
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        // How exceptions become responses.
+    })
+    ->create();
+```
+
+## Common mistakes
+
+- Looking for `app/Http/Kernel.php`. New applications don't have it. Middleware is configured in `bootstrap/app.php`.
+- Putting a check that must run for every URL, even unknown ones, in route middleware. Use global middleware for that.
+- Doing slow work, such as an API call, in a provider's `boot()` method. It runs on every request in a normal PHP-FPM setup.
+
+## Quick recall
+
+<Recall q="A request for an unknown URL returns 404. Did your global middleware run? Did your route middleware?">
+
+The global middleware ran, because it comes before routing. The route middleware didn't, because no route matched.
+
+</Recall>
+
+<Recall q="Why does Laravel register all providers before it boots any of them?">
+
+So that code in `boot()` can rely on every binding, whichever provider registered it.
+
+</Recall>
+
+<Recall q="A middleware changes a response header. At which point of the lifecycle does that happen?">
+
+On the way back, after the controller has returned the response and before Laravel sends it.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Request Lifecycle](https://laravel.com/docs/13.x/lifecycle)
