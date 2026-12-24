@@ -1,0 +1,104 @@
+---
+title: Model observers
+description: A class whose methods run automatically when a model is created, updated, deleted or restored.
+icon: Eye
+level: intermediate
+related:
+  - /laravel/architecture/events-and-listeners
+  - /laravel/architecture/service-layer
+  - /design-patterns/behavioral/observer
+---
+
+## In one line
+
+An observer groups the code that must run whenever a certain model is saved or deleted.
+
+## Why it matters
+
+Every new user needs a profile row with default settings. Users are created by the sign-up form, an admin screen and an import. If each has to remember the profile, one will forget. An observer makes it happen for all of them.
+
+The price is that the code is invisible where the user is created. Keep observers small and unsurprising.
+
+## How it works
+
+- Eloquent fires events as it works, such as `creating`, `created`, `updated`, `deleted` and `restored`.
+- An observer has a method named after each event it cares about. The method receives the model.
+- Events ending in "-ing" run before the write. The others run after it.
+- `#[ObservedBy]` on the model connects the two.
+
+Observers only see changes that go through a model. `User::where(...)->update([...])` runs one SQL statement and fires no `updated` event.
+
+## Example
+
+Adapted from [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter). `User` and `Profile` both use soft deletes, so a deleted user can come back with their profile.
+
+```php title="app/Observers/UserObserver.php"
+<?php
+
+namespace App\Observers;
+
+use App\Models\User;
+
+class UserObserver
+{
+    public function created(User $user): void
+    {
+        $user->profile()->create(['mode' => 'light', 'language' => 'en']);
+    }
+
+    public function deleted(User $user): void
+    {
+        $user->profile()->delete();
+    }
+
+    public function restored(User $user): void
+    {
+        $user->profile()->onlyTrashed()->restore();
+    }
+}
+```
+
+```php title="app/Models/User.php"
+use App\Observers\UserObserver;
+use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+
+#[ObservedBy(UserObserver::class)]
+class User extends Authenticatable
+{
+    use SoftDeletes;
+
+    // ...
+}
+```
+
+These steps write to the same database, so they should share a transaction with the user. An observer that sends email should implement `ShouldHandleEventsAfterCommit`, which delays it until the commit.
+
+## Common mistakes
+
+- **Expecting events from bulk queries.** `update()` and `delete()` on a query skip the observer. So does `insert()`.
+- **Saving the same model in `updated()`.** That fires `updated` again and can loop. Set the value in `updating()` instead, before the write.
+- **Reading `request()` in an observer.** The model may be created by a job or a command, where there is no form input. Use defaults, or let the service pass the data.
+
+## Quick recall
+
+<Recall q="An import uses User::insert() and the new users have no profile. Why?">
+
+`insert()` writes rows directly and doesn't create models. No `created` event fires, so the observer never runs.
+
+</Recall>
+
+<Recall q="When is an observer a better choice than a service method?">
+
+When something must happen however the model is saved, and it is small and expected. Steps of one business action belong in a service.
+
+</Recall>
+
+<Recall q="Why use updating and not updated to change a value on the same model?">
+
+`updating` runs before the write, so the value is saved with it. In `updated` you would need a second save, which fires the event again.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Observers](https://laravel.com/docs/13.x/eloquent#observers)
