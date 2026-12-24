@@ -1,0 +1,117 @@
+---
+title: Denormalization
+description: Storing a copy or a precomputed value on purpose, to make a frequent read cheaper.
+icon: Combine
+level: intermediate
+related:
+  - /databases/design/normalization
+  - /databases/transactions/transactions-and-acid
+  - /system-design/caching
+---
+
+## In one line
+
+Denormalization stores a fact a second time on purpose, so that a frequent query doesn't have to join or count.
+
+## Why it matters
+
+A photo site shows 50 photos per page, each with its number of likes. The likes table has 40 million rows. Every page view counts the likes for 50 photos, although the numbers hardly changed since the last view.
+
+If photos are viewed a thousand times for each new like, it is cheaper to do the work once, when the like is saved.
+
+## How it works
+
+Start from a normalized design and add one of these:
+
+- **A counter or total:** `photos.likes_count`.
+- **A copied column:** the author's name on each photo, to avoid a join.
+- **A summary table:** sales per day, filled by a scheduled job.
+
+The original rows stay the source of truth. The copy is extra, and you must be able to rebuild it from them.
+
+Then decide how the copy stays correct. Either update it in the same transaction as the original, so both change or neither does, or rebuild it on a schedule and accept that it is out of date in between.
+
+## Example
+
+`like()` saves the like and raises the counter in one transaction. A repeated like is ignored, and the counter must not move.
+
+```php title="likes.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec(<<<'SQL'
+    CREATE TABLE photos (id INTEGER PRIMARY KEY, likes_count INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE likes (
+        photo_id INTEGER NOT NULL REFERENCES photos (id),
+        user_id INTEGER NOT NULL,
+        PRIMARY KEY (photo_id, user_id)
+    );
+    INSERT INTO photos (id) VALUES (1);
+    SQL);
+
+function like(PDO $db, int $photoId, int $userId): void
+{
+    $db->beginTransaction();
+    try {
+        $insert = $db->prepare('INSERT INTO likes VALUES (?, ?) ON CONFLICT DO NOTHING');
+        $insert->execute([$photoId, $userId]);
+        if ($insert->rowCount() === 1) {
+            $db->prepare('UPDATE photos SET likes_count = likes_count + 1 WHERE id = ?')
+                ->execute([$photoId]);
+        }
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
+}
+
+foreach ([7, 8, 7] as $userId) {
+    like($db, 1, $userId);
+}
+
+echo 'Stored: ', $db->query('SELECT likes_count FROM photos WHERE id = 1')->fetchColumn(), "\n";
+echo 'Counted: ', $db->query('SELECT COUNT(*) FROM likes WHERE photo_id = 1')->fetchColumn(), "\n";
+```
+
+```text title="Output"
+Stored: 2
+Counted: 2
+```
+
+PostgreSQL also has `ON CONFLICT DO NOTHING`. In MySQL, use `INSERT IGNORE`, which also hides some other errors.
+
+## Trade-offs
+
+- Reads get faster. Writes get slower and need more code.
+- A copy can drift from the original after a bug or a manual fix, so you need a way to recalculate it.
+- Every like on a popular photo now updates the same row, and those updates wait for each other.
+- Don't do it before you have tried an index. A slow join is often only a missing one.
+
+## Common mistakes
+
+- **Updating the copy outside the transaction.** A crash between the two writes leaves them different.
+- **Reading the counter, adding one in PHP and saving it.** Two requests can read the same number, and one like is lost. Let the database do `likes_count + 1`.
+- **Forgetting other ways in.** Unlikes, deleted users and imports must adjust the counter too.
+
+## Quick recall
+
+<Recall q="When is a stored counter worth it?">
+
+When it is read far more often than it changes, and counting has been measured to be slow even with an index.
+
+</Recall>
+
+<Recall q="How do you keep a denormalized value equal to its source?">
+
+Change both in one transaction. Or rebuild the copy on a schedule, and accept that it is stale in between.
+
+</Recall>
+
+<Recall q="Why must the original rows stay?">
+
+They are the source of truth. If the copy drifts, you can only recalculate it from them.
+
+</Recall>
