@@ -1,0 +1,90 @@
+---
+title: Collections
+description: An object around an array with chainable methods to filter, group and sum items that are already in memory.
+icon: Layers
+level: beginner
+related:
+  - /laravel/eloquent/models
+  - /laravel-performance/selecting-less-data
+  - /laravel-performance/large-datasets
+---
+
+## In one line
+
+A collection wraps an array and lets you transform it with a chain of small methods instead of loops.
+
+## Why it matters
+
+Turning rows into a report with `foreach` needs temporary arrays and nested conditions, and the intent gets lost. A chain such as `groupBy()->map()->sortDesc()` reads in the order it happens.
+
+The catch is that collections work on data PHP has already loaded. Used in the wrong place, they do in memory what the database does far better.
+
+## How it works
+
+- `get()` on an Eloquent query returns a collection of models. `collect([...])` wraps any array.
+- Most methods return a new collection and leave the original alone. `transform()`, `push()` and a few others change it.
+- `map`, `filter`, `groupBy`, `keyBy`, `pluck`, `sum` and `partition` cover most needs.
+- Everything before `get()` is SQL. Everything after it is PHP.
+
+```php
+Ticket::where('status', 'open')->get();  // the database filters
+Ticket::all()->where('status', 'open');  // loads every ticket, then PHP filters
+```
+
+Both lines return the same tickets. The second gets slower and uses more memory with every ticket ever written.
+
+## Example
+
+A support team wants the average answer time per agent for this week.
+
+```php title="app/Http/Controllers/SupportReportController.php"
+$tickets = Ticket::with('agent:id,name')
+    ->where('closed_at', '>=', now()->startOfWeek())
+    ->whereNotNull('agent_id')
+    ->get();
+
+$report = $tickets
+    ->groupBy(fn (Ticket $ticket) => $ticket->agent->name)
+    ->map(fn ($group) => [
+        'closed' => $group->count(),
+        'average_minutes' => round($group->avg('minutes_to_answer')),
+    ])
+    ->sortByDesc('closed');
+
+[$late, $onTime] = $tickets->partition(
+    fn (Ticket $ticket) => $ticket->minutes_to_answer > 60,
+);
+```
+
+The query limits the rows to one week. The collection shapes those rows and uses them twice.
+
+## Common mistakes
+
+- **Counting with the property.** `$agent->tickets->count()` loads all the tickets to count them. `$agent->tickets()->count()` asks the database.
+- **Expecting a clean list after `filter()`.** It keeps the original keys, so the JSON can turn into an object. Add `->values()`.
+- **Loading a huge table into one collection.** Use [chunks or lazy collections](/laravel-performance/large-datasets).
+
+## Quick recall
+
+<Recall q="How do you tell which part of a chain runs in the database?">
+
+Find `get()`, `all()` or another method that runs the query. What comes before it becomes SQL, what comes after runs in PHP.
+
+</Recall>
+
+<Recall q="When is a collection the better place to group rows?">
+
+When the rows are already loaded and few, or when you need them in several shapes. For totals over a large table, use SQL.
+
+</Recall>
+
+<Recall q="An API returned a JSON list until you added filter(), and now it returns an object. Why?">
+
+`filter()` keeps the old keys, so there are gaps. Call `values()` to renumber them.
+
+</Recall>
+
+## Further reading
+
+- [Collections](https://laravel.com/docs/13.x/collections)
+- [Eloquent: Collections](https://laravel.com/docs/13.x/eloquent-collections)
