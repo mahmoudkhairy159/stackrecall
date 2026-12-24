@@ -1,0 +1,106 @@
+---
+title: Adding indexes in migrations
+description: Find the query that needs an index, add it in a migration, and avoid blocking a live table.
+icon: ListTree
+level: intermediate
+related:
+  - /databases/performance/indexes
+  - /databases/performance/execution-plans
+  - /laravel/eloquent/migrations
+---
+
+## In one line
+
+Add an index in a migration for a query you have measured, with its columns in the order the query needs.
+
+## Why it matters
+
+A clinic's calendar filters appointments by clinic and date. Without an index, the database reads every appointment of every clinic for each page view. The fix is one line, but on a large live table a careless version of that line can block bookings while the index is built.
+
+## How it works
+
+**To see it,** call `explain()` on the query with realistic data. In MySQL, `type: ALL` means it reads the whole table. In PostgreSQL, look for `Seq Scan`.
+
+**To fix it,** put columns compared with `=` first and the range or sort column last. The reason is explained in [indexes](/databases/performance/indexes).
+
+Some indexes already exist:
+
+- `id()` and `unique()` create one.
+- `foreignId()->constrained()` creates one in MySQL, because InnoDB indexes foreign keys. PostgreSQL doesn't, so add `->index()` there.
+
+**On a large live table,** building an index can block writes. `online()` avoids that in PostgreSQL. In MySQL, use `->inplace()->lock('none')`, which fails with an error if it can't avoid the lock.
+
+## Example
+
+The query to speed up:
+
+```php
+Appointment::where('clinic_id', $clinic->id)
+    ->whereBetween('starts_at', [$from, $to])
+    ->orderBy('starts_at')
+    ->get();
+```
+
+The migration, for PostgreSQL:
+
+```php title="database/migrations/2026_05_02_080000_add_calendar_index_to_appointments_table.php"
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public $withinTransaction = false;
+
+    public function up(): void
+    {
+        Schema::table('appointments', function (Blueprint $table) {
+            $table->index(['clinic_id', 'starts_at'])->online();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::table('appointments', function (Blueprint $table) {
+            $table->dropIndex(['clinic_id', 'starts_at']);
+        });
+    }
+};
+```
+
+`online()` becomes `CREATE INDEX CONCURRENTLY`. PostgreSQL refuses to run that inside a transaction, and Laravel wraps PostgreSQL migrations in one, so the property turns it off.
+
+Run `explain()` again afterwards. The plan should now name `appointments_clinic_id_starts_at_index`.
+
+## Common mistakes
+
+- **One index per column.** Separate indexes on `clinic_id` and `starts_at` help this query much less than one on both.
+- **Keeping an index that is now redundant.** An index on `(clinic_id, starts_at)` also serves queries on `clinic_id` alone.
+- **Indexing just in case.** Each index slows down every insert. Start from a slow query.
+
+## Quick recall
+
+<Recall q="A query filters by clinic_id and a range of starts_at. In what order do the columns go in the index?">
+
+`clinic_id` first, then `starts_at`. Equality narrows the search, and the dates are sorted within each clinic.
+
+</Recall>
+
+<Recall q="Why does the example set withinTransaction to false?">
+
+PostgreSQL can't create an index concurrently inside a transaction, and Laravel runs PostgreSQL migrations in one by default.
+
+</Recall>
+
+<Recall q="How do you know the new index helped?">
+
+Run `explain()` before and after on realistic data. The plan should use the index instead of reading the whole table.
+
+</Recall>
+
+## Further reading
+
+- [Migrations: Indexes](https://laravel.com/docs/13.x/migrations#indexes)
+- [PostgreSQL: Building indexes concurrently](https://www.postgresql.org/docs/current/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY)
