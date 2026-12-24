@@ -1,0 +1,116 @@
+---
+title: Replication and Sharding
+description: Copying a database to several servers to serve more reads, or splitting its rows across servers to take more writes.
+icon: Server
+level: advanced
+related:
+  - /databases/performance/partitioning
+  - /databases/transactions/transactions-and-acid
+  - /system-design/caching
+---
+
+## In one line
+
+Replication puts the same data on several servers, and sharding puts different rows on different servers.
+
+## Why it matters
+
+A ticket shop has one database server. On a normal day, browsing makes up 95% of the work, and the server is busy with reads. On the day of a big concert, thousands of orders per second arrive and the writes are too much for one machine.
+
+These are two problems. Copies of the data help with the first. They don't help with the second, because every copy must repeat every write.
+
+## How it works
+
+**Replication.** One server, the **primary**, takes all writes and streams the changes to **replicas**. Reads can go to any replica. If the primary fails, a replica can take over.
+
+MySQL and PostgreSQL replicate **asynchronously** by default: the primary doesn't wait for the replicas. A replica can be a moment behind, which is called **replication lag**. A user who saves a new address and reloads from a replica may see the old one. Send reads that must be current to the primary.
+
+**Sharding.** You choose a **shard key**, such as the customer ID, and a rule that maps it to a server. All rows of one customer live on one shard. Each shard has its own part of the data and takes its own writes.
+
+```mermaid
+flowchart LR
+  app["App"] -->|"customer 1"| a["Shard A"]
+  app -->|"customer 2"| b["Shard B"]
+  a -->|copies| ra["Replica of A"]
+  b -->|copies| rb["Replica of B"]
+```
+
+## Example
+
+This program simulates two shards with two separate in-memory databases. The remainder of the customer ID picks the shard.
+
+```php title="shards.php"
+<?php
+
+declare(strict_types=1);
+
+$shards = [new PDO('sqlite::memory:'), new PDO('sqlite::memory:')];
+foreach ($shards as $shard) {
+    $shard->exec('CREATE TABLE orders (customer_id INTEGER NOT NULL, tickets INTEGER NOT NULL)');
+}
+
+$shardFor = fn (int $customerId): PDO => $shards[$customerId % count($shards)];
+
+foreach ([[1, 2], [2, 4], [3, 1], [1, 3]] as [$customerId, $tickets]) {
+    $shardFor($customerId)
+        ->prepare('INSERT INTO orders VALUES (?, ?)')
+        ->execute([$customerId, $tickets]);
+}
+
+$query = $shardFor(1)->prepare('SELECT SUM(tickets) FROM orders WHERE customer_id = ?');
+$query->execute([1]);
+echo "Customer 1, one shard asked: {$query->fetchColumn()} tickets\n";
+
+$total = 0;
+foreach ($shards as $shard) {
+    $total += $shard->query('SELECT SUM(tickets) FROM orders')->fetchColumn();
+}
+echo "All customers, every shard asked: {$total} tickets\n";
+
+$moved = count(array_filter(range(1, 1200), fn (int $id): bool => $id % 2 !== $id % 3));
+echo "Adding a third shard moves {$moved} of 1200 customers\n";
+```
+
+```text title="Output"
+Customer 1, one shard asked: 5 tickets
+All customers, every shard asked: 10 tickets
+Adding a third shard moves 800 of 1200 customers
+```
+
+The last line shows why `% count` is a poor rule for a system that grows. Real systems use a lookup table or consistent hashing, so that fewer rows move.
+
+## Trade-offs
+
+| | Replication | Sharding |
+|---|---|---|
+| Scales reads | Yes | Yes |
+| Scales writes | No | Yes |
+| Main cost | Stale reads | Joins and transactions across shards are hard |
+
+Sharding is hard to undo. Try indexes, caching, a larger server and replicas first.
+
+## Common mistakes
+
+- **Treating a replica as a backup.** A mistaken `DELETE` is copied to it too. Keep real backups.
+- **Reading your own write from a replica.** It may not have arrived yet.
+- **Picking a shard key with a few huge values.** One very large customer can overload a shard while the others sit idle.
+
+## Quick recall
+
+<Recall q="Why don't replicas help when there are too many writes?">
+
+Every replica has to apply every write, so the load per server doesn't go down.
+
+</Recall>
+
+<Recall q="A user saves a change, reloads and sees the old value. What happened?">
+
+The read went to a replica that was still behind the primary. Read from the primary after a write.
+
+</Recall>
+
+<Recall q="What makes a good shard key?">
+
+Most queries include it, so they need one shard, and it spreads data and traffic evenly.
+
+</Recall>
