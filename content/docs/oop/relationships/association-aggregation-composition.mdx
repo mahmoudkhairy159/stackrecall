@@ -1,0 +1,130 @@
+---
+title: Association, Aggregation and Composition
+description: Three ways one object can relate to another, told apart by who owns the other object and how long it lives.
+icon: Link
+level: beginner
+related:
+  - /oop/relationships/composition-over-inheritance
+  - /oop/relationships/dependency-injection
+  - /oop/principles/encapsulation
+---
+
+## In one line
+
+Association means "knows", aggregation means "has", and composition means "owns".
+
+## Why it matters
+
+A playlist holds tracks, and an order holds order lines. In code, both are an array in a property. But deleting a playlist must not delete its tracks, while deleting an order should delete its lines. Mix the two up, and tracks vanish or order lines are left behind that belong to nothing.
+
+## How it works
+
+Ask two questions: is the other object a part of this one, and can it live without it?
+
+| Relationship | Meaning | Does the part outlive the whole? | Example |
+| --- | --- | --- | --- |
+| Association | One object refers to another | Not a part | A player plays a playlist |
+| Aggregation | A whole groups independent parts | Yes | A playlist has tracks |
+| Composition | A whole owns its parts | No | An order owns its lines |
+
+Aggregation and composition are special kinds of association. PHP has no keyword for them. You show the difference in how the part is created:
+
+- **Aggregation:** the part is created outside and passed in. Others may hold it too.
+- **Composition:** the whole creates the part itself and keeps it private.
+
+## Example
+
+`Playlist` receives tracks that already exist. `Order` creates its own lines.
+
+```php title="relationships.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Track
+{
+    public function __construct(public string $title) {}
+}
+
+// Aggregation: tracks come from outside.
+final class Playlist
+{
+    /** @var list<Track> */
+    private array $tracks = [];
+
+    public function add(Track $track): void
+    {
+        $this->tracks[] = $track;
+    }
+}
+
+final readonly class OrderLine
+{
+    public function __construct(public int $cents, public int $quantity) {}
+}
+
+// Composition: the order creates its lines.
+final class Order
+{
+    /** @var list<OrderLine> */
+    private array $lines = [];
+
+    public function addLine(int $cents, int $quantity): void
+    {
+        $this->lines[] = new OrderLine($cents, $quantity);
+    }
+
+    public function total(): int
+    {
+        return array_sum(array_map(fn (OrderLine $line) => $line->cents * $line->quantity, $this->lines));
+    }
+}
+
+$track = new Track('Blue Hour');
+$playlist = new Playlist();
+$playlist->add($track);
+unset($playlist);
+echo "Still here: {$track->title}\n";
+
+$order = new Order();
+$order->addLine(cents: 1500, quantity: 2);
+echo "Order total: {$order->total()}\n";
+```
+
+```text title="Output"
+Still here: Blue Hour
+Order total: 3000
+```
+
+When the order goes away, its lines go too, because nothing else refers to them.
+
+## Trade-offs
+
+- With composition, every change to a part goes through the whole. That protects the rules, but the whole needs a method for each change.
+- Aggregation lets objects share parts, but everyone who holds a shared part sees its changes.
+
+## Common mistakes
+
+- **Deciding by the property type.** An array of objects can be either. Look at who creates the part and whether it can live alone.
+- **Forgetting the database.** With composition, delete the parts along with the whole. With aggregation, remove only the link.
+- **Leaking an owned part.** If `Order` returned a mutable line, outside code could change it and skip the order's rules.
+
+## Quick recall
+
+<Recall q="What separates composition from aggregation?">
+
+Ownership and lifetime. In composition the part belongs to one whole and goes away with it. In aggregation the part exists on its own.
+
+</Recall>
+
+<Recall q="A team has players, and players stay when the team is dissolved. Which relationship is it?">
+
+Aggregation. The team groups players that have a life of their own.
+
+</Recall>
+
+<Recall q="PHP has no keyword for composition. How does code show it?">
+
+The whole creates its parts itself and keeps them private, so nothing outside can hold or change them.
+
+</Recall>

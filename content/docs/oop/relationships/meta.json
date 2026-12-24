@@ -1,0 +1,11 @@
+{
+  "title": "Working together",
+  "description": "How objects refer to and depend on each other.",
+  "pages": [
+    "association-aggregation-composition",
+    "composition-over-inheritance",
+    "dependency-injection",
+    "coupling-and-cohesion",
+    "..."
+  ]
+}
