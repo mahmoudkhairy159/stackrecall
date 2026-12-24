@@ -1,0 +1,100 @@
+---
+title: Migrations
+description: PHP files that describe each change to the database, so every environment can reach the same structure.
+icon: DatabaseBackup
+level: beginner
+related:
+  - /laravel-performance/indexes-in-migrations
+  - /databases/design/constraints
+  - /laravel/eloquent/models
+---
+
+## In one line
+
+A migration is a file in version control that applies one change to the database structure, and can usually undo it.
+
+## Why it matters
+
+If you add a column by hand, your code works on your machine and fails on the server with "Unknown column". Migrations travel with the code. Anyone who pulls the branch runs one command and has the right tables.
+
+## How it works
+
+- `php artisan make:migration create_orders_table` creates a file with a timestamp in its name. The timestamps set the order.
+- `up()` applies the change. `down()` reverses it.
+- `php artisan migrate` runs the files that haven't run yet. Laravel records them in a `migrations` table.
+- `php artisan migrate:rollback` undoes the last batch, which is everything the last `migrate` ran.
+
+Once a migration has run anywhere else, treat it as finished. To change the table again, write a new migration.
+
+## Example
+
+Adapted from [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks). An order must survive the deletion of its customer, so the foreign key becomes `null`.
+
+```php title="database/migrations/2026_03_01_100000_create_orders_table.php"
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('orders', function (Blueprint $table) {
+            $table->id();
+            $table->string('order_number')->unique();
+            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
+            $table->decimal('total_amount', 10, 2);
+            $table->unsignedTinyInteger('status')->default(0);
+            $table->json('order_address')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('orders');
+    }
+};
+```
+
+A later change gets its own file:
+
+```php title="database/migrations/2026_04_10_090000_add_notes_to_orders_table.php"
+Schema::table('orders', function (Blueprint $table) {
+    $table->text('notes')->nullable();
+});
+```
+
+The new column is nullable because existing orders have no value for it.
+
+## Common mistakes
+
+- **Editing a migration that already ran.** Your teammates and the server won't run it again. The databases drift apart.
+- **Running `migrate:fresh` on real data.** It drops every table first. Keep it for local work.
+- **Losing modifiers with `change()`.** Repeat everything you want to keep, such as `default()` and `nullable()`. What you leave out is removed.
+
+## Quick recall
+
+<Recall q="How does Laravel know which migrations to run?">
+
+It compares the files with the names recorded in the `migrations` table and runs the missing ones in timestamp order.
+
+</Recall>
+
+<Recall q="A column in a deployed table is too short. Why not fix the original migration?">
+
+It is already recorded as run, so the server would skip it. A new migration is the only change every environment will apply.
+
+</Recall>
+
+<Recall q="Why make a new column nullable or give it a default?">
+
+The table already has rows, and they need a valid value for the new column.
+
+</Recall>
+
+## Further reading
+
+- [Database: Migrations](https://laravel.com/docs/13.x/migrations)
