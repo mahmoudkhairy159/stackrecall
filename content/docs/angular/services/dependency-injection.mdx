@@ -1,0 +1,97 @@
+---
+title: Dependency injection
+description: Ask Angular for the services a class needs instead of creating them yourself.
+icon: Syringe
+level: beginner
+related:
+  - /angular/services/http-client
+  - /angular/components/components
+  - /angular/application/testing
+---
+
+## In one line
+
+You write shared logic in a service, and call `inject()` wherever you need it. Angular creates the service and hands you the instance.
+
+## Why it matters
+
+If a header and a product page each run `new CartStore()`, they get two separate carts. Adding a product on the page does not update the header. Tests suffer as well, because you can't replace an object that a class creates for itself.
+
+With dependency injection both get the same instance, and a test can supply a fake.
+
+## How it works
+
+Mark the class with `@Service()`. This tells Angular to create it the first time something asks for it, and to share that one instance across the app. If nothing uses it, it is left out of the build.
+
+`@Service()` is short for `@Injectable({ providedIn: 'root' })`, which you will see in most existing code. Keep `@Injectable` when you need constructor injection or provider options such as `useClass`.
+
+Call `inject()` in a **field initialiser** or a constructor. It also works in functions that Angular calls for you, such as guards and interceptors. It does not work later, in a click handler for example.
+
+To give each component its own copy, use `@Service({ autoProvided: false })` and list the class in that component's `providers`. The copy is destroyed with the component.
+
+## Example
+
+```ts title="src/app/cart-store.ts"
+import { Service, computed, signal } from '@angular/core';
+
+@Service()
+export class CartStore {
+  private readonly items = signal<string[]>([]);
+
+  readonly count = computed(() => this.items().length);
+
+  add(name: string): void {
+    this.items.update((items) => [...items, name]);
+  }
+}
+```
+
+```ts title="src/app/cart-button.ts"
+import { Component, inject } from '@angular/core';
+import { CartStore } from './cart-store';
+
+@Component({
+  selector: 'app-cart-button',
+  template: `<button type="button" (click)="cart.add('Notebook')">Cart ({{ cart.count() }})</button>`,
+})
+export class CartButton {
+  protected readonly cart = inject(CartStore);
+}
+```
+
+Place `CartButton` twice and click one. Both show the new count, because they share one `CartStore`.
+
+The list is private, so the only way to change it is `add()`.
+
+A plain function is enough for logic with no state and no dependencies, such as formatting a name. It does not need a service.
+
+## Common mistakes
+
+- **Calling `inject()` in a method.** Angular throws NG0203, because it can only be used in an injection context. Store the service in a field.
+- **Adding a root service to a component's `providers`.** That component gets its own instance, and its state no longer matches the rest of the app.
+- **Two services that inject each other.** Angular reports a circular dependency. Move the shared part into a third service.
+
+## Quick recall
+
+<Recall q="Two components inject the same service. How many instances exist?">
+
+One, unless a component or route provides its own.
+
+</Recall>
+
+<Recall q="Where can you call inject()?">
+
+In field initialisers, constructors, and functions Angular runs for you, such as guards, resolvers and interceptors.
+
+</Recall>
+
+<Recall q="Why does injecting a dependency make a class easier to test?">
+
+The class does not decide which object it gets, so the test can provide a fake one.
+
+</Recall>
+
+## Further reading
+
+- [Creating and using services](https://angular.dev/guide/di/creating-and-using-services)
+- [Dependency injection](https://angular.dev/guide/di)
