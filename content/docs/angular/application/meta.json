@@ -1,0 +1,13 @@
+{
+  "title": "Building an application",
+  "description": "Pages, forms, speed and tests.",
+  "pages": [
+    "routing",
+    "lazy-loading",
+    "guards-and-resolvers",
+    "reactive-forms",
+    "change-detection",
+    "testing",
+    "..."
+  ]
+}

@@ -1,0 +1,98 @@
+---
+title: Change detection
+description: How Angular decides when to update the page, and why signals make it work without extra effort.
+icon: RefreshCw
+level: intermediate
+related:
+  - /angular/components/signals
+  - /angular/services/rxjs
+  - /angular/components/templates-and-control-flow
+---
+
+## In one line
+
+Change detection is the step where Angular compares your templates with the current data and updates what differs.
+
+## Why it matters
+
+Sooner or later you change a value and the page doesn't move. If you know what triggers an update, you can find the cause in a minute. If you don't, you end up adding calls until it works.
+
+## How it works
+
+Angular has to be told that something changed. These tell it:
+
+- A signal read in a template gets a new value.
+- An event listener in a template runs, such as `(click)`.
+- A parent passes a new value to an input.
+- The `async` pipe receives a value.
+- Your code calls `ChangeDetectorRef.markForCheck()`.
+
+Angular then checks the components affected and skips the rest. This is the **`OnPush`** strategy, the default since Angular 22. The alternative, **`Eager`**, checks a component each time Angular passes over it. It used to be called `Default`.
+
+New apps are also **zoneless**, the default since Angular 21. Before that, a library called Zone.js watched timers, promises and events, and started a check after each one. Now a finished timer or request does nothing by itself. The change must go through one of the triggers above.
+
+In practice, keep what the template shows in signals.
+
+## Example
+
+Two counters, updated by the same timer:
+
+```ts title="src/app/session-timer.ts"
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+
+@Component({
+  selector: 'app-session-timer',
+  template: `
+    <p>Plain field: {{ plainSeconds }}</p>
+    <p>Signal: {{ seconds() }}</p>
+  `,
+})
+export class SessionTimer {
+  protected plainSeconds = 0;
+  protected readonly seconds = signal(0);
+
+  constructor() {
+    const timer = setInterval(() => {
+      this.plainSeconds++;
+      this.seconds.update((value) => value + 1);
+    }, 1000);
+
+    inject(DestroyRef).onDestroy(() => clearInterval(timer));
+  }
+}
+```
+
+Both lines count up here. Remove the `seconds.update(...)` line and the plain field stops at 0 on the page, though its value still grows. It was only showing because the signal caused a check.
+
+That is why such bugs seem random. A plain field looks fine until the thing that happened to refresh it goes away.
+
+## Common mistakes
+
+- **Setting a plain field in a timer, promise or `subscribe`.** Nothing tells Angular. Use a signal.
+- **Changing an object in place.** `user().name = 'Sam'` keeps the same object, so no change is seen. Set a new object.
+- **Calling `detectChanges()` everywhere.** It hides the missing signal and adds extra checks.
+
+## Quick recall
+
+<Recall q="In a new Angular app, a setTimeout changes a plain field and the page stays the same. Why?">
+
+The app is zoneless, so a timer does not start a check. A plain field does not notify Angular either.
+
+</Recall>
+
+<Recall q="What does OnPush skip?">
+
+Components with no new input, no event, no changed signal and no explicit mark. Angular leaves them as they are.
+
+</Recall>
+
+<Recall q="Why can a plain field appear to work for a while?">
+
+Something else in the component, such as a click or a signal, causes a check, and the field's new value is shown with it.
+
+</Recall>
+
+## Further reading
+
+- [Angular without ZoneJS](https://angular.dev/guide/zoneless)
+- [Skipping component subtrees](https://angular.dev/best-practices/skipping-subtrees)
