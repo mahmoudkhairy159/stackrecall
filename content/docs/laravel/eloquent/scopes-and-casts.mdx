@@ -1,0 +1,114 @@
+---
+title: Scopes and casts
+description: Scopes give a name to a query condition, and casts turn raw column values into useful PHP types.
+icon: Funnel
+level: intermediate
+related:
+  - /laravel/eloquent/models
+  - /laravel/architecture/repositories
+  - /laravel/eloquent/collections
+---
+
+## In one line
+
+A scope is a named, reusable piece of a query. A cast converts a column to a PHP type when you read it, and back when you save it.
+
+## Why it matters
+
+A database stores an order status as `2` and an address as JSON text. Without casts, `$order->status === 2` appears around the code and nobody remembers what 2 means. Without scopes, the definition of an "open order" is copied into every query, and one copy will miss the next change.
+
+## How it works
+
+- **Casts** are listed in the model's `casts()` method: the column name and a type such as `'array'`, `'datetime'`, `'decimal:2'` or a PHP enum class.
+- **Local scopes** are protected methods marked with `#[Scope]`. They receive the query and add conditions. You call them by name on any query for that model.
+- **Global scopes** apply to every query of a model without being called. Soft deletes work this way. Use them rarely, because they hide conditions from the reader.
+
+## Example
+
+Adapted from the order module in [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks), written with a native PHP enum.
+
+```php title="app/Enums/OrderStatus.php"
+<?php
+
+namespace App\Enums;
+
+enum OrderStatus: int
+{
+    case Pending = 0;
+    case Shipped = 1;
+    case Cancelled = 2;
+}
+```
+
+```php title="app/Models/Order.php"
+<?php
+
+namespace App\Models;
+
+use App\Enums\OrderStatus;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+
+class Order extends Model
+{
+    protected function casts(): array
+    {
+        return [
+            'status' => OrderStatus::class,
+            'order_address' => 'array',
+        ];
+    }
+
+    #[Scope]
+    protected function withStatus(Builder $query, OrderStatus $status): void
+    {
+        $query->where('status', $status);
+    }
+
+    #[Scope]
+    protected function placedSince(Builder $query, \DateTimeInterface $date): void
+    {
+        $query->where('created_at', '>=', $date);
+    }
+}
+```
+
+```php title="Using them"
+$orders = Order::withStatus(OrderStatus::Pending)
+    ->placedSince(now()->subWeek())
+    ->get();
+
+$city = $orders->first()?->order_address['city'];
+```
+
+## Common mistakes
+
+- **Comparing a cast enum with its number.** `$order->status === 0` is always false after the cast. Compare with `OrderStatus::Pending`.
+- **Changing one key of an array cast.** `$order->order_address['city'] = 'Cairo'` fails with "Indirect modification of overloaded property". Read the array, change it, and assign it back.
+- **An `orWhere` that leaks.** Group it in a closure when a scope needs one, so it can't cancel conditions added elsewhere.
+
+## Quick recall
+
+<Recall q="Where does the meaning of the number 2 in a status column belong?">
+
+In a backed enum. The cast turns the number into an enum case, so the rest of the code uses the name.
+
+</Recall>
+
+<Recall q="Why put a condition in a scope instead of repeating the where call?">
+
+The rule has one definition and a name. When it changes, you edit one method.
+
+</Recall>
+
+<Recall q="What is the risk of a global scope?">
+
+It changes every query on the model without being visible there, so results can be missing for no obvious reason.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Query scopes](https://laravel.com/docs/13.x/eloquent#query-scopes)
+- [Eloquent: Attribute casting](https://laravel.com/docs/13.x/eloquent-mutators#attribute-casting)
