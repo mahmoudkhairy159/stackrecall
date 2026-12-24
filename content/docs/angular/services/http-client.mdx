@@ -1,0 +1,117 @@
+---
+title: HTTP client
+description: Load data with httpResource, and send changes to the server with HttpClient.
+icon: Globe
+level: intermediate
+related:
+  - /angular/services/interceptors
+  - /angular/services/rxjs
+  - /angular/components/signals
+---
+
+## In one line
+
+Use `httpResource` to read data into signals, and `HttpClient` to create, update or delete it.
+
+## Why it matters
+
+A request is more than its result. You need to show that it is loading, handle an error, and drop an old response that arrives after a newer one. With plain `fetch` you write that in every component, and the page breaks where you forget.
+
+## How it works
+
+**`httpResource`** takes a function that returns a URL. It sends the request at once, and again whenever a signal read in that function changes. A request still in progress is cancelled. You get:
+
+- `value()`: the parsed JSON.
+- `isLoading()` and `error()`: the state of the request.
+- `hasValue()`: whether `value()` is safe to read.
+- `reload()`: send the same request again.
+
+**`HttpClient`** has `get`, `post`, `put`, `patch` and `delete`. Each returns an **Observable**, which sends nothing until you subscribe to it. Use it for changes, because `httpResource` may cancel a request, and you don't want half your saves cancelled.
+
+Both work without setup. Add `provideHttpClient()` to `app.config.ts` only to configure something, such as [interceptors](/angular/services/interceptors).
+
+The type in `httpResource<Note[]>` is a promise from you to TypeScript. Angular does not check that the server's response matches.
+
+## Example
+
+```ts title="src/app/note-list.ts"
+import { HttpClient, httpResource } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+
+interface Note {
+  id: number;
+  title: string;
+}
+
+@Component({
+  selector: 'app-note-list',
+  template: `
+    <button type="button" (click)="archived.set(!archived())">Switch list</button>
+    <button type="button" (click)="add()">New note</button>
+
+    @if (notes.hasValue()) {
+      <ul>
+        @for (note of notes.value(); track note.id) {
+          <li>{{ note.title }}</li>
+        }
+      </ul>
+    } @else if (notes.error()) {
+      <p>Could not load the notes.</p>
+    } @else {
+      <p>Loading...</p>
+    }
+
+    @if (saveFailed()) {
+      <p>Could not save the note.</p>
+    }
+  `,
+})
+export class NoteList {
+  private readonly http = inject(HttpClient);
+
+  protected readonly archived = signal(false);
+  protected readonly saveFailed = signal(false);
+  protected readonly notes = httpResource<Note[]>(() => `/api/notes?archived=${this.archived()}`);
+
+  protected add(): void {
+    this.saveFailed.set(false);
+    this.http.post<Note>('/api/notes', { title: 'Untitled' }).subscribe({
+      next: () => this.notes.reload(),
+      error: () => this.saveFailed.set(true),
+    });
+  }
+}
+```
+
+Changing `archived` loads the other list. No code asks for it.
+
+## Common mistakes
+
+- **Not subscribing to a `post`.** No request is sent and there is no error.
+- **Reading `value()` after a failure.** It throws. Check `hasValue()` first.
+- **Subscribing twice to the same Observable.** Each subscription sends its own request, so a `post` runs twice.
+
+## Quick recall
+
+<Recall q="You call http.delete(url) and the network tab shows nothing. Why?">
+
+An `HttpClient` Observable only sends the request when something subscribes to it.
+
+</Recall>
+
+<Recall q="What makes an httpResource load again?">
+
+A change in a signal that its URL function reads, or a call to `reload()`.
+
+</Recall>
+
+<Recall q="Why not save data with httpResource?">
+
+It cancels a request in progress when its inputs change, which could interrupt a save. It is meant for reading.
+
+</Recall>
+
+## Further reading
+
+- [Reactive data fetching with `httpResource`](https://angular.dev/guide/http/http-resource)
+- [Making requests](https://angular.dev/guide/http/making-requests)
