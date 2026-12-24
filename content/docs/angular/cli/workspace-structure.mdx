@@ -1,0 +1,95 @@
+---
+title: Workspace structure
+description: What ng new puts in the project folder, and which files you will actually edit.
+icon: FolderTree
+level: beginner
+related:
+  - /angular/cli/cli-overview
+  - /angular/cli/generating-code
+  - /angular/components/components
+---
+
+## In one line
+
+A workspace is the folder `ng new` creates: configuration at the top, your application in `src/`.
+
+## Why it matters
+
+A new project has many files, and most of them you rarely open. Knowing which few matter tells you where a setting lives and where new code should go.
+
+## How it works
+
+The browser loads `index.html`. The build adds your compiled `main.ts` to it. `main.ts` starts the root component `App` with the settings in `app.config.ts`, and `App` replaces the `<app-root>` tag on the page.
+
+Three files hold most of the setup:
+
+- **`angular.json`** tells the CLI how to build, serve and test. Global styles, size budgets and named configurations go here.
+- **`app.config.ts`** lists the providers for the whole app, such as the router and HTTP options.
+- **`app.routes.ts`** maps URLs to components.
+
+File names use hyphens and match the class inside: `UserProfile` lives in `user-profile.ts`. The style guide no longer adds `.component` or `.service`, so older projects look different.
+
+## Example
+
+```text title="shop/"
+shop/
+├─ angular.json          CLI configuration
+├─ package.json          dependencies and scripts
+├─ tsconfig.json         TypeScript settings shared by app and tests
+├─ public/               files copied as they are: images, favicon
+└─ src/
+   ├─ index.html         the one HTML page
+   ├─ main.ts            starts the app
+   ├─ styles.css         global styles
+   └─ app/
+      ├─ app.config.ts   app-wide providers
+      ├─ app.routes.ts   URL to component map
+      ├─ app.ts          root component
+      ├─ app.html        its template
+      ├─ app.css         its styles
+      └─ app.spec.ts     its test
+```
+
+As the app grows, group files by feature, not by type. Everything about orders sits together:
+
+```text title="src/app/"
+orders/
+├─ order-list/
+├─ order-details/
+└─ order-store.ts
+checkout/
+└─ payment-form/
+```
+
+A workspace can also hold several apps and libraries in a `projects/` folder. Skip that until you have code to share between apps.
+
+## Common mistakes
+
+- **Making `components/`, `services/` and `pipes/` folders.** One feature then spreads over the whole tree. Name folders after features.
+- **Putting images in `src/app/`.** Static files belong in `public/`. A file at `public/logo.svg` is served as `/logo.svg`.
+- **Editing files in `dist/`.** The next build deletes that folder's contents and writes them again.
+
+## Quick recall
+
+<Recall q="In what order do index.html, main.ts and App come into play?">
+
+The browser loads `index.html`, which loads the compiled `main.ts`. That starts `App`, which renders in place of `<app-root>`.
+
+</Recall>
+
+<Recall q="You need to register an HTTP interceptor and raise a size budget. Which file is each in?">
+
+The interceptor goes in `app.config.ts`, because it is a runtime provider. The budget goes in `angular.json`, because it is a build setting.
+
+</Recall>
+
+<Recall q="Why group by feature instead of by file type?">
+
+Files that change together stay together, so you work on a feature in one folder.
+
+</Recall>
+
+## Further reading
+
+- [Workspace and project file structure](https://angular.dev/reference/configs/file-structure)
+- [Angular style guide](https://angular.dev/style-guide)
