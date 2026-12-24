@@ -1,0 +1,111 @@
+---
+title: Late Static Binding
+description: Inside a parent class, static refers to the class that was called, while self always refers to the class where the code is written.
+icon: Clock
+level: intermediate
+related:
+  - /oop/foundations/static-members
+  - /oop/principles/inheritance
+  - /design-patterns/creational/factory-method
+---
+
+## In one line
+
+`self` means the class that contains the code, and `static` means the class that was actually called.
+
+## Why it matters
+
+A base class `Message` has a `create()` method that returns `new self()`. `SmsMessage` extends it.
+
+You call `SmsMessage::create()` and get a plain `Message`. PHP raises no error. You only notice later, when a message goes out with the wrong settings.
+
+## How it works
+
+`self` depends on where the code is written. In a method of `Message` it is always `Message`, even when a child class inherits the method.
+
+`static` is decided when the code runs. It is the class named in the call, or the class of the object. The class is bound late, which gives the feature its name.
+
+You can use `static` in three ways:
+
+- `new static()` creates an object of the called class.
+- `static::NAME` or `static::method()` uses the child's version if the child overrides it.
+- `: static` as a return type promises an object of the called class.
+
+You rarely need it for ordinary methods, because `$this->method()` already picks the child's version.
+
+## Example
+
+Both factory methods live in the parent. Only the one with `static` respects the child.
+
+```php title="message.php"
+<?php
+
+declare(strict_types=1);
+
+class Message
+{
+    protected const int MAX_LENGTH = 1000;
+
+    final public function __construct(public readonly string $text) {}
+
+    public static function createWithSelf(string $text): self
+    {
+        return new self(substr($text, 0, self::MAX_LENGTH));
+    }
+
+    public static function create(string $text): static
+    {
+        return new static(substr($text, 0, static::MAX_LENGTH));
+    }
+}
+
+final class SmsMessage extends Message
+{
+    protected const int MAX_LENGTH = 11;
+}
+
+$text = 'Your parcel has arrived';
+
+foreach ([SmsMessage::createWithSelf($text), SmsMessage::create($text)] as $message) {
+    echo $message::class, ': ', $message->text, "\n";
+}
+```
+
+```text title="Output"
+Message: Your parcel has arrived
+SmsMessage: Your parcel
+```
+
+The constructor is `final` for a reason. `new static()` passes one string, so a child with a different constructor could break it.
+
+## Trade-offs
+
+- One factory method in the parent serves every child.
+- The parent now depends on how its children are constructed. A `final` constructor makes that rule explicit.
+- In a `final` class, `self` and `static` mean the same. Use `self` there, because it is simpler to read.
+
+## Common mistakes
+
+- **Returning `new self()` from a method that children inherit.** The caller gets the parent class.
+- **Using `static::` for a value that must not vary.** If children should not override a constant, use `self::` and mark the constant `final`.
+- **Swapping behavior through static methods.** Passing in an object is usually clearer and easier to test.
+
+## Quick recall
+
+<Recall q="A child calls an inherited method that returns new self(). Which class do you get?">
+
+The parent, because `self` refers to the class where the method is written.
+
+</Recall>
+
+<Recall q="Why is it called late binding?">
+
+The class behind `static` is decided when the call runs, not from where the code is written.
+
+</Recall>
+
+<Recall q="Why does new static() go well with a final constructor?">
+
+The parent decides which arguments to pass. If a child could change the constructor, the call might fail for that child.
+
+</Recall>
