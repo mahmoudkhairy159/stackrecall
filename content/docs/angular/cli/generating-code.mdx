@@ -1,0 +1,102 @@
+---
+title: Generating code
+description: Use ng generate to create components, services and other files with the right names and a test.
+icon: WandSparkles
+level: beginner
+related:
+  - /angular/cli/workspace-structure
+  - /angular/components/components
+  - /angular/services/dependency-injection
+---
+
+## In one line
+
+`ng generate`, or `ng g`, creates a file from a template called a **schematic**, with the class, decorator and test already in place.
+
+## Why it matters
+
+Writing each component by hand means repeating the same decorator, selector and test setup. Names drift, and tests get skipped. The generator gives every file the same shape.
+
+## How it works
+
+The command is `ng g <type> <path/name>`. The path is relative to `src/app`, and missing folders are created.
+
+| Command | Creates |
+|---|---|
+| `ng g component orders/order-list` | `order-list/` with `.ts`, `.html`, `.css` and `.spec.ts` |
+| `ng g service orders/order-store` | `order-store.ts` and its test |
+| `ng g directive shared/autofocus` | `autofocus.ts` and its test |
+| `ng g pipe shared/initials` | `initials-pipe.ts` and its test |
+| `ng g guard auth/signed-in` | `signed-in-guard.ts` and its test |
+| `ng g interceptor auth/token` | `token-interceptor.ts` and its test |
+
+A component gets its own folder. The others do not, unless you pass `--flat=false`.
+
+Options worth knowing:
+
+- `--dry-run` or `-d`: show the files, write nothing.
+- `--inline-template` or `-t`, and `--inline-style` or `-s`: keep a small component in one file.
+- `--skip-tests`: no `.spec.ts` file.
+
+## Example
+
+Preview first, then run it without the flag:
+
+```bash title="Terminal"
+ng g component orders/order-list --dry-run
+```
+
+```text title="Output"
+CREATE src/app/orders/order-list/order-list.spec.ts (576 bytes)
+CREATE src/app/orders/order-list/order-list.ts (210 bytes)
+CREATE src/app/orders/order-list/order-list.css (0 bytes)
+CREATE src/app/orders/order-list/order-list.html (26 bytes)
+
+NOTE: The "--dry-run" option means no changes were made.
+```
+
+If you always pass the same option, make it the default in `angular.json`:
+
+```json title="angular.json (excerpt)"
+"projects": {
+  "shop": {
+    "schematics": {
+      "@schematics/angular:component": {
+        "style": "none",
+        "inlineTemplate": true
+      }
+    }
+  }
+}
+```
+
+## Common mistakes
+
+- **Adding the type to the name.** `ng g component order-list-component` gives you a class called `OrderListComponent`. Name it for what it shows.
+- **Expecting the component to appear.** Generating it does not display it. Import it in a parent and use its tag, or give it a route.
+- **Keeping generated tests that only check it was created.** Replace them with a test of real behaviour, or delete them.
+
+## Quick recall
+
+<Recall q="What is a schematic?">
+
+A template with instructions that creates or changes files in your project. `ng generate` runs one.
+
+</Recall>
+
+<Recall q="You generated a component but the page looks the same. What is missing?">
+
+Nothing uses it yet. A parent must import it and place its tag, or a route must point to it.
+
+</Recall>
+
+<Recall q="Your team never wants separate stylesheets. How do you avoid typing the option each time?">
+
+Set the default for `@schematics/angular:component` under `schematics` in `angular.json`.
+
+</Recall>
+
+## Further reading
+
+- [Generating code using schematics](https://angular.dev/tools/cli/schematics)
+- [`ng generate` reference](https://angular.dev/cli/generate)
