@@ -1,0 +1,129 @@
+---
+title: Covariance and Contravariance
+description: When you override a method, its return type may become more specific and its parameter types may become more general.
+icon: ArrowUpDown
+level: advanced
+related:
+  - /solid/liskov-substitution
+  - /oop/principles/polymorphism
+  - /oop/building-blocks/interfaces
+---
+
+## In one line
+
+An overriding method may promise more in what it returns and demand less in what it accepts, never the other way around.
+
+## Why it matters
+
+A `Shelter` interface has a method that accepts any `Animal`. You write `CatShelter` and narrow the parameter to `Cat`. PHP stops with a fatal error:
+
+`Declaration of CatShelter::admit(Cat $animal) must be compatible with Shelter::admit(Animal $animal)`
+
+The reason is the caller. Code that holds a `Shelter` may pass a dog. If `CatShelter` could refuse it, the interface's promise would be worth nothing.
+
+## How it works
+
+A method is a contract with its caller. A child may improve the contract, but can't make it worse.
+
+- **Covariance** applies to return types. A child may return something **more specific**. A caller that expects an `Animal` is happy with a `Cat`.
+- **Contravariance** applies to parameter types. A child may accept something **more general**. A caller that passes a `Cat` is fine with a method that takes any `Animal`.
+
+| | Parent has | Child may use | Child may not use |
+| --- | --- | --- | --- |
+| Return type | `Animal` | `Cat` | `object` |
+| Parameter type | `Cat` | `Animal` | `Kitten` |
+
+Nullable types follow the same rule. A child may turn a `?Cat` return type into `Cat`, or a `Cat` parameter into `?Cat`.
+
+## Example
+
+`CatShelter` returns a narrower type than its interface, and `GeneralVet` accepts a wider one. Both are valid.
+
+```php title="shelter.php"
+<?php
+
+declare(strict_types=1);
+
+class Animal
+{
+    public function __construct(public readonly string $name) {}
+}
+
+final class Cat extends Animal
+{
+    public function purr(): string
+    {
+        return "{$this->name} purrs";
+    }
+}
+
+interface Shelter
+{
+    public function adopt(string $name): Animal;
+}
+
+final class CatShelter implements Shelter
+{
+    // Covariant: Cat is more specific than Animal.
+    public function adopt(string $name): Cat
+    {
+        return new Cat($name);
+    }
+}
+
+interface CatVet
+{
+    public function treat(Cat $patient): string;
+}
+
+final class GeneralVet implements CatVet
+{
+    // Contravariant: Animal is more general than Cat.
+    public function treat(Animal $patient): string
+    {
+        return "{$patient->name} is treated";
+    }
+}
+
+$cat = (new CatShelter())->adopt('Misha');
+
+echo $cat->purr(), "\n";
+echo (new GeneralVet())->treat($cat), "\n";
+```
+
+```text title="Output"
+Misha purrs
+Misha is treated
+```
+
+Because `CatShelter::adopt()` promises a `Cat`, you can call `purr()` without checking the type first.
+
+## Trade-offs
+
+- Narrow return types save type checks and give editors better information.
+- They help only code that knows the concrete class. Code that holds a `Shelter` still sees an `Animal`.
+
+## Common mistakes
+
+- **Narrowing a parameter in a child.** If only cats make sense, the interface is too broad. Define a separate one, such as `CatVet`.
+- **Working around the error with `instanceof`.** Accepting `Animal` and throwing for anything but a `Cat` satisfies PHP and still breaks callers. See [Liskov Substitution](/solid/liskov-substitution).
+
+## Quick recall
+
+<Recall q="Which may become more specific in a child class, the return type or the parameter type?">
+
+The return type. Parameter types may only become more general.
+
+</Recall>
+
+<Recall q="Why would a narrower parameter be unsafe?">
+
+A caller that only knows the parent type may pass anything the parent accepts. The child would then receive a value it can't handle.
+
+</Recall>
+
+<Recall q="A parent method returns ?User. May the child return User?">
+
+Yes. Never returning `null` is a stronger promise, and code that handles `null` still works.
+
+</Recall>
