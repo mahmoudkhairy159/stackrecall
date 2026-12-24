@@ -1,0 +1,117 @@
+---
+title: Routing
+description: The router shows a different component for each URL without reloading the page.
+icon: Signpost
+level: beginner
+related:
+  - /angular/application/lazy-loading
+  - /angular/application/guards-and-resolvers
+  - /angular/components/inputs-and-outputs
+---
+
+## In one line
+
+You list which component belongs to which URL, and the router swaps them as the user moves around.
+
+## Why it matters
+
+You could switch pages with an `@if` and a signal. But then the URL never changes: the back button leaves the app, a refresh returns to the start, and nobody can share a link to one product.
+
+The router keeps the URL and the page in step.
+
+## How it works
+
+1. Define the list in `app.routes.ts`. Each route has a `path` and a `component`.
+2. Pass it to `provideRouter()` in `app.config.ts`.
+3. Put `<router-outlet />` where the page should appear.
+4. Link with `routerLink` instead of `href`.
+
+The **first match wins**, so order matters. `:id` in a path is a parameter and matches any value. `**` matches everything, so it goes last.
+
+With `withComponentInputBinding()`, the router passes route and query parameters to inputs of the same name. They arrive as strings.
+
+To move from code, inject `Router` and call `navigate(['/books', id])`.
+
+## Example
+
+```ts title="src/app/book-pages.ts"
+import { Component, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
+
+@Component({
+  selector: 'app-book-list',
+  imports: [RouterLink],
+  template: `<a [routerLink]="['/books', 7]">Open book 7</a>`,
+})
+export class BookList {}
+
+@Component({
+  selector: 'app-book-details',
+  template: `<h1>Book {{ id() }}</h1>`,
+})
+export class BookDetails {
+  readonly id = input.required<string>();
+}
+
+@Component({
+  selector: 'app-not-found',
+  template: `<h1>Page not found</h1>`,
+})
+export class NotFound {}
+```
+
+```ts title="src/app/app.routes.ts"
+import { Routes } from '@angular/router';
+import { BookDetails, BookList, NotFound } from './book-pages';
+
+export const routes: Routes = [
+  { path: '', redirectTo: 'books', pathMatch: 'full' },
+  { path: 'books', component: BookList, title: 'Books' },
+  { path: 'books/:id', component: BookDetails },
+  { path: '**', component: NotFound },
+];
+```
+
+```ts title="src/app/app.config.ts"
+import { ApplicationConfig } from '@angular/core';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
+import { routes } from './app.routes';
+
+export const appConfig: ApplicationConfig = {
+  providers: [provideRouter(routes, withComponentInputBinding())],
+};
+```
+
+Going from `/books/7` to `/books/8` keeps the same `BookDetails` instance and updates `id`. Derive data from the input with `computed` or `httpResource`, and it stays correct.
+
+## Common mistakes
+
+- **Using `href` for internal links.** The browser reloads the whole app and loses its state.
+- **Putting `**` first.** It matches every URL, so no other route is ever reached.
+- **Leaving out `pathMatch: 'full'` on the empty redirect.** An empty path is the start of every URL, so Angular rejects the configuration.
+
+## Quick recall
+
+<Recall q="Why should the ** route be last?">
+
+The router takes the first route that matches, and `**` matches everything.
+
+</Recall>
+
+<Recall q="A user goes from /books/7 to /books/8. Does the component's constructor run again?">
+
+No. The router reuses the component and changes its `id` input.
+
+</Recall>
+
+<Recall q="What do you lose if you switch pages with a signal instead of the router?">
+
+The URL does not change, so the back button, refresh and shared links don't work.
+
+</Recall>
+
+## Further reading
+
+- [Define routes](https://angular.dev/guide/routing/define-routes)
+- [Navigate to routes](https://angular.dev/guide/routing/navigate-to-routes)
+- [Read route state](https://angular.dev/guide/routing/read-route-state)
