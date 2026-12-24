@@ -1,0 +1,91 @@
+---
+title: CLI overview
+description: The ng command creates an Angular project, then runs, tests, builds and updates it.
+icon: Terminal
+level: beginner
+related:
+  - /angular/cli/workspace-structure
+  - /angular/cli/generating-code
+  - /angular/cli/serving-and-building
+---
+
+## In one line
+
+The Angular CLI is the `ng` command. You use it for the whole life of a project, from `ng new` to `ng update`.
+
+## Why it matters
+
+An Angular app needs a compiler, a bundler, a dev server and a test runner. Without the CLI you would install and configure each one, then keep their versions compatible yourself.
+
+The CLI sets them up once, the same way in every project, so you can open an unfamiliar Angular app and already know how to run it.
+
+## How it works
+
+You install the CLI globally to get `ng new`. The new project also gets its own copy in `node_modules`. Inside the project, `ng` uses that local copy, so everyone on the team runs the same version.
+
+| Command | What it does |
+|---|---|
+| `ng new` | Creates a workspace with one app |
+| `ng serve` | Runs the app locally and rebuilds when you save |
+| `ng generate` | Creates a component, service, guard and so on |
+| `ng test` | Runs the unit tests with Vitest |
+| `ng build` | Writes a production build to `dist/` |
+| `ng add` | Installs a library and lets it configure itself |
+| `ng update` | Upgrades packages and migrates your code |
+
+Most have a short form: `ng s`, `ng g`, `ng t`, `ng b`. Add `--help` to any command to see its options.
+
+Angular 22 needs Node.js 22.22.3, 24.15 or 26, or a later release in one of those lines.
+
+## Example
+
+```bash title="Terminal"
+# Install the CLI, then create a project
+bun install -g @angular/cli
+ng new shop --style=scss --ssr=false --package-manager=bun
+
+cd shop
+ng serve --open
+```
+
+Options worth knowing for `ng new`:
+
+- `--style`: `css`, `scss`, `sass`, `less` or `tailwind`.
+- `--ssr`: adds server-side rendering, where the first HTML comes from a server.
+- `--package-manager`: `npm`, `yarn`, `pnpm` or `bun`.
+- `--skip-git`: does not create a Git repository.
+- `--dry-run`: lists the files without writing them.
+
+If you leave out the style or SSR option, the CLI asks you.
+
+## Common mistakes
+
+- **Running `ng new` inside a project.** The CLI refuses: "This command is not available when running the Angular CLI inside a workspace."
+- **Installing a library that supports `ng add` by hand.** You then miss the setup it would have done for you.
+- **Relying on a global `ng` in CI.** Install the project's dependencies and run the local copy with `bunx ng build` or `npx ng build`.
+
+## Quick recall
+
+<Recall q="Two developers have different global CLI versions. Why do they still get the same build?">
+
+Inside a project, `ng` uses the version in that project's `node_modules`, not the global one.
+
+</Recall>
+
+<Recall q="What does ng add do that a plain package install does not?">
+
+It also runs the library's setup script, which can edit your configuration and files.
+
+</Recall>
+
+<Recall q="How do you see what a command would create before it touches your files?">
+
+Run it with `--dry-run`.
+
+</Recall>
+
+## Further reading
+
+- [Angular CLI](https://angular.dev/tools/cli)
+- [Setting up the local environment](https://angular.dev/tools/cli/setup-local)
+- [`ng new` reference](https://angular.dev/cli/new)

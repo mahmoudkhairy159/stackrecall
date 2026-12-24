@@ -1,0 +1,12 @@
+{
+  "title": "Angular CLI",
+  "description": "Create, run, build and update a project from the terminal.",
+  "pages": [
+    "cli-overview",
+    "workspace-structure",
+    "generating-code",
+    "serving-and-building",
+    "updating",
+    "..."
+  ]
+}
