@@ -1,0 +1,92 @@
+---
+title: Selecting less data
+description: Fetch only the rows and columns a page shows, and let the database do the counting.
+icon: Scissors
+level: beginner
+related:
+  - /databases/performance/pagination
+  - /laravel-performance/large-datasets
+  - /laravel/eloquent/collections
+---
+
+## In one line
+
+Ask the database for what the page shows, not for whole tables that PHP then throws away.
+
+## Why it matters
+
+A blog index shows a title and a comment count. `Article::with('comments')->get()` loads every article with its full text, and every comment as an object. The page needs a few kilobytes and loads megabytes.
+
+## How it works
+
+**To see it,** look at the memory used by the request in Telescope. High memory with few queries means too much data. Then check three things:
+
+- **Rows.** Never call `get()` on a list that can grow without a limit. Use `paginate()`. If you don't need page numbers, `simplePaginate()` skips the query that counts the total. For very long lists, see [pagination](/databases/performance/pagination).
+- **Columns.** `select()` skips the ones you don't show. This pays off when a table has long text or JSON columns, and hardly matters for small ones.
+- **Numbers.** Don't load rows to count them. `withCount()`, `withSum()`, `count()` and `exists()` return only the answer.
+
+## Example
+
+```php title="app/Http/Controllers/ArticleController.php"
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Article;
+use Illuminate\View\View;
+
+class ArticleController extends Controller
+{
+    public function index(): View
+    {
+        $articles = Article::query()
+            ->select(['id', 'title', 'slug', 'author_id', 'published_at'])
+            ->with('author:id,name')
+            ->withCount('comments')
+            ->whereNotNull('published_at')
+            ->latest('published_at')
+            ->simplePaginate(20);
+
+        return view('articles.index', ['articles' => $articles]);
+    }
+}
+```
+
+Each article now has a `comments_count`, and no comment was loaded. `author_id` must be in the list, or Eloquent can't match authors to articles.
+
+For a yes or no question, stop at the first match:
+
+```php
+$hasDrafts = $user->articles()->whereNull('published_at')->exists();
+```
+
+## Common mistakes
+
+- **Leaving out a key.** Without `author_id` in the select, or `id` in `author:id,name`, the relationship is `null`.
+- **Calling `select()` after `withCount()`.** It replaces the column list and removes the count. Put `select()` first.
+- **Reading a column you didn't select.** You get `null` with no error. `Model::preventAccessingMissingAttributes()` turns that into an exception during development.
+
+## Quick recall
+
+<Recall q="You only need the number of comments per article. What replaces with('comments')?">
+
+`withCount('comments')`. The database counts, and no comment is loaded.
+
+</Recall>
+
+<Recall q="After you add select(), every author is null. What is missing?">
+
+The foreign key `author_id`. Eloquent needs it to match each article with its author.
+
+</Recall>
+
+<Recall q="When is choosing columns not worth the effort?">
+
+When the rows are small and few. Limiting rows usually saves much more than skipping short columns.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Counting related models](https://laravel.com/docs/13.x/eloquent-relationships#counting-related-models)
+- [Database: Pagination](https://laravel.com/docs/13.x/pagination)
