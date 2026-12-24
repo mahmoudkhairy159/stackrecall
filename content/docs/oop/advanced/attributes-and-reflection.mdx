@@ -1,0 +1,122 @@
+---
+title: Attributes and Reflection
+description: Attributes attach structured data to your code, and reflection lets a program read that data and inspect classes at runtime.
+icon: Tag
+level: advanced
+related:
+  - /oop/foundations/classes-and-objects
+  - /oop/advanced/magic-methods
+  - /laravel/core/service-container
+---
+
+## In one line
+
+An attribute is a label on a class, method or property, and reflection is how other code finds and reads it.
+
+## Why it matters
+
+A command-line tool keeps a list that maps command names to methods. You add a method and forget the list, so the command doesn't exist. You rename a method, and the list points to nothing.
+
+The name and the method belong together but live in two places. An attribute puts the name right on the method.
+
+## How it works
+
+An **attribute** is written as `#[Name(...)]` above a declaration. You define it as a normal class marked with `#[Attribute]`. It has no effect until some code reads it.
+
+**Reflection** is a set of built-in classes that describe your code, such as `ReflectionClass` and `ReflectionMethod`. Reading an attribute takes three steps:
+
+1. Create a `ReflectionClass` for the class.
+2. Call `getAttributes()` on it, or on one of its methods or properties.
+3. Call `newInstance()` on a result to get the attribute object.
+
+Reflection is useful without attributes too. A [service container](/laravel/core/service-container) uses it to read the types of a constructor's parameters and work out what to inject.
+
+## Example
+
+`listCommands()` finds every labeled method. Adding a command means adding one method.
+
+```php title="commands.php"
+<?php
+
+declare(strict_types=1);
+
+#[Attribute(Attribute::TARGET_METHOD)]
+final readonly class Command
+{
+    public function __construct(public string $name) {}
+}
+
+final class CacheCommands
+{
+    #[Command('cache:clear')]
+    public function clear(): string
+    {
+        return 'Cache cleared';
+    }
+
+    #[Command('cache:warm')]
+    public function warm(): string
+    {
+        return 'Cache warmed';
+    }
+
+    public function helper(): void {}
+}
+
+/** @return array<string, string> command name => method name */
+function listCommands(string $class): array
+{
+    $commands = [];
+    foreach ((new ReflectionClass($class))->getMethods() as $method) {
+        foreach ($method->getAttributes(Command::class) as $attribute) {
+            $commands[$attribute->newInstance()->name] = $method->getName();
+        }
+    }
+
+    return $commands;
+}
+
+$handler = new CacheCommands();
+foreach (listCommands(CacheCommands::class) as $name => $method) {
+    echo $name, ' -> ', $handler->$method(), "\n";
+}
+```
+
+```text title="Output"
+cache:clear -> Cache cleared
+cache:warm -> Cache warmed
+```
+
+`helper()` has no attribute, so it is not a command.
+
+## Trade-offs
+
+- The data sits next to the code it describes, so the two stay in step when you rename or delete something.
+- The link is indirect. A reader sees `#[Command]` and has to find the code that reads it.
+- Attributes pay off in frameworks and tools. In everyday application code, an interface or a plain array is often simpler.
+
+## Common mistakes
+
+- **Expecting an attribute to do something.** Without code that reads it, `#[Command]` is only a note.
+- **Trusting PHP to catch a typo.** PHP checks that the attribute class exists only when you call `newInstance()`. A misspelled name that nobody reads causes no error.
+- **Scanning classes on every request.** With many classes that is wasted work. Do it once and cache the result.
+
+## Quick recall
+
+<Recall q="You add an attribute to a method and nothing happens. Why?">
+
+Attributes are only data. Some code has to find the attribute through reflection and act on it.
+
+</Recall>
+
+<Recall q="When does PHP notice that an attribute class doesn't exist?">
+
+When something calls `newInstance()` on it. Until then, the misspelled name causes no error.
+
+</Recall>
+
+<Recall q="How can a container know what a constructor needs without being told?">
+
+It uses reflection to read the types of the constructor's parameters.
+
+</Recall>
