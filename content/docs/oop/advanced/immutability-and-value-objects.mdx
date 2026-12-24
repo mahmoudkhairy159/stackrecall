@@ -1,0 +1,116 @@
+---
+title: Immutability and Value Objects
+description: A value object represents a value such as money or a date range, checks itself on creation and never changes afterwards.
+icon: Snowflake
+level: intermediate
+related:
+  - /oop/advanced/identity-and-cloning
+  - /oop/principles/encapsulation
+  - /oop/foundations/constructors-and-destructors
+---
+
+## In one line
+
+A value object is defined by its data, is valid from the moment it exists, and is replaced instead of changed.
+
+## Why it matters
+
+A booking system passes prices around as integers. One function adds dollars to euros. PHP sees two integers and raises no error.
+
+Putting the price in an object that can change brings a different problem. Two bookings share one price object, a discount changes it for the first, and the second gets the discount too.
+
+## How it works
+
+A value object has three properties:
+
+- **It is compared by value.** Two objects for 10 EUR are interchangeable, like two 10 euro notes.
+- **It is always valid.** The constructor rejects bad data, so no other code has to check again.
+- **It is immutable**, which means that it can't change after creation. An operation returns a new object.
+
+In PHP, mark the class `final readonly`. Each property can then be set only once. A later write throws an `Error`: `Cannot modify readonly property Money::$cents`.
+
+An object that keeps its identity while its data changes, such as a customer, is an **entity** and not a value object.
+
+## Example
+
+```php title="money.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Money
+{
+    public function __construct(public int $cents, public string $currency)
+    {
+        if ($cents < 0) {
+            throw new InvalidArgumentException('An amount cannot be negative.');
+        }
+    }
+
+    public function plus(Money $other): self
+    {
+        if ($other->currency !== $this->currency) {
+            throw new InvalidArgumentException("Cannot add {$other->currency} to {$this->currency}.");
+        }
+
+        return new self($this->cents + $other->cents, $this->currency);
+    }
+
+    public function equals(Money $other): bool
+    {
+        return $this->cents === $other->cents && $this->currency === $other->currency;
+    }
+}
+
+$room = new Money(9000, 'EUR');
+$total = $room->plus(new Money(1500, 'EUR'));
+
+echo "Room: {$room->cents}, total: {$total->cents}\n";
+echo $total->equals(new Money(10500, 'EUR')) ? "Equal\n" : "Different\n";
+
+try {
+    $room->plus(new Money(500, 'USD'));
+} catch (InvalidArgumentException $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+Room: 9000, total: 10500
+Equal
+Cannot add USD to EUR.
+```
+
+`plus()` left `$room` untouched, so any code that shares it is safe.
+
+## Trade-offs
+
+- A rule such as "same currency" lives in one place, and a `Money` type in a method signature says exactly what is expected.
+- Each change creates a new object. That rarely matters outside very large loops.
+- It is extra code. A value with no rules and no risk of being mixed up can stay a string or an integer.
+
+## Common mistakes
+
+- **Ignoring the return value.** `$room->plus($extra);` on its own line has no effect. Assign the result.
+- **Putting a mutable object in a readonly property.** The property is locked, but a `DateTime` inside it can still change. Use `DateTimeImmutable`.
+- **Making everything immutable.** A customer or an order changes over time. Model those as entities.
+
+## Quick recall
+
+<Recall q="What makes something a value object and not an entity?">
+
+It has no identity of its own. If two of them hold the same data, they are interchangeable.
+
+</Recall>
+
+<Recall q="How do you change the amount of an immutable object?">
+
+You don't. You create a new object with the new amount and use that one instead.
+
+</Recall>
+
+<Recall q="Why is a readonly property that holds a DateTime not fully immutable?">
+
+`readonly` only stops you from assigning another object. The `DateTime` itself can still be modified.
+
+</Recall>
