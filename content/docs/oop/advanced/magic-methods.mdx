@@ -1,0 +1,122 @@
+---
+title: Magic Methods
+description: Methods with reserved names that PHP calls for you, for example when an object is used as a string or a missing property is read.
+icon: WandSparkles
+level: intermediate
+related:
+  - /oop/foundations/constructors-and-destructors
+  - /oop/advanced/identity-and-cloning
+  - /oop/advanced/attributes-and-reflection
+---
+
+## In one line
+
+A magic method has a name that starts with `__`, and PHP calls it when something specific happens to the object.
+
+## Why it matters
+
+You read framework code such as `$user->email`, but the class has no `email` property, and your editor can't find a definition.
+
+Knowing the magic methods tells you where to look. It also tells you what you give up when you add them to your own classes.
+
+## How it works
+
+You write the method, and PHP decides when to call it. These are the common ones:
+
+| Method | PHP calls it when you |
+| --- | --- |
+| `__construct()` | create the object |
+| `__toString()` | use the object as a string |
+| `__invoke()` | call the object like a function |
+| `__get()`, `__set()` | read or write a property that is missing or not accessible |
+| `__isset()` | use `isset()` or `empty()` on such a property |
+| `__call()`, `__callStatic()` | call a method that is missing or not accessible |
+| `__clone()` | clone the object |
+
+`__get()` and `__call()` are fallbacks. If the property or method exists and is accessible, PHP uses it and doesn't call them.
+
+## Example
+
+`Settings` reads its values from an array. It throws for unknown names, so a typo doesn't pass unnoticed.
+
+```php title="settings.php"
+<?php
+
+declare(strict_types=1);
+
+/**
+ * @property-read string $theme
+ * @property-read int $pageSize
+ */
+final class Settings
+{
+    /** @param array<string, mixed> $values */
+    public function __construct(private array $values) {}
+
+    public function __get(string $name): mixed
+    {
+        if (!array_key_exists($name, $this->values)) {
+            throw new OutOfBoundsException("Unknown setting: $name");
+        }
+
+        return $this->values[$name];
+    }
+
+    public function __isset(string $name): bool
+    {
+        return isset($this->values[$name]);
+    }
+}
+
+$settings = new Settings(['theme' => 'dark', 'pageSize' => 25]);
+
+echo $settings->theme, "\n";
+var_dump(isset($settings->pageSize), isset($settings->language));
+
+try {
+    echo $settings->tehme;
+} catch (OutOfBoundsException $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+dark
+bool(true)
+bool(false)
+Unknown setting: tehme
+```
+
+The `@property-read` lines tell editors and analysis tools which names exist.
+
+## Trade-offs
+
+- They suit data whose names you can't know in advance, such as database columns.
+- Editors, refactoring tools and static analysis can't see names handled by `__get()` or `__call()` without extra comments.
+- If you know the names, write real properties and methods. They are typed and easier to find.
+
+## Common mistakes
+
+- **Returning `null` for an unknown name.** A typo then looks like an empty value. Throw an exception.
+- **Defining `__get()` without `__isset()`.** `isset($settings->theme)` returns `false`, even though reading it works.
+- **Using `__get()` to expose private properties.** For values that others may read but not change, use `public readonly`.
+
+## Quick recall
+
+<Recall q="A class has a public property and a __get method. Does reading that property call __get?">
+
+No. `__get()` runs only when the property is missing or not accessible from where you read it.
+
+</Recall>
+
+<Recall q="Reading a magic property works, but isset() on it returns false. What is missing?">
+
+The `__isset()` method. Without it, PHP treats the property as not set.
+
+</Recall>
+
+<Recall q="What do you lose when you replace real properties with __get?">
+
+Types and tool support. Editors and static analysis no longer know which names exist or what they hold.
+
+</Recall>
