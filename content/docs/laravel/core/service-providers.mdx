@@ -1,0 +1,100 @@
+---
+title: Service providers
+description: Classes that register your services and set them up when the application starts.
+icon: Plug
+level: intermediate
+related:
+  - /laravel/core/service-container
+  - /laravel/core/request-lifecycle
+  - /solid/single-responsibility
+---
+
+## In one line
+
+A service provider is a class where you tell Laravel, at startup, which services exist and how to set them up.
+
+## Why it matters
+
+The container needs to know that `CountryServiceInterface` means `CountryService`. That line has to run before any controller asks for the interface. Service providers are the place for it.
+
+Laravel uses them too. The database, queue, routing and most packages each start through a provider.
+
+## How it works
+
+A provider has two methods, and they run at different times:
+
+- **`register()`** only adds bindings to the container. Other providers may not be registered yet, so don't use their services here.
+- **`boot()`** runs after every provider has been registered. Everything is available, so this is the place for policies, event listeners, model observers and rate limiters.
+
+Laravel loads your providers from the list in `bootstrap/providers.php`. `php artisan make:provider` creates the class and adds it to the list.
+
+A new application has one, `AppServiceProvider`. Keep using it while it stays short. Add another when a part of the application has its own group of bindings.
+
+## Example
+
+This is shortened from the Area module of [CartJoin-Backend](https://github.com/mahmoudkhairy159/CartJoin-Backend), with namespaces changed to the default Laravel folders. It binds the services in `register()` and loads the module's migrations in `boot()`.
+
+```php title="app/Providers/AreaServiceProvider.php"
+<?php
+
+namespace App\Providers;
+
+use App\Contracts\CityServiceInterface;
+use App\Contracts\CountryServiceInterface;
+use App\Services\CityService;
+use App\Services\CountryService;
+use Illuminate\Support\ServiceProvider;
+
+class AreaServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        $this->app->bind(CountryServiceInterface::class, CountryService::class);
+        $this->app->bind(CityServiceInterface::class, CityService::class);
+    }
+
+    public function boot(): void
+    {
+        $this->loadMigrationsFrom(database_path('migrations/area'));
+    }
+}
+```
+
+```php title="bootstrap/providers.php"
+<?php
+
+return [
+    App\Providers\AppServiceProvider::class,
+    App\Providers\AreaServiceProvider::class,
+];
+```
+
+## Common mistakes
+
+- Using another service in `register()`. It may work today and fail when the order of providers changes. Move that code to `boot()`.
+- Writing a provider by hand and not adding it to `bootstrap/providers.php`. Laravel never loads it, and the binding seems to be missing.
+- Running database queries in `boot()`. They run on every request and every Artisan command, including `migrate` on an empty database, where they fail.
+
+## Quick recall
+
+<Recall q="You want to add a model observer. Does it go in register or boot, and why?">
+
+In `boot()`. It isn't a binding, and by then the services it may need are registered.
+
+</Recall>
+
+<Recall q="You wrote a provider, but its interface is still not instantiable. What do you check first?">
+
+Whether the provider is listed in `bootstrap/providers.php`.
+
+</Recall>
+
+<Recall q="Why should register only contain bindings?">
+
+Other providers may not have registered their services yet, so anything you use there might not exist.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Service Providers](https://laravel.com/docs/13.x/providers)
