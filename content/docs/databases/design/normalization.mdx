@@ -1,0 +1,115 @@
+---
+title: Normalization
+description: Splitting tables so that each fact is stored in exactly one place.
+icon: Split
+level: intermediate
+related:
+  - /databases/design/denormalization
+  - /databases/design/keys
+  - /databases/design/relationships
+---
+
+## In one line
+
+Normalization arranges columns into tables so that every fact is stored once, in the table it describes.
+
+## Why it matters
+
+A conference keeps its schedule in one table:
+
+| talk | speaker | room | seats |
+|---|---|---|---|
+| Intro to SQL | Ada | Blue | 80 |
+| Fast tests | Ben | Blue | 80 |
+
+The room's size is stored once per talk. That causes three problems:
+
+- **Update:** when the Blue room gets more seats, you must change every row. Miss one, and the table contradicts itself.
+- **Insert:** you can't store a new room until a talk uses it.
+- **Delete:** removing the last talk in a room also removes its size.
+
+## How it works
+
+The first three **normal forms** cover most designs. Each one builds on the one before.
+
+1. **First (1NF):** one value per cell. A `speakers` column with `'Ada, Ben'` breaks it.
+2. **Second (2NF):** every other column depends on the whole key. In a table keyed by `(talk_id, speaker_id)`, a `talk_title` depends on only half of the key, so it belongs in `talks`.
+3. **Third (3NF):** no column depends on another column that isn't a key. `seats` depends on `room`, not on the talk, so it belongs in `rooms`.
+
+As a quick test, ask of each column: "is this a fact about the thing this table is named after?" The number of seats is a fact about a room, not about a talk.
+
+## Example
+
+The same change in both designs. In the flat table, an update that covers only one talk leaves two sizes for one room.
+
+```php title="schedule.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec(<<<'SQL'
+    CREATE TABLE flat_talks (id INTEGER PRIMARY KEY, title TEXT, room TEXT, seats INTEGER);
+    INSERT INTO flat_talks VALUES (1, 'Intro to SQL', 'Blue', 80), (2, 'Fast tests', 'Blue', 80);
+
+    CREATE TABLE rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, seats INTEGER NOT NULL);
+    CREATE TABLE talks (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        room_id INTEGER NOT NULL REFERENCES rooms (id)
+    );
+    INSERT INTO rooms VALUES (1, 'Blue', 80);
+    INSERT INTO talks VALUES (1, 'Intro to SQL', 1), (2, 'Fast tests', 1);
+    SQL);
+
+$db->exec('UPDATE flat_talks SET seats = 120 WHERE id = 1');
+$db->exec('UPDATE rooms SET seats = 120 WHERE id = 1');
+
+$queries = [
+    'Flat' => 'SELECT title, seats FROM flat_talks ORDER BY id',
+    'Normalized' => 'SELECT title, seats FROM talks JOIN rooms ON rooms.id = talks.room_id ORDER BY talks.id',
+];
+foreach ($queries as $design => $sql) {
+    foreach ($db->query($sql) as $talk) {
+        echo "{$design}: {$talk['title']}, {$talk['seats']} seats\n";
+    }
+}
+```
+
+```text title="Output"
+Flat: Intro to SQL, 120 seats
+Flat: Fast tests, 80 seats
+Normalized: Intro to SQL, 120 seats
+Normalized: Fast tests, 120 seats
+```
+
+## Trade-offs
+
+- Writes become simple and safe, because each fact has one home. Reads need more joins.
+- With the right indexes, those joins are normally cheap. Normalize first, and copy data back only for a read you have measured to be slow.
+
+## Common mistakes
+
+- **Treating equal values as the same fact.** The price on an invoice is what the customer paid that day. The product's price is what it costs now. Keep both.
+- **Splitting too far.** A separate table for first names removes no real duplication.
+- **Numbered columns.** `speaker_1`, `speaker_2` and `speaker_3` are a list in disguise. Use a second table.
+
+## Quick recall
+
+<Recall q="What problem does normalization solve?">
+
+The same fact stored in several places, where one copy can be updated and the others forgotten.
+
+</Recall>
+
+<Recall q="A talks table has room and seats columns. Which normal form does it break, and why?">
+
+The third. `seats` depends on `room`, which is not the key of the table.
+
+</Recall>
+
+<Recall q="Why is copying the product price onto an invoice line not a normalization error?">
+
+It is a different fact: the price at the time of sale. It must not change when the product's price does.
+
+</Recall>
