@@ -1,0 +1,122 @@
+---
+title: Pagination
+description: Returning a long list in pages, by skipping rows or by continuing after the last row seen.
+icon: BookOpen
+level: intermediate
+related:
+  - /databases/performance/indexes
+  - /databases/performance/query-optimization
+  - /laravel-performance/large-datasets
+---
+
+## In one line
+
+Offset pagination skips a number of rows, and keyset (or cursor) pagination continues after the last row you saw.
+
+## Why it matters
+
+A news feed loads 20 posts at a time with `LIMIT 20 OFFSET 100000`. The database has to produce the first 100,000 rows and throw them away before it returns 20. Each page is slower than the one before.
+
+There is a second problem. If a new post appears while someone reads page 1, everything moves down one place. Page 2 then starts with a post they already saw.
+
+## How it works
+
+**Offset** counts from the start:
+
+```sql
+SELECT id, title FROM posts ORDER BY id DESC LIMIT 20 OFFSET 40;
+```
+
+**Keyset** remembers the last ID of the previous page:
+
+```sql
+SELECT id, title FROM posts WHERE id < 981 ORDER BY id DESC LIMIT 20;
+```
+
+With an index on the sort column, the database goes straight to 981 and reads 20 entries. Page 5,000 costs the same as page 1. New posts at the top don't matter, because the position is a row and not a count.
+
+The sort order must be unique, or rows with equal values can be skipped. When you sort by date, add the ID as a tie-breaker:
+
+```sql
+WHERE (published_at, id) < ('2026-02-01 09:00:00', 981)
+ORDER BY published_at DESC, id DESC
+```
+
+In MySQL, the longer form `published_at < ? OR (published_at = ? AND id < ?)` can make fuller use of the index. Check it with `EXPLAIN`.
+
+## Example
+
+A new post arrives after the reader has seen page 1, which was posts 6, 5 and 4.
+
+```php title="feed.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE posts (id INTEGER PRIMARY KEY, title TEXT NOT NULL)');
+$db->exec("INSERT INTO posts (title) VALUES ('a'), ('b'), ('c'), ('d'), ('e'), ('f')");
+
+$ids = function (string $sql, array $values = []) use ($db): array {
+    $query = $db->prepare($sql);
+    $query->execute($values);
+
+    return $query->fetchAll(PDO::FETCH_COLUMN);
+};
+
+$pageOne = $ids('SELECT id FROM posts ORDER BY id DESC LIMIT 3');
+echo 'Page 1: ', implode(', ', $pageOne), "\n";
+
+$db->exec("INSERT INTO posts (title) VALUES ('breaking news')");
+
+$offset = $ids('SELECT id FROM posts ORDER BY id DESC LIMIT 3 OFFSET 3');
+echo 'Page 2 with offset: ', implode(', ', $offset), "\n";
+
+$keyset = $ids('SELECT id FROM posts WHERE id < ? ORDER BY id DESC LIMIT 3', [end($pageOne)]);
+echo 'Page 2 with keyset: ', implode(', ', $keyset), "\n";
+```
+
+```text title="Output"
+Page 1: 6, 5, 4
+Page 2 with offset: 4, 3, 2
+Page 2 with keyset: 3, 2, 1
+```
+
+With the offset, post 4 shows up twice.
+
+## Trade-offs
+
+| | Offset | Keyset |
+|---|---|---|
+| Jump to page 37 | Yes | No, only next and previous |
+| Deep pages | Slow | Fast |
+| Rows added while reading | Repeats or gaps | Stable |
+| Sorting | Any order | Needs a unique, indexed order |
+
+Use offset for an admin table with a few thousand rows and page numbers. Use keyset for feeds, exports and public APIs.
+
+## Common mistakes
+
+- **Leaving out `ORDER BY`.** Without it the order is not guaranteed, and pages can overlap.
+- **Sorting by a column with duplicates.** Add the ID as the last sort column, for both methods.
+- **Letting the client choose any page size.** Set a maximum, or someone will ask for a million rows.
+
+## Quick recall
+
+<Recall q="Why does a large OFFSET get slow?">
+
+The database must still produce all the skipped rows before it can return the page.
+
+</Recall>
+
+<Recall q="What does keyset pagination remember between pages?">
+
+The sort values of the last row on the page, such as its ID. The next page starts after them.
+
+</Recall>
+
+<Recall q="When is offset pagination the better choice?">
+
+For small lists where users want page numbers and need to jump to any page.
+
+</Recall>
