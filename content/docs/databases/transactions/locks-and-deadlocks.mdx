@@ -1,0 +1,132 @@
+---
+title: Locks and Deadlocks
+description: How transactions wait for each other's rows, and what happens when two wait in a circle.
+icon: Lock
+level: advanced
+related:
+  - /databases/transactions/isolation-levels
+  - /databases/transactions/transactions-and-acid
+  - /databases/performance/indexes
+---
+
+## In one line
+
+A lock makes other transactions wait for a row you are changing, and a deadlock is two transactions that each wait for the other.
+
+## Why it matters
+
+Two people book the last seat on a boat tour. Both requests read `seats_left = 1`, both decide it is free, and both save a booking. The tour is overbooked.
+
+Locking the row on the first read stops this. The second request waits, then reads 0.
+
+## How it works
+
+An `UPDATE` or `DELETE` locks the rows it changes until the transaction ends. To lock a row that you only read for now, add `FOR UPDATE`. This works in MySQL and PostgreSQL:
+
+```sql
+START TRANSACTION;
+SELECT seats_left FROM tours WHERE id = 7 FOR UPDATE; -- others now wait here
+UPDATE tours SET seats_left = seats_left - 1 WHERE id = 7;
+COMMIT; -- the lock is released
+```
+
+Plain `SELECT`s don't wait for these locks at the default isolation levels.
+
+A **deadlock** needs two transactions that take the same locks in a different order:
+
+| Step | Transaction A | Transaction B |
+|---|---|---|
+| 1 | locks tour 7 | locks tour 9 |
+| 2 | wants tour 9, waits | wants tour 7, waits |
+
+Neither can continue. The database detects the circle and rolls one transaction back with an error. The other then goes on.
+
+There are two defenses:
+
+- **Take locks in the same order everywhere**, for example by ascending ID.
+- **Retry the whole transaction** when it is chosen as the victim.
+
+## Example
+
+SQLite has no row locks, so this program simulates the deadlock by throwing the error itself. The retry logic is what you would use with a real database. MySQL reports a deadlock with SQLSTATE `40001`, PostgreSQL with `40P01`.
+
+```php title="retry.php"
+<?php
+
+declare(strict_types=1);
+
+function transactionWithRetry(PDO $db, callable $work, int $attempts = 3): void
+{
+    for ($attempt = 1; ; $attempt++) {
+        $db->beginTransaction();
+        try {
+            $work($attempt);
+            $db->commit();
+            return;
+        } catch (PDOException $error) {
+            $db->rollBack();
+            $deadlock = in_array($error->errorInfo[0] ?? '', ['40001', '40P01'], true);
+            if (!$deadlock || $attempt === $attempts) {
+                throw $error;
+            }
+            echo "Attempt {$attempt}: deadlock, trying again\n";
+        }
+    }
+}
+
+$db = new PDO('sqlite::memory:');
+$db->exec('CREATE TABLE tours (id INTEGER PRIMARY KEY, seats_left INTEGER NOT NULL)');
+$db->exec('INSERT INTO tours VALUES (7, 4)');
+
+transactionWithRetry($db, function (int $attempt) use ($db): void {
+    $db->exec('UPDATE tours SET seats_left = seats_left - 1 WHERE id = 7');
+    if ($attempt === 1) {
+        $error = new PDOException('Simulated deadlock');
+        $error->errorInfo = ['40001', 1213, 'Deadlock found'];
+        throw $error;
+    }
+    echo "Attempt {$attempt}: booked\n";
+});
+
+echo 'Seats left: ', $db->query('SELECT seats_left FROM tours WHERE id = 7')->fetchColumn(), "\n";
+```
+
+```text title="Output"
+Attempt 1: deadlock, trying again
+Attempt 2: booked
+Seats left: 3
+```
+
+One seat is gone, not two, because the first attempt was rolled back before the second began.
+
+## Trade-offs
+
+- Locks keep data correct, but everyone who needs the same row has to queue.
+- For a simple counter, one conditional statement is enough: `UPDATE tours SET seats_left = seats_left - 1 WHERE id = 7 AND seats_left > 0`. Then check that it changed one row.
+- When conflicts are rare, you can use a version column instead of a lock, and refuse the save if the version has changed. This is **optimistic locking**.
+
+## Common mistakes
+
+- **Using `FOR UPDATE` outside a transaction.** With autocommit, the lock is gone as soon as the statement ends.
+- **Retrying only the failed statement.** The database undid the whole transaction, so all of it must run again.
+- **Filtering on a column without an index.** InnoDB locks the rows it scans, so a small update can block much of the table.
+
+## Quick recall
+
+<Recall q="What causes a deadlock?">
+
+Two transactions each hold a lock that the other needs, usually because they took the same locks in a different order.
+
+</Recall>
+
+<Recall q="Two requests read that one seat is left. How does FOR UPDATE prevent a double booking?">
+
+The first request locks the row. The second waits until the first commits, then reads the new value, 0.
+
+</Recall>
+
+<Recall q="How should your code react to a deadlock error?">
+
+Run the whole transaction again, a limited number of times. It is a normal event, not a sign of damaged data.
+
+</Recall>
