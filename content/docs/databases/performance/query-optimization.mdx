@@ -1,0 +1,110 @@
+---
+title: Query Optimization
+description: Rewriting a slow query so that the database reads fewer rows to give the same answer.
+icon: Gauge
+level: intermediate
+related:
+  - /databases/performance/execution-plans
+  - /databases/performance/indexes
+  - /laravel-performance/n-plus-one-queries
+---
+
+## In one line
+
+A query gets faster when the database has to read fewer rows and columns to answer it.
+
+## Why it matters
+
+A gym's dashboard shows today's check-ins. The query filters on `DATE(checked_in_at)`. There is an index on `checked_in_at`, but the page gets slower every month.
+
+The index holds times, not the results of `DATE()`. So the database computes `DATE()` for every check-in ever made, to find the 300 from today.
+
+## How it works
+
+Measure first. Find the slow query, look at its plan, change one thing and compare. These changes help most often:
+
+- **Leave the indexed column alone.** Turn `DATE(checked_in_at) = '2026-04-10'` into a range from that day up to, but not including, the next.
+- **Select only the columns you need.** `SELECT *` reads and sends large text columns that nobody shows. It also prevents a covering index from answering the query.
+- **Ask once, not in a loop.** 50 members with one query each is 51 queries. A join or `WHERE member_id IN (...)` does it in one or two.
+- **Filter and count in SQL.** Loading 100,000 rows into PHP to count them wastes memory and network. Use `COUNT(*)`.
+- **Use `EXISTS` for yes or no.** It can stop at the first match, while a count has to find them all.
+
+## Example
+
+Both queries return the same check-ins. The plan says whether SQLite searches the index or scans.
+
+```php title="check-ins.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec(<<<'SQL'
+    CREATE TABLE check_ins (
+        id INTEGER PRIMARY KEY,
+        member TEXT NOT NULL,
+        checked_in_at TEXT NOT NULL
+    );
+    CREATE INDEX check_ins_time ON check_ins (checked_in_at);
+    INSERT INTO check_ins (member, checked_in_at) VALUES
+        ('Aya', '2026-04-09 18:30:00'),
+        ('Ben', '2026-04-10 07:15:00'),
+        ('Caro', '2026-04-10 19:40:00'),
+        ('Dan', '2026-04-11 00:00:00');
+    SQL);
+
+$queries = [
+    'Function' => "SELECT member FROM check_ins WHERE DATE(checked_in_at) = '2026-04-10' ORDER BY id",
+    'Range' => <<<'SQL'
+        SELECT member FROM check_ins
+        WHERE checked_in_at >= '2026-04-10' AND checked_in_at < '2026-04-11'
+        ORDER BY id
+        SQL,
+];
+
+foreach ($queries as $label => $sql) {
+    $members = implode(', ', $db->query($sql)->fetchAll(PDO::FETCH_COLUMN));
+    $plan = $db->query("EXPLAIN QUERY PLAN {$sql}")->fetch(PDO::FETCH_ASSOC)['detail'];
+    $access = str_starts_with($plan, 'SEARCH') ? 'index search' : 'full scan';
+    echo "{$label}: {$members} ({$access})\n";
+}
+```
+
+```text title="Output"
+Function: Ben, Caro (full scan)
+Range: Ben, Caro (index search)
+```
+
+MySQL and PostgreSQL behave the same way with a plain index on the column.
+
+## Trade-offs
+
+- A faster query is sometimes harder to read. Keep the simple version when it is fast enough.
+- A new index speeds up this query and slows down every write to the table.
+- Some reports have to read a lot. Run them in the background or store the result, instead of rewriting them forever.
+
+## Common mistakes
+
+- **Optimizing without measuring.** A query that takes 2 ms and runs once a day is not your problem. One that takes 20 ms and runs 200 times per page is.
+- **Using `BETWEEN` for a day of timestamps.** `BETWEEN '2026-04-10' AND '2026-04-11'` includes midnight of the next day. Use `>=` and `<`.
+- **Adding `DISTINCT` to hide duplicates.** They often come from a join that multiplies rows. Fix the join.
+
+## Quick recall
+
+<Recall q="Why can't an index on checked_in_at serve WHERE DATE(checked_in_at) = '2026-04-10'?">
+
+The index is sorted by the column's value, not by the function's result. The database must compute the function for every row.
+
+</Recall>
+
+<Recall q="What do you gain by naming columns instead of using SELECT *?">
+
+Less data to read and send, and the chance that an index alone can answer the query.
+
+</Recall>
+
+<Recall q="What is the first step before you rewrite a slow query?">
+
+Measure it and look at its plan, so that you know which part is slow.
+
+</Recall>
