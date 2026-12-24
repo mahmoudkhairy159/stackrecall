@@ -1,0 +1,90 @@
+---
+title: Task scheduling
+description: Define in code which tasks run at what time, with a single cron entry on the server.
+icon: CalendarClock
+level: beginner
+related:
+  - /laravel/architecture/queues-and-jobs
+  - /laravel-performance/large-datasets
+---
+
+## In one line
+
+The scheduler lets you list recurring tasks in PHP, and one cron entry runs whatever is due.
+
+## Why it matters
+
+Cron is the Linux tool that starts commands at set times. With one cron line per task, your schedule lives on a server. It isn't in version control, nobody reviews it, and it is lost when the server is replaced. The scheduler moves that list into your code.
+
+## How it works
+
+- You define tasks in `routes/console.php` with the `Schedule` facade.
+- Cron runs `php artisan schedule:run` every minute. Laravel checks which tasks are due and starts them.
+- Tasks that are due in the same minute run one after another. A slow one delays the rest.
+
+Three methods prevent most problems:
+
+- `withoutOverlapping()` skips a run while the previous one is still busy.
+- `onOneServer()` runs the task once when several servers share the schedule. It needs a cache they all share, such as Redis or the database.
+- `Schedule::job()` only puts a job on the queue, so the scheduler is free again at once.
+
+## Example
+
+A gym sends renewal reminders and cleans up old bookings.
+
+```php title="routes/console.php"
+<?php
+
+use App\Jobs\BuildAttendanceReport;
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('memberships:remind')
+    ->dailyAt('09:00')
+    ->timezone('Africa/Cairo')
+    ->onOneServer();
+
+Schedule::command('bookings:prune')
+    ->hourly()
+    ->withoutOverlapping();
+
+Schedule::job(new BuildAttendanceReport)
+    ->weeklyOn(1, '06:00');
+```
+
+The server needs this one cron entry:
+
+```bash title="crontab"
+* * * * * cd /var/www/gym && php artisan schedule:run >> /dev/null 2>&1
+```
+
+`php artisan schedule:list` shows every task and when it runs next. On your own machine, `php artisan schedule:work` replaces cron.
+
+## Common mistakes
+
+- **Forgetting the cron entry.** Nothing runs, and there is no error. Check this first when a task never starts.
+- **Heavy work in `Schedule::call()`.** It blocks the tasks after it. Queue a job, or add `runInBackground()` to a command.
+- **Assuming a task ran.** A server can be down at 09:00, and the run is not repeated. Let the command find everything that is still due, not only what is due today.
+
+## Quick recall
+
+<Recall q="Why does cron run schedule:run every minute if your tasks are daily?">
+
+Cron only wakes Laravel up. Laravel then decides which tasks are due in that minute.
+
+</Recall>
+
+<Recall q="You add a second web server and customers get two reminders. What is missing?">
+
+`onOneServer()`, with a cache store that both servers share.
+
+</Recall>
+
+<Recall q="An hourly task sometimes takes 80 minutes. How do you stop two copies running together?">
+
+Add `withoutOverlapping()`. The next run is skipped while the lock is held.
+
+</Recall>
+
+## Further reading
+
+- [Task scheduling](https://laravel.com/docs/13.x/scheduling)
