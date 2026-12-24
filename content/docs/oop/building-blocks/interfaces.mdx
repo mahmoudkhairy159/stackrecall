@@ -1,0 +1,115 @@
+---
+title: Interfaces
+description: A list of methods that a class promises to have, so other code can depend on the promise instead of the class.
+icon: Plug
+level: beginner
+related:
+  - /oop/building-blocks/abstract-classes
+  - /oop/principles/polymorphism
+  - /solid/interface-segregation
+---
+
+## In one line
+
+An interface says which methods a class must have, without saying how they work.
+
+## Why it matters
+
+A report page can export its data as CSV. If its code asks for the `CsvExporter` class by name, it can only ever make CSV. To add JSON, you have to change the page.
+
+If the page asks for "anything that can export", you can hand it a new format without changing it.
+
+## How it works
+
+- `interface Exporter` lists methods without a body. They are always public.
+- `class CsvExporter implements Exporter` makes the promise. If a method is missing, PHP stops with a fatal error.
+- Use the interface as a type, as in `Exporter $exporter`. An object of any class that implements it fits.
+- You can't create an object from an interface.
+- A class can implement several interfaces, separated by commas.
+
+The classes don't need a common parent. They only share the promise, often called a **contract**.
+
+## Example
+
+```php title="exporters.php"
+<?php
+
+declare(strict_types=1);
+
+interface Exporter
+{
+    public function export(array $row): string;
+}
+
+class CsvExporter implements Exporter
+{
+    public function export(array $row): string
+    {
+        return implode(',', $row);
+    }
+}
+
+class JsonExporter implements Exporter
+{
+    public function export(array $row): string
+    {
+        return json_encode($row);
+    }
+}
+
+class ReportPage
+{
+    public function __construct(private Exporter $exporter) {}
+
+    public function download(): string
+    {
+        return $this->exporter->export(['city' => 'Oslo', 'visits' => 120]);
+    }
+}
+
+$csvPage = new ReportPage(new CsvExporter());
+$jsonPage = new ReportPage(new JsonExporter());
+
+echo $csvPage->download(), "\n";
+echo $jsonPage->download(), "\n";
+```
+
+```text title="Output"
+Oslo,120
+{"city":"Oslo","visits":120}
+```
+
+`ReportPage` knows only `Exporter`. The code that creates the page picks the format.
+
+## Trade-offs
+
+- You can swap classes freely, for example for a fake one in a test.
+- An interface holds no shared code. If the classes should also share code, look at [abstract classes](/oop/building-blocks/abstract-classes).
+- Adding a method to an interface breaks every class that implements it, until each one has the method.
+- Don't write an interface when there is one class and no need to swap it. You can add it later.
+
+## Common mistakes
+
+- **Making it too big.** A class that needs one method shouldn't have to write ten. Prefer small interfaces.
+- **Asking for the class anyway.** If the parameter type is `CsvExporter`, the interface gains you nothing.
+- **Calling methods outside the interface.** If `ReportPage` calls a method that only `CsvExporter` has, it fails with every other exporter.
+
+## Quick recall
+
+<Recall q="What does a class promise when it implements an interface?">
+
+That it has every method the interface lists, with compatible parameters and return types.
+
+</Recall>
+
+<Recall q="Why should a parameter have the type Exporter instead of CsvExporter?">
+
+The code then works with every exporter, including ones written later.
+
+</Recall>
+
+<Recall q="Two classes have nothing in common except one method. Can they share an interface?">
+
+Yes. They don't need the same parent. Implementing the same interface is enough.
+
+</Recall>
