@@ -1,0 +1,100 @@
+---
+title: Static members
+description: Properties and methods that belong to the class itself instead of to one object.
+icon: Pin
+level: beginner
+related:
+  - /oop/foundations/classes-and-objects
+  - /oop/advanced/late-static-binding
+  - /design-patterns/creational/singleton
+---
+
+## In one line
+
+A static member belongs to the class, so you can use it without creating an object.
+
+## Why it matters
+
+Some things aren't about one object. The number of kilometres in a mile is the same for every distance. And a method that creates an object can't be called on an object that doesn't exist yet.
+
+## How it works
+
+Reach these members with `::` and the class name, as in `Distance::fromMiles(5)`. Inside the class, write `self::`.
+
+- **Static method**: called on the class. It has no `$this`, because there is no object.
+- **Static property**: one value shared by the whole class, not one per object.
+- **Class constant**: a fixed value that belongs to the class. You declare it with `const`, without a dollar sign.
+
+A common use of a static method is a second way to create an object, often called a **named constructor**.
+
+## Example
+
+```php title="distance.php"
+<?php
+
+declare(strict_types=1);
+
+class Distance
+{
+    private const float KM_PER_MILE = 1.609344;
+
+    public static int $created = 0;
+
+    public function __construct(public readonly float $km)
+    {
+        self::$created++;
+    }
+
+    // Named constructor: a second way to create a Distance.
+    public static function fromMiles(float $miles): self
+    {
+        return new self($miles * self::KM_PER_MILE);
+    }
+}
+
+$walk = new Distance(3.5);
+$run = Distance::fromMiles(5);
+
+echo "Walk: {$walk->km} km\n";
+echo "Run: {$run->km} km\n";
+echo 'Created: ', Distance::$created, "\n";
+```
+
+```text title="Output"
+Walk: 3.5 km
+Run: 8.04672 km
+Created: 2
+```
+
+Each object has its own `km`. They share one `$created`.
+
+## Trade-offs
+
+- Static methods suit named constructors and small calculations that depend only on their arguments.
+- A static property that changes is a global variable. Any code can change it, and one test can affect the next. The counter above is fine for a demo, but avoid the idea in real code.
+- A static call names its class, so you can't easily swap in another one. For work such as sending email, use a normal object.
+
+## Common mistakes
+
+- **Using `$this` in a static method.** PHP stops with `Using $this when not in object context`.
+- **Making a method static because it is quicker to call.** If it needs data that belongs to an object, make it a normal method.
+
+## Quick recall
+
+<Recall q="Why does a static method have no $this?">
+
+It is called on the class, so there is no object for `$this` to refer to.
+
+</Recall>
+
+<Recall q="Ten objects of a class exist. How many copies are there of a static property and of a normal property?">
+
+One of the static property, shared by all. Ten of the normal property, one per object.
+
+</Recall>
+
+<Recall q="Why are changing static properties risky?">
+
+They act like global variables. Any code can change them, and the change affects everything else that uses the class.
+
+</Recall>
