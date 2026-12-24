@@ -1,0 +1,111 @@
+---
+title: Visibility
+description: The keywords public, protected and private decide which code may use a property or method.
+icon: Eye
+level: beginner
+related:
+  - /oop/principles/encapsulation
+  - /oop/principles/inheritance
+  - /oop/advanced/immutability-and-value-objects
+---
+
+## In one line
+
+Visibility says who may use a property or method: everyone, the class and its child classes, or only the class itself.
+
+## Why it matters
+
+If everything is public, any code can use any part of your class. You can't rename a property or change how it works without searching the whole project for code that depends on it.
+
+Private parts have no outside users, so you can change them freely.
+
+## How it works
+
+| Keyword | Who can use it |
+|---|---|
+| `public` | Any code |
+| `protected` | The class and its child classes, which you meet in [inheritance](/oop/principles/inheritance) |
+| `private` | Only the class that declares it |
+
+Start with `private`. Make something `public` when other code needs it.
+
+There is also `readonly` for properties. A `public readonly` property can be read by anyone, but gets its value only once, normally in the constructor.
+
+## Example
+
+The lock tells you whether a PIN is right, but doesn't let you read the PIN.
+
+```php title="door-lock.php"
+<?php
+
+declare(strict_types=1);
+
+class DoorLock
+{
+    public function __construct(
+        public readonly string $room,
+        private string $pin,
+    ) {}
+
+    public function opensWith(string $pin): bool
+    {
+        return $pin === $this->pin;
+    }
+}
+
+$lock = new DoorLock('Archive', '4821');
+
+echo $lock->room, "\n";
+echo $lock->opensWith('4821') ? 'Open' : 'Locked', "\n";
+
+try {
+    echo $lock->pin;
+} catch (Error $error) {
+    echo $error->getMessage(), "\n";
+}
+
+try {
+    $lock->room = 'Kitchen';
+} catch (Error $error) {
+    echo $error->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+Archive
+Open
+Cannot access private property DoorLock::$pin
+Cannot modify readonly property DoorLock::$room
+```
+
+## Trade-offs
+
+- Fewer public parts means fewer things that other code can break or depend on.
+- Making something public later is easy. Making it private again breaks the code that uses it.
+- `protected` opens a part to every child class. Use it when a child class needs that part, not by default.
+
+## Common mistakes
+
+- **Leaving the keyword off a method.** It is then public. Always write the keyword.
+- **Making a method public only to test it.** Test it through the public method that uses it.
+- **Treating `private` as security.** It guides programmers. `var_dump($lock)` still prints the PIN.
+
+## Quick recall
+
+<Recall q="Which visibility should you pick first, and why?">
+
+`private`. Nothing outside depends on it, so you can change it freely, and you can still open it up later.
+
+</Recall>
+
+<Recall q="What is the difference between protected and private?">
+
+Child classes can use the protected parts of a class. Private parts are only for the class that declares them.
+
+</Recall>
+
+<Recall q="Everyone may read a property, but nobody may change it after creation. How do you declare it?">
+
+As `public readonly`, and set it in the constructor.
+
+</Recall>
