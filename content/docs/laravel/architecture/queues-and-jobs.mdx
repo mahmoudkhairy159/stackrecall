@@ -1,0 +1,110 @@
+---
+title: Queues and jobs
+description: Put slow work in a class that a background process runs later, with retries if it fails.
+icon: ListOrdered
+level: intermediate
+related:
+  - /laravel-performance/queues-for-slow-work
+  - /laravel/architecture/events-and-listeners
+  - /laravel/architecture/task-scheduling
+---
+
+## In one line
+
+A job is a class that holds one piece of work, and a queue is the list it waits in until a worker runs it.
+
+## Why it matters
+
+Sending mail during a request makes the user wait for the mail server. If that server is down, the request fails, even though the order was saved. A job moves the work out of the request, and it can try again a minute later.
+
+## How it works
+
+1. Your code calls `SendOrderPlacedEmail::dispatch(...)`. Laravel stores the job in the queue, which is a database table in a new application.
+2. A **worker**, started with `php artisan queue:work`, takes the next job and calls its `handle()` method.
+3. If `handle()` throws, the job can be tried again. After the last attempt it moves to the `failed_jobs` table and its `failed()` method runs.
+
+Laravel stores only the ID of a model you pass in. The worker loads it again, so the job sees the current data.
+
+A job can run more than once, for example when the worker stops halfway. Write it so that a second run does no harm.
+
+## Example
+
+Adapted from [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks), with one job per admin. If one address fails, only that email is retried and nobody gets two.
+
+```php title="app/Jobs/SendOrderPlacedEmail.php"
+<?php
+
+namespace App\Jobs;
+
+use App\Mail\OrderPlacedMail;
+use App\Models\Admin;
+use App\Models\Order;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Attributes\Backoff;
+use Illuminate\Queue\Attributes\Timeout;
+use Illuminate\Queue\Attributes\Tries;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
+
+#[Tries(3)]
+#[Backoff([10, 60])]
+#[Timeout(30)]
+class SendOrderPlacedEmail implements ShouldQueue
+{
+    use Queueable;
+
+    public function __construct(
+        public Order $order,
+        public Admin $admin,
+    ) {}
+
+    public function handle(): void
+    {
+        Mail::to($this->admin)->send(new OrderPlacedMail($this->order));
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        Log::error('Order email failed', [
+            'order_id' => $this->order->id,
+            'admin_id' => $this->admin->id,
+            'error' => $exception?->getMessage(),
+        ]);
+    }
+}
+```
+
+This waits 10 seconds before the second attempt and 60 before the third.
+
+## Common mistakes
+
+- **Catching the exception and only logging it.** The queue then thinks the job succeeded and never retries. Let it throw.
+- **Dispatching inside a transaction.** The worker may look for a row that isn't committed yet. Add `->afterCommit()`.
+- **Not restarting workers after a deploy.** They keep the old code in memory. Run `php artisan queue:restart`, with a process monitor that starts them again.
+
+## Quick recall
+
+<Recall q="A job catches every exception and logs it. Why are failed emails never retried?">
+
+The queue only retries when `handle()` throws. A caught exception looks like success.
+
+</Recall>
+
+<Recall q="Why one job per recipient instead of a loop in one job?">
+
+A retry repeats the whole job. With a loop, people who already got the email get it again.
+
+</Recall>
+
+<Recall q="You deployed a fix but the jobs still behave the old way. What happened?">
+
+The workers are long-running processes with the old code in memory. They need a restart.
+
+</Recall>
+
+## Further reading
+
+- [Queues](https://laravel.com/docs/13.x/queues)
+- [Jobs and database transactions](https://laravel.com/docs/13.x/queues#jobs-and-database-transactions)
