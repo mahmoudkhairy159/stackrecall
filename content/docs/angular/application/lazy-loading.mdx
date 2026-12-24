@@ -1,0 +1,112 @@
+---
+title: Lazy loading
+description: Download the code for a page only when the user opens it, so the first page loads faster.
+icon: PackageOpen
+level: intermediate
+related:
+  - /angular/application/routing
+  - /angular/cli/serving-and-building
+  - /angular/application/guards-and-resolvers
+---
+
+## In one line
+
+With lazy loading, a page's code goes into a separate file that the browser fetches when that page is first visited.
+
+## Why it matters
+
+When a route names its component directly, that component is part of the first download. An admin area with charts then slows down every visitor, though few will ever open it.
+
+## How it works
+
+A normal route uses `component`. A lazy one uses a function that calls `import()`:
+
+- **`loadComponent`** loads one page.
+- **`loadChildren`** loads a list of routes, for a whole section.
+
+The build sees the `import()` and puts that code in its own file, called a **chunk**. The router fetches it on the first visit. Later visits reuse it.
+
+If the file has a `default` export, `import()` is enough. Otherwise pick the class with `.then((m) => m.ClassName)`.
+
+The cost is a short wait on the first visit to that page. **Preloading** removes most of it: with `withPreloading(PreloadAllModules)`, the router fetches the other chunks once the first page has loaded.
+
+Load the landing page normally, and make the rest lazy.
+
+## Example
+
+```ts title="src/app/reports/sales-report.ts"
+import { Component } from '@angular/core';
+
+@Component({
+  selector: 'app-sales-report',
+  template: `<h1>Sales</h1>`,
+})
+export default class SalesReport {}
+```
+
+```ts title="src/app/reports/reports.routes.ts"
+import { Routes } from '@angular/router';
+
+const routes: Routes = [
+  { path: 'sales', loadComponent: () => import('./sales-report') },
+];
+
+export default routes;
+```
+
+```ts title="src/app/home.ts"
+import { Component } from '@angular/core';
+
+@Component({
+  selector: 'app-home',
+  template: `<h1>Home</h1>`,
+})
+export class Home {}
+```
+
+```ts title="src/app/app.routes.ts"
+import { Routes } from '@angular/router';
+import { Home } from './home';
+
+export const routes: Routes = [
+  { path: '', component: Home },
+  { path: 'reports', loadChildren: () => import('./reports/reports.routes') },
+];
+```
+
+Opening `/` downloads none of the report code. Opening `/reports/sales` fetches it.
+
+To check, run `ng build`. The output lists the lazy files separately from the initial ones.
+
+For a heavy part inside a page, such as a chart below the fold, use a `@defer` block in the template instead.
+
+## Common mistakes
+
+- **Also importing the class at the top of a file.** One normal import from code in the first download puts the component back into it.
+- **Making the landing page lazy.** The user needs it at once, so you only add another request.
+- **Relying on it for security.** Anyone can download a chunk. The server must check permissions.
+
+## Quick recall
+
+<Recall q="What turns a page into a separate file?">
+
+Loading it only through `import()`, in `loadComponent` or `loadChildren`. The build then splits it off.
+
+</Recall>
+
+<Recall q="You made a route lazy but the initial size did not drop. What do you check?">
+
+Whether other code in the initial download still imports the component, or the library that makes it big, in the normal way.
+
+</Recall>
+
+<Recall q="What does preloading change?">
+
+The other chunks are fetched in the background after the first page loads, so later pages open without a wait.
+
+</Recall>
+
+## Further reading
+
+- [Route loading strategies](https://angular.dev/guide/routing/loading-strategies)
+- [Deferred loading with `@defer`](https://angular.dev/guide/templates/defer)
