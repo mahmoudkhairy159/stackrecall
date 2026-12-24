@@ -1,0 +1,103 @@
+---
+title: Interceptors
+description: An interceptor is a function that every HTTP request passes through, so shared rules live in one place.
+icon: Milestone
+level: intermediate
+related:
+  - /angular/services/http-client
+  - /angular/services/dependency-injection
+  - /angular/application/guards-and-resolvers
+---
+
+## In one line
+
+An interceptor sees each request before it is sent and each response before your code gets it, and can change either.
+
+## Why it matters
+
+Your API expects a token on every request. If each service adds the header, one of them will miss it, and changing the scheme means editing all of them.
+
+An interceptor adds it once, for all requests. The same goes for logging, retries and handling an expired session.
+
+## How it works
+
+An interceptor is a function with two arguments: the request, and `next`, which passes it on. It returns what `next` returns.
+
+Requests can't be modified, so you make a changed copy with `req.clone()`.
+
+Register the functions in `app.config.ts`. They run in the order you list them. Responses come back through them in the reverse order.
+
+You can call `inject()` inside an interceptor. Requests from both `HttpClient` and `httpResource` pass through it.
+
+## Example
+
+```ts title="src/app/session.ts"
+import { Service, signal } from '@angular/core';
+
+@Service()
+export class Session {
+  readonly token = signal<string | null>(null);
+}
+```
+
+```ts title="src/app/token-interceptor.ts"
+import { HttpInterceptorFn } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { Session } from './session';
+
+export const tokenInterceptor: HttpInterceptorFn = (req, next) => {
+  const token = inject(Session).token();
+
+  if (!token || !req.url.startsWith('/api/')) {
+    return next(req);
+  }
+
+  return next(req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }));
+};
+```
+
+```ts title="src/app/app.config.ts"
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { ApplicationConfig } from '@angular/core';
+import { tokenInterceptor } from './token-interceptor';
+
+export const appConfig: ApplicationConfig = {
+  providers: [provideHttpClient(withInterceptors([tokenInterceptor]))],
+};
+```
+
+The URL check matters. Without it, a call to another company's API would send your user's token there too.
+
+Use an interceptor only for rules that apply to many requests. If one endpoint needs a special header, set it on that request.
+
+Older projects use classes that implement `HttpInterceptor`. The function form is recommended because its order is easier to predict.
+
+## Common mistakes
+
+- **Sending the token to every host.** Check the URL and add the header only for your own API.
+- **Changing the request directly.** `req.headers.set(...)` returns new headers and leaves the request as it was. Use `req.clone()`.
+- **Swallowing errors.** If you catch an error to log it, throw it again, or the calling code believes the request succeeded.
+
+## Quick recall
+
+<Recall q="Why do you clone the request instead of editing it?">
+
+Requests are immutable. A clone also keeps the original intact, so it can be sent again on a retry.
+
+</Recall>
+
+<Recall q="You register interceptors A then B. In what order do they see the request and the response?">
+
+The request goes through A, then B. The response goes through B, then A.
+
+</Recall>
+
+<Recall q="What can go wrong if a token interceptor does not check the URL?">
+
+It sends the user's token to any other server the app calls, and that server could use it.
+
+</Recall>
+
+## Further reading
+
+- [Interceptors](https://angular.dev/guide/http/interceptors)
