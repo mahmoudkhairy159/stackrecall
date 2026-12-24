@@ -1,0 +1,114 @@
+---
+title: Transactions and ACID
+description: Grouping several writes so that either all of them happen or none do.
+icon: ArrowLeftRight
+level: beginner
+related:
+  - /databases/transactions/isolation-levels
+  - /databases/transactions/locks-and-deadlocks
+  - /databases/design/constraints
+---
+
+## In one line
+
+A transaction is a group of statements that the database treats as one: all of them take effect, or none.
+
+## Why it matters
+
+A player gives 30 coins to a friend. The app adds 30 to the friend's wallet, then takes 30 from the player's. If the process crashes between the two statements, or the second one is refused, the friend has the coins and the player never paid. Thirty coins came from nowhere.
+
+## How it works
+
+You begin a transaction, run your statements and then **commit** to make them permanent. If something goes wrong, you **roll back** and the database undoes them all.
+
+Four guarantees, together called **ACID**, describe what you get:
+
+- **Atomicity:** all statements take effect, or none.
+- **Consistency:** a commit never leaves data that breaks your constraints. Rules you didn't declare are up to your code.
+- **Isolation:** transactions that run at the same time don't see each other's unfinished work. How strict this is depends on the isolation level.
+- **Durability:** after a commit, the data survives a crash.
+
+Without an explicit transaction, each statement is its own transaction. That is called **autocommit**, and it is enough for a single write.
+
+## Example
+
+The `CHECK` constraint refuses a negative balance. The second transfer fails halfway, after the friend already got the coins.
+
+```php title="transfer.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec(<<<'SQL'
+    CREATE TABLE wallets (
+        player TEXT PRIMARY KEY,
+        coins INTEGER NOT NULL CHECK (coins >= 0)
+    );
+    INSERT INTO wallets VALUES ('Iris', 50), ('Omar', 0);
+    SQL);
+
+function transfer(PDO $db, string $from, string $to, int $coins): void
+{
+    $change = $db->prepare('UPDATE wallets SET coins = coins + ? WHERE player = ?');
+    $db->beginTransaction();
+    try {
+        $change->execute([$coins, $to]);
+        $change->execute([-$coins, $from]);
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
+}
+
+foreach ([30, 30] as $coins) {
+    try {
+        transfer($db, 'Iris', 'Omar', $coins);
+        echo 'Transferred. ';
+    } catch (PDOException) {
+        echo 'Rolled back. ';
+    }
+    $balances = $db->query('SELECT player, coins FROM wallets ORDER BY player');
+    echo json_encode($balances->fetchAll(PDO::FETCH_KEY_PAIR)), "\n";
+}
+```
+
+```text title="Output"
+Transferred. {"Iris":20,"Omar":30}
+Rolled back. {"Iris":20,"Omar":30}
+```
+
+After the failed transfer, Omar still has 30 coins and not 60. The rollback undid the first update.
+
+## Trade-offs
+
+- An open transaction holds locks, so others may wait. Keep it short.
+- A transaction covers one database. It can't undo an email or a call to a payment provider.
+- A single statement needs no explicit transaction.
+
+## Common mistakes
+
+- **Calling an external service inside the transaction.** The locks stay held while you wait, and a rollback can't take the call back. Do it after the commit.
+- **Catching the error and carrying on.** Roll back and rethrow, or the caller believes the transfer worked.
+- **Mixing in table changes on MySQL.** Statements such as `ALTER TABLE` commit the open transaction silently. PostgreSQL can roll most of them back.
+
+## Quick recall
+
+<Recall q="What does atomicity promise?">
+
+All statements in the transaction take effect, or none do.
+
+</Recall>
+
+<Recall q="Your code sends an email inside a transaction that then rolls back. What is the result?">
+
+The data is undone but the email is already sent. Do such work after the commit.
+
+</Recall>
+
+<Recall q="Which letter of ACID do constraints support, and what is left to you?">
+
+Consistency. The database enforces only the rules you declared, and your code must keep the others.
+
+</Recall>
