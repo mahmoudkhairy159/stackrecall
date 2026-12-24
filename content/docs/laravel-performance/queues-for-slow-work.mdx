@@ -1,0 +1,105 @@
+---
+title: Queues for slow work
+description: Answer the user at once and let a worker do the slow part, on a queue that fits the length of the job.
+icon: Hourglass
+level: intermediate
+related:
+  - /laravel/architecture/queues-and-jobs
+  - /laravel-performance/finding-slow-code
+  - /laravel-performance/large-datasets
+---
+
+## In one line
+
+If the user doesn't need the result to see the next page, move the work out of the request.
+
+## Why it matters
+
+An accountant exports a year of invoices. The request takes 70 seconds and the web server cuts it off. The user clicks again and starts a second export. Meanwhile, each export occupies a PHP process that could have served hundreds of normal pages.
+
+## How it works
+
+**To see it,** look for requests with mail, HTTP calls, PDFs, image work or exports in Telescope. A queue doesn't make this work faster. It only stops the user from waiting for it.
+
+**To fix it,** split the request in three:
+
+1. Save a row with the status `pending` and dispatch a job.
+2. Answer immediately with `202 Accepted`, which means "received, not finished".
+3. Let the page ask for the status, or notify the user when it is done.
+
+The basics of writing jobs are in [queues and jobs](/laravel/architecture/queues-and-jobs).
+
+**Separate long jobs from short ones.** If five exports occupy all workers, password reset emails wait behind them. Give long jobs their own queue and worker.
+
+## Example
+
+```php title="app/Http/Controllers/ExportController.php"
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Jobs\BuildInvoiceExport;
+use App\Models\Export;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class ExportController extends Controller
+{
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate(['year' => ['required', 'integer']]);
+
+        $export = $request->user()->exports()->firstOrCreate(
+            ['year' => $data['year'], 'status' => 'pending'],
+        );
+
+        if ($export->wasRecentlyCreated) {
+            BuildInvoiceExport::dispatch($export)->onQueue('exports');
+        }
+
+        return response()->json(['id' => $export->id, 'status' => 'pending'], 202);
+    }
+}
+```
+
+The second click finds the pending export and doesn't start another. The job sets the status to `done` or `failed`.
+
+Each queue gets its own worker:
+
+```bash title="Two workers"
+php artisan queue:work --queue=default
+php artisan queue:work --queue=exports --timeout=600
+```
+
+The `retry_after` value in `config/queue.php` must be longer than the timeout. It is 90 seconds by default. With a 600-second job, a second worker would start the same export while the first is still busy.
+
+## Common mistakes
+
+- **Queueing what the user needs now.** If the next page shows the result, a job only adds a delay. Make the work faster instead.
+- **No failed state.** When the job gives up, the user sees "pending" forever. Update the row in the job's `failed()` method.
+- **Not watching the queue.** Jobs can pile up for hours without an error. `queue:monitor` reports queues that grow too long.
+
+## Quick recall
+
+<Recall q="Does a queue make an export finish sooner?">
+
+No. It takes the same time or a little more. The user gets an answer at once and the web process is free again.
+
+</Recall>
+
+<Recall q="Why put exports on a different queue from emails?">
+
+Long exports can occupy every worker. A separate queue and worker keeps the short jobs moving.
+
+</Recall>
+
+<Recall q="A 5-minute job runs twice at the same time. Which setting do you check?">
+
+`retry_after`. If it is shorter than the job, the queue assumes the job died and hands it to another worker.
+
+</Recall>
+
+## Further reading
+
+- [Queues: Dispatching to a particular queue](https://laravel.com/docs/13.x/queues#customizing-the-queue-and-connection)
+- [Job expirations and timeouts](https://laravel.com/docs/13.x/queues#job-expirations-and-timeouts)
