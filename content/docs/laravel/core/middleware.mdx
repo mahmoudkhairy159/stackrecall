@@ -1,0 +1,109 @@
+---
+title: Middleware
+description: Code that runs before or after your controller, for checks and changes shared by many routes.
+icon: Layers
+level: beginner
+related:
+  - /laravel/core/request-lifecycle
+  - /laravel/core/routing
+  - /design-patterns/behavioral/chain-of-responsibility
+---
+
+## In one line
+
+Middleware is a layer around your routes that can check a request, stop it, or change the response.
+
+## Why it matters
+
+Many routes need the same check: is the user logged in, may they do this, which language do they want? If every controller method repeats it, one day someone forgets, and that route is open to everybody.
+
+With middleware you write the check once and attach it to a whole group of routes.
+
+## How it works
+
+A middleware has a `handle()` method. It receives the request and `$next`, which stands for the rest of the application.
+
+- Code **before** `$next($request)` runs before the controller.
+- Code **after** it runs once there is a response.
+- If you **don't call** `$next`, the controller never runs. That is how a middleware blocks a request.
+
+You register middleware in `bootstrap/app.php`:
+
+- `append()` adds it to every request.
+- `web(append: [...])` or `api(prepend: [...])` adds it to all routes of that group.
+- `alias()` gives it a short name, so you can attach it to chosen routes.
+
+Keep business rules out of middleware. It suits checks that depend on the request and the user. For "may this user edit this invoice?", use a [policy](/laravel/security/authorization).
+
+## Example
+
+This is adapted from the `CheckPermission` middleware in [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter). `hasPermission()` is a method on that project's user model.
+
+```php title="app/Http/Middleware/CheckPermission.php"
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+class CheckPermission
+{
+    public function handle(Request $request, Closure $next, string ...$permissions): Response
+    {
+        foreach ($permissions as $permission) {
+            if (! $request->user()?->hasPermission($permission)) {
+                abort(403);
+            }
+        }
+
+        return $next($request);
+    }
+}
+```
+
+Give it an alias, then use it. The text after the colon is passed to `handle()` as `$permissions`.
+
+```php title="bootstrap/app.php"
+->withMiddleware(function (Middleware $middleware): void {
+    $middleware->alias(['permission' => CheckPermission::class]);
+})
+```
+
+```php title="routes/api.php"
+Route::delete('/countries/{country}', [CountryController::class, 'destroy'])
+    ->middleware(['auth:sanctum', 'permission:countries.destroy']);
+```
+
+`auth` comes first, so a visitor who isn't logged in gets a 401. A logged-in user without the permission gets a 403.
+
+## Common mistakes
+
+- Forgetting `return` in front of `$next($request)`. The response is lost and the request fails.
+- Listing a permission check before `auth`. There is no user to check yet.
+- Using `append()` for something only a few routes need. It then runs on every request.
+
+## Quick recall
+
+<Recall q="How does a middleware stop a request from reaching the controller?">
+
+It returns its own response or throws an exception, without calling `$next`.
+
+</Recall>
+
+<Recall q="You want to add a header to every response. Where in handle does that code go?">
+
+After `$next($request)`: store the response it returns, add the header, and return the response.
+
+</Recall>
+
+<Recall q="What is the difference between a 401 and a 403 here?">
+
+401 means we don't know who you are. 403 means we know, and you may not do this.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Middleware](https://laravel.com/docs/13.x/middleware)
