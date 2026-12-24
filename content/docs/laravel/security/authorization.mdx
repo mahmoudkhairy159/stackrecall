@@ -1,0 +1,100 @@
+---
+title: Authorization
+description: Deciding what a known user may do, with gates and policies.
+icon: ShieldCheck
+level: intermediate
+related:
+  - /laravel/security/authentication
+  - /laravel/core/middleware
+  - /laravel/security/testing
+---
+
+## In one line
+
+Authorization answers "may this user do this?", and in Laravel the answer lives in a gate or a policy.
+
+## Why it matters
+
+Being logged in isn't enough. Suppose a customer opens `/api/tickets/41`, their own support ticket, and then changes the number to 42. If you only check the login, they read someone else's ticket. This is one of the most common security holes in APIs.
+
+## How it works
+
+- A **policy** is a class with the rules for one model. Each method is one action: `view`, `update`, `delete`. It receives the user and the model, and returns `true` or `false`.
+- A **gate** is a single named check for something without a model, such as opening the reports page. You define it with `Gate::define()` in a provider's `boot()` method.
+
+Laravel finds a policy by its name: `App\Models\Ticket` uses `App\Policies\TicketPolicy`. Create one with `php artisan make:policy TicketPolicy --model=Ticket`.
+
+To run a check:
+
+- `Gate::authorize('update', $ticket)` throws an exception that becomes a 403 when the answer is no.
+- `$user->can('update', $ticket)` returns a boolean.
+- `->can('update', 'ticket')` on a route checks before the controller runs.
+
+A visitor who isn't logged in is refused without your method being called, unless you make the user parameter nullable.
+
+## Example
+
+Customers can see and edit their own tickets. Support agents can see all of them. A closed ticket can't be edited.
+
+```php title="app/Policies/TicketPolicy.php"
+<?php
+
+namespace App\Policies;
+
+use App\Models\Ticket;
+use App\Models\User;
+
+class TicketPolicy
+{
+    public function view(User $user, Ticket $ticket): bool
+    {
+        return $user->is_agent || $ticket->user_id === $user->id;
+    }
+
+    public function update(User $user, Ticket $ticket): bool
+    {
+        return $ticket->user_id === $user->id && $ticket->closed_at === null;
+    }
+}
+```
+
+```php title="app/Http/Controllers/TicketController.php"
+public function show(Ticket $ticket): JsonResponse
+{
+    Gate::authorize('view', $ticket);
+
+    return response()->json($ticket);
+}
+```
+
+A policy checks one record. For a list, filter the query instead, for example `$user->tickets()->get()`.
+
+## Common mistakes
+
+- Only hiding the button in the page. The URL still works, so check on the server too.
+- Writing a policy and never calling it. Laravel doesn't run it by itself.
+- Checking roles in many controllers. When the rule changes, you will miss one. Put it in the policy.
+
+## Quick recall
+
+<Recall q="A route has the auth middleware. Why can a user still read another user's ticket?">
+
+`auth` only proves that somebody is logged in. It doesn't compare the ticket's owner with the user.
+
+</Recall>
+
+<Recall q="When do you write a gate instead of a policy?">
+
+When the action isn't about a model, such as opening an admin page.
+
+</Recall>
+
+<Recall q="Why isn't a policy enough to protect a list of tickets?">
+
+It judges one record at a time. The query itself must return only the rows the user may see.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Authorization](https://laravel.com/docs/13.x/authorization)
