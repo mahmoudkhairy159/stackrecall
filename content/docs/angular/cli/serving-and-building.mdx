@@ -1,0 +1,102 @@
+---
+title: Serving and building
+description: Run the app locally with ng serve, and create the files you deploy with ng build.
+icon: Package
+level: beginner
+related:
+  - /angular/cli/workspace-structure
+  - /angular/application/lazy-loading
+  - /angular/services/http-client
+---
+
+## In one line
+
+`ng serve` runs the app on your machine while you work. `ng build` writes the optimised files you deploy.
+
+## Why it matters
+
+The two commands have opposite goals. While you code, you want fast rebuilds and readable errors. Your users want small files. Using one for the other's job gives you a slow or unsafe site.
+
+## How it works
+
+Each command uses a named **configuration** from `angular.json`:
+
+| | `ng serve` | `ng build` |
+|---|---|---|
+| Default configuration | `development` | `production` |
+| Result | Server at `http://localhost:4200` | Files in `dist/<project>/` |
+| Code | Not optimised, with source maps | Minified, unused code removed |
+| On save | Rebuilds and updates the page | Nothing, it runs once |
+
+A production build also adds a hash to each file name, so browsers fetch a new file after a release instead of a cached one.
+
+Options worth knowing:
+
+- `ng serve --open` opens the browser. `--port 4300` changes the port.
+- `ng serve --proxy-config` forwards some URLs to your backend.
+- `ng build --configuration development` builds without optimisation.
+- `ng build --base-href /shop/` is for an app hosted in a subfolder.
+
+**Budgets** in `angular.json` limit the build size. In a new project, the build warns when the initial files pass 500 kB and fails at 1 MB.
+
+## Example
+
+Your API runs on port 8000. A proxy lets the app call `/api/orders` as if it were on the same server, so you avoid CORS errors in development.
+
+```json title="src/proxy.conf.json"
+{
+  "/api/**": {
+    "target": "http://localhost:8000",
+    "secure": false
+  }
+}
+```
+
+```json title="angular.json (excerpt)"
+"serve": {
+  "builder": "@angular/build:dev-server",
+  "options": {
+    "proxyConfig": "src/proxy.conf.json"
+  }
+}
+```
+
+Restart `ng serve` after changing the proxy file. To release, build and upload the `browser` folder:
+
+```bash title="Terminal"
+ng build
+# deploy the contents of dist/shop/browser
+```
+
+## Common mistakes
+
+- **Running `ng serve` in production.** It is a development server. Serve the built files from a web server or static host.
+- **Expecting the proxy to exist after deployment.** It only works in `ng serve`. In production, route `/api` on your web server.
+- **Getting a 404 when refreshing `/orders/5`.** The server looks for a file with that path. Configure it to return `index.html` for unknown paths.
+- **Putting secrets in environment files.** They end up in the JavaScript that every visitor can read.
+
+## Quick recall
+
+<Recall q="Which configuration does each command use when you pass no options?">
+
+`ng serve` uses `development`. `ng build` uses `production`.
+
+</Recall>
+
+<Recall q="API calls work locally but return 404 once deployed. What is a likely cause?">
+
+The app relied on the dev server's proxy, which is not part of the build. The production web server needs its own rule for `/api`.
+
+</Recall>
+
+<Recall q="The build fails with a budget error. What should you do before raising the limit?">
+
+Find out what made the initial files grow, and lazy load the pages or remove the library responsible.
+
+</Recall>
+
+## Further reading
+
+- [Serving Angular apps for development](https://angular.dev/tools/cli/serve)
+- [Building Angular apps](https://angular.dev/tools/cli/build)
+- [Deployment](https://angular.dev/tools/cli/deployment)
