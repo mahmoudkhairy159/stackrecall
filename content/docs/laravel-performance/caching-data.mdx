@@ -1,0 +1,104 @@
+---
+title: Caching data
+description: Keep the result of slow work for a while, so most requests can skip that work.
+icon: Archive
+level: intermediate
+related:
+  - /laravel-performance/cache-tags-and-invalidation
+  - /laravel-performance/finding-slow-code
+  - /system-design/caching
+---
+
+## In one line
+
+`Cache::remember()` returns a stored value, and runs your closure only when there is none.
+
+## Why it matters
+
+A country list is the same for everyone and changes twice a year. Without a cache, every visitor makes the database build it again. With one, a single visitor per day pays for it.
+
+A cache also has a cost: people can see old data. Fix the query first, and cache when the work is still too slow or runs too often.
+
+## How it works
+
+**To see it,** look in Pulse or Telescope for the same expensive query with the same result in many requests. That is a good candidate. Data that differs for each user or must be exact, such as a bank balance, is not.
+
+`Cache::remember($key, $seconds, $closure)` does three things: look up the key, return the value if it exists, otherwise run the closure and store what it returns.
+
+So the slow work must happen **inside** the closure:
+
+```php
+// Saves nothing: the query has already run.
+$countries = $repository->activeInLanguage($locale);
+Cache::remember('countries', 3600, fn () => $countries);
+```
+
+Cache plain arrays, not models. New Laravel 13 applications don't restore PHP objects from the cache, because `serializable_classes` in `config/cache.php` is `false`. A cached model comes back as an unusable object.
+
+## Example
+
+Adapted from the cache trait and country repository in [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter).
+
+```php title="app/Services/CountryList.php"
+<?php
+
+namespace App\Services;
+
+use App\Repositories\CountryRepository;
+use Illuminate\Support\Facades\Cache;
+
+class CountryList
+{
+    public function __construct(private CountryRepository $countries) {}
+
+    /** @return list<array{id: int, code: string, name: string}> */
+    public function forLocale(string $locale): array
+    {
+        return Cache::remember(
+            "countries.active.{$locale}",
+            now()->addDay(),
+            fn () => $this->countries->activeInLanguage($locale)->toArray(),
+        );
+    }
+
+    /** @param list<string> $locales */
+    public function forget(array $locales): void
+    {
+        foreach ($locales as $locale) {
+            Cache::forget("countries.active.{$locale}");
+        }
+    }
+}
+```
+
+The key contains everything that changes the result, here the language. Call `forget()` when an admin edits a country.
+
+## Common mistakes
+
+- **Leaving something out of the key.** Without the locale, Arabic visitors get whichever list was cached first. With user data, this leaks one person's data to another.
+- **Clearing with `Cache::flush()`.** It empties the whole store, including anything other applications keep there. Forget the exact keys.
+- **Hiding a slow query.** The first visitor after each expiry still waits for it.
+
+## Quick recall
+
+<Recall q="Why does passing an already loaded value to Cache::remember save no work?">
+
+The query ran before the cache was checked. The work has to be inside the closure, which only runs on a miss.
+
+</Recall>
+
+<Recall q="How do you decide what goes into a cache key?">
+
+Every input that changes the result: language, filters, page, and the user if the data is personal.
+
+</Recall>
+
+<Recall q="Why is Cache::flush() a bad way to refresh one list?">
+
+It removes everything in the store. All other cached data must be rebuilt at once, and other users of the store lose theirs.
+
+</Recall>
+
+## Further reading
+
+- [Cache: Retrieving items](https://laravel.com/docs/13.x/cache#retrieving-items-from-the-cache)
