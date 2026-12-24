@@ -1,0 +1,103 @@
+---
+title: Finding slow code
+description: Measure a slow request first, so you fix the part that takes the time and not the part you suspect.
+icon: Gauge
+level: beginner
+related:
+  - /laravel-performance/n-plus-one-queries
+  - /databases/performance/execution-plans
+  - /laravel-performance/queues-for-slow-work
+---
+
+## In one line
+
+Before you change anything, find out which request is slow and where its time goes.
+
+## Why it matters
+
+A page takes 3 seconds. You add a cache, and it takes 2.9. The time was spent in a call to a payment provider, and now you also have a cache to maintain. One measurement would have shown that.
+
+## How it works
+
+Work from the outside in:
+
+1. **Which request?** Look for the slowest and the busiest routes. Laravel Pulse shows these for a live application.
+2. **Where does the time go?** Laravel Telescope lists the queries, jobs and outgoing HTTP calls of each request during development.
+3. **Why?** Match what you see to a cause.
+
+| What you see | Likely cause | Fix |
+|---|---|---|
+| The same query many times | N+1 | [Eager loading](/laravel-performance/n-plus-one-queries) |
+| One query that takes long | Missing index, too many rows | Read the [execution plan](/databases/performance/execution-plans) |
+| Few queries, high memory | Too much data loaded | [Select less](/laravel-performance/selecting-less-data) |
+| Mail or API calls in the request | Work the user shouldn't wait for | [A queue](/laravel-performance/queues-for-slow-work) |
+
+4. **Measure again** after the fix, with the same data.
+
+## Example
+
+This logs a warning when one request spends more than 500 ms in the database.
+
+```php title="app/Providers/AppServiceProvider.php"
+<?php
+
+namespace App\Providers;
+
+use Illuminate\Database\Connection;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\ServiceProvider;
+
+class AppServiceProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        DB::whenQueryingForLongerThan(500, function (Connection $connection, QueryExecuted $event) {
+            Log::warning('Slow database time in one request', [
+                'url' => request()->path(),
+                'total_ms' => $connection->totalQueryDuration(),
+                'last_query' => $event->sql,
+            ]);
+        });
+    }
+}
+```
+
+The last query is only the one that crossed the limit. It may not be the slow one. To check a query you suspect, ask the database for its plan:
+
+```php title="php artisan tinker"
+Order::where('status', 1)->latest()->limit(20)->explain()->dd();
+```
+
+## Common mistakes
+
+- **Testing with 50 rows.** Every query is fast on a tiny table. Fill your local database to a realistic size.
+- **Logging full queries with their values.** They can contain emails and tokens. Log `$event->sql`, which has placeholders.
+- **Fixing the slowest page nobody opens.** A route that takes 300 ms and runs constantly may matter more.
+
+## Quick recall
+
+<Recall q="A request is slow. What do you do before changing code?">
+
+Measure where the time goes: queries, outgoing calls or PHP itself. The fix depends on the answer.
+
+</Recall>
+
+<Recall q="Telescope shows 80 almost identical queries of 1 ms each. Is a slow query the problem?">
+
+No. The number of queries is the problem, which points to N+1. Each one is already fast.
+
+</Recall>
+
+<Recall q="Why can a page be fast locally and slow in production with the same code?">
+
+Production has far more rows. Full table scans and unbounded lists only hurt at that size.
+
+</Recall>
+
+## Further reading
+
+- [Monitoring cumulative query time](https://laravel.com/docs/13.x/database#monitoring-cumulative-query-time)
+- [Laravel Telescope](https://laravel.com/docs/13.x/telescope)
+- [Laravel Pulse](https://laravel.com/docs/13.x/pulse)
