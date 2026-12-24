@@ -1,0 +1,127 @@
+---
+title: Partitioning
+description: Splitting one large table into smaller pieces inside the same database.
+icon: CalendarRange
+level: advanced
+related:
+  - /databases/performance/replication-and-sharding
+  - /databases/performance/indexes
+  - /databases/performance/execution-plans
+---
+
+## In one line
+
+Partitioning stores one logical table as several smaller ones, split by a column such as the date, while your queries still use a single name.
+
+## Why it matters
+
+A greenhouse saves a temperature reading every second from each of 50 sensors. That is over 4 million rows a day, and only the last three months matter.
+
+Each night a job deletes one old day. The `DELETE` removes 4 million rows one by one, updates every index and slows the inserts down. If each month were its own partition, removing a month would be one fast `DROP`.
+
+## How it works
+
+You choose a **partition key** and a way to split:
+
+- **Range:** by intervals, such as one partition per month. This is the most common.
+- **List:** by named values, such as country.
+- **Hash:** spread evenly by a computed value.
+
+In PostgreSQL, monthly partitions look like this:
+
+```sql
+CREATE TABLE readings (
+    sensor_id BIGINT NOT NULL,
+    taken_at DATE NOT NULL,
+    celsius NUMERIC NOT NULL
+) PARTITION BY RANGE (taken_at);
+
+CREATE TABLE readings_2026_01 PARTITION OF readings
+    FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
+
+DROP TABLE readings_2026_01; -- removes the whole month
+```
+
+MySQL lists the partitions inside `CREATE TABLE` and removes one with `ALTER TABLE readings DROP PARTITION p2026_01`.
+
+When a query filters on the partition key, the database skips the partitions that can't match. This is **partition pruning**. A query without that filter has to visit all of them.
+
+## Example
+
+SQLite has no partitioning, so this program simulates it with one table per month. A real database does the routing for you.
+
+```php title="partitions.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$months = ['2026_01', '2026_02', '2026_03'];
+foreach ($months as $month) {
+    $db->exec("CREATE TABLE readings_{$month} (taken_at TEXT NOT NULL, celsius INTEGER NOT NULL)");
+}
+
+// Routing: the date decides which table gets the row.
+$readings = [['2026-01-15', 18], ['2026-02-03', 19], ['2026-02-20', 21], ['2026-03-08', 23]];
+foreach ($readings as [$date, $celsius]) {
+    $month = str_replace('-', '_', substr($date, 0, 7));
+    $db->prepare("INSERT INTO readings_{$month} VALUES (?, ?)")->execute([$date, $celsius]);
+}
+
+$count = function (array $months) use ($db): string {
+    $rows = 0;
+    foreach ($months as $month) {
+        $rows += $db->query("SELECT COUNT(*) FROM readings_{$month}")->fetchColumn();
+    }
+
+    return "{$rows} rows from " . count($months) . " table(s)\n";
+};
+
+echo 'February only: ', $count(['2026_02']);
+echo 'No date filter: ', $count($months);
+
+$db->exec('DROP TABLE readings_2026_01');
+echo 'After dropping January: ', $count(['2026_02', '2026_03']);
+```
+
+```text title="Output"
+February only: 2 rows from 1 table(s)
+No date filter: 4 rows from 3 table(s)
+After dropping January: 3 rows from 2 table(s)
+```
+
+## Trade-offs
+
+- Removing old data becomes cheap, and queries on recent data touch less.
+- Queries that don't filter on the partition key gain nothing and can get slower.
+- Every primary or unique key must include the partition column, in both MySQL and PostgreSQL. A unique `id` alone is no longer possible.
+- In MySQL, partitioned InnoDB tables can't have foreign keys or be referenced by them.
+- Someone has to create next month's partition in time.
+
+Don't partition a table that is only slow because it lacks an index.
+
+## Common mistakes
+
+- **Choosing a key that queries don't filter on.** Pruning then never happens.
+- **Making too many partitions.** One per day for ten years is over 3,600, and planning each query gets slower.
+- **Forgetting to create new partitions.** An insert with no matching partition fails. Automate it.
+
+## Quick recall
+
+<Recall q="What is partition pruning?">
+
+The database skips partitions that can't contain matching rows, because the query filters on the partition key.
+
+</Recall>
+
+<Recall q="Why is dropping a partition faster than deleting its rows?">
+
+The database removes the whole piece at once, instead of deleting each row and updating the indexes.
+
+</Recall>
+
+<Recall q="A table is partitioned by date. Why can't its primary key be only id?">
+
+Each partition checks uniqueness only for its own rows, so the key must include the partition column.
+
+</Recall>
