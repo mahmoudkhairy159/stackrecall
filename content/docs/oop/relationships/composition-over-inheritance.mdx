@@ -1,0 +1,135 @@
+---
+title: Composition over Inheritance
+description: Build behavior by combining small objects, and keep inheritance for cases where the child really is a kind of the parent.
+icon: Blocks
+level: intermediate
+related:
+  - /oop/principles/inheritance
+  - /design-patterns/behavioral/strategy
+  - /design-patterns/structural/decorator
+---
+
+## In one line
+
+To reuse or vary behavior, give an object another object to work with before you reach for a parent class.
+
+## Why it matters
+
+A `Report` class needs CSV and JSON output, and each report goes to disk or by email. With inheritance you write `CsvDiskReport`, `CsvEmailReport`, `JsonDiskReport` and `JsonEmailReport`.
+
+A third format makes it six classes. They repeat each other's code, because a PHP class can extend only one parent.
+
+## How it works
+
+Find the parts that vary independently. Here they are the format and the destination. Give each an interface, and let the main class hold one of each. A third format is then one new class, not two.
+
+[Inheritance](/oop/principles/inheritance) also ties a child to how its parent works inside, so a change in the parent can break a child that nobody touched. Composed objects only know each other's public methods.
+
+Inheritance still fits when the child really is a kind of the parent, can stand in for it everywhere, and the parent was designed to be extended.
+
+## Example
+
+`Report` doesn't know which format or destination it has.
+
+```php title="report.php"
+<?php
+
+declare(strict_types=1);
+
+interface Format
+{
+    /** @param array<string, int> $row */
+    public function render(array $row): string;
+}
+
+interface Destination
+{
+    public function send(string $content): string;
+}
+
+final class Csv implements Format
+{
+    public function render(array $row): string
+    {
+        return implode(',', $row);
+    }
+}
+
+final class Json implements Format
+{
+    public function render(array $row): string
+    {
+        return json_encode($row, JSON_THROW_ON_ERROR);
+    }
+}
+
+final class Disk implements Destination
+{
+    public function send(string $content): string
+    {
+        return "disk: $content";
+    }
+}
+
+final class Email implements Destination
+{
+    public function send(string $content): string
+    {
+        return "email: $content";
+    }
+}
+
+final readonly class Report
+{
+    public function __construct(private Format $format, private Destination $destination) {}
+
+    /** @param array<string, int> $row */
+    public function publish(array $row): string
+    {
+        return $this->destination->send($this->format->render($row));
+    }
+}
+
+$row = ['visits' => 120, 'sales' => 8];
+echo (new Report(new Csv(), new Disk()))->publish($row), "\n";
+echo (new Report(new Json(), new Email()))->publish($row), "\n";
+```
+
+```text title="Output"
+disk: 120,8
+email: {"visits":120,"sales":8}
+```
+
+Swapping a part behind an interface like this is the [Strategy](/design-patterns/behavioral/strategy) pattern.
+
+## Trade-offs
+
+- You can combine parts freely, replace one at runtime and test each alone.
+- There are more objects to create and connect.
+- If `Report` should expose a method of `Format`, you have to write one that forwards the call.
+
+## Common mistakes
+
+- **Extending a class only to reuse a method.** The child also inherits every other public method, including ones that make no sense for it.
+- **Banning inheritance.** The advice is to prefer composition, not to never extend. A framework's base class is made to be extended.
+- **Splitting what never varies.** If there is one format and no plan for another, a plain method is enough.
+
+## Quick recall
+
+<Recall q="Why do subclasses multiply when two things vary independently?">
+
+Each combination needs its own class. With 3 formats and 2 destinations that is 6 subclasses, while composition needs 5 small classes and one that combines them.
+
+</Recall>
+
+<Recall q="What does composition hide that inheritance exposes?">
+
+The inner workings. Composed objects use only each other's public methods, while a child depends on how its parent works inside.
+
+</Recall>
+
+<Recall q="When is inheritance still the right choice?">
+
+When the child really is a kind of the parent, can replace it everywhere, and the parent was designed to be extended.
+
+</Recall>
