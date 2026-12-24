@@ -1,0 +1,110 @@
+---
+title: Directives
+description: A directive adds behaviour to an existing element, without a template of its own.
+icon: MousePointerClick
+level: intermediate
+related:
+  - /angular/components/components
+  - /angular/components/pipes
+  - /angular/components/inputs-and-outputs
+---
+
+## In one line
+
+A directive is a class that attaches to an element through its selector and adds behaviour to it.
+
+## Why it matters
+
+Suppose every delete button must ask "Are you sure?". You could repeat the check in each component, and one day someone forgets it. You could build a button component, but then you must pass through every normal button attribute.
+
+A directive adds the check to the button you already have.
+
+## How it works
+
+`@Directive` takes a `selector`, usually an attribute in square brackets such as `[appConfirm]`. Angular creates an instance for each matching element. That element is called the **host**.
+
+The `host` option connects the directive to its element:
+
+- `'(click)': 'onClick()'` listens to an event.
+- `'[class.active]': 'active()'` sets a class.
+- `'[attr.aria-busy]': 'busy()'` sets an attribute.
+
+A directive can have inputs and outputs, like a component. An input with the same name as the selector lets you apply the directive and pass a value in one step. A component is in fact a directive with a template.
+
+Before you write one, check the template syntax. For a single element, `[class.active]="isActive()"` is enough.
+
+## Example
+
+```ts title="src/app/confirm.ts"
+import { Directive, input, output } from '@angular/core';
+
+@Directive({
+  selector: 'button[appConfirm]',
+  host: { '(click)': 'ask()' },
+})
+export class Confirm {
+  readonly appConfirm = input.required<string>();
+  readonly confirmed = output<void>();
+
+  protected ask(): void {
+    if (window.confirm(this.appConfirm())) {
+      this.confirmed.emit();
+    }
+  }
+}
+```
+
+```ts title="src/app/note-actions.ts"
+import { Component, signal } from '@angular/core';
+import { Confirm } from './confirm';
+
+@Component({
+  selector: 'app-note-actions',
+  imports: [Confirm],
+  template: `
+    @if (deleted()) {
+      <p>Note deleted.</p>
+    } @else {
+      <button type="button" appConfirm="Delete this note?" (confirmed)="deleted.set(true)">
+        Delete
+      </button>
+    }
+  `,
+})
+export class NoteActions {
+  protected readonly deleted = signal(false);
+}
+```
+
+The parent listens to `(confirmed)`, not `(click)`, so it only hears about approved clicks.
+
+## Common mistakes
+
+- **Not importing the directive.** With a plain attribute there may be no error. Angular treats it as ordinary HTML and nothing happens.
+- **Changing the element by hand.** Setting `nativeElement.style` works, but bindings in `host` are clearer and also work during server rendering.
+- **Using a directive when you need markup.** If it has to add its own HTML, write a component.
+
+## Quick recall
+
+<Recall q="What is the difference between a component and a directive?">
+
+A component has a template and creates its own part of the page. A directive has none and adds behaviour to an existing element.
+
+</Recall>
+
+<Recall q="What does the host option do?">
+
+It binds events, classes and attributes of the element the directive sits on to members of the directive's class.
+
+</Recall>
+
+<Recall q="You need one element to turn red when a value is negative. Do you need a directive?">
+
+No. A class or style binding in the template is enough. Write a directive when several elements share the behaviour.
+
+</Recall>
+
+## Further reading
+
+- [Directives](https://angular.dev/guide/directives)
+- [Attribute directives](https://angular.dev/guide/directives/attribute-directives)
