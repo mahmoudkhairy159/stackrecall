@@ -2,9 +2,9 @@
 
 Software topics, written to be restudied. **[Read them online](https://mahmoudkhairy159.github.io/stackrecall/)**
 
-Each topic explains the problem, the idea and the trade-offs, with a PHP example that is run on every change. It ends with questions to test what you still remember.
+Each topic explains why it matters, how it works and where it goes wrong, with a worked example. It ends with questions to test what you still remember.
 
-The site starts with the 22 design patterns, plus one topic each in SOLID, databases, system design, algorithms and web APIs.
+It covers OOP from the basics up, SOLID, the 22 classic design patterns, database design and performance, Laravel and Angular, with first topics in system design, algorithms and web APIs.
 
 ## Add a topic
 
@@ -34,11 +34,11 @@ The sidebar, home page, category page and search pick the topic up on their own.
 | `icon` | A [Lucide](https://lucide.dev/icons) name in PascalCase, such as `Route` |
 | `level` | `beginner`, `intermediate` or `advanced` |
 | `related` | Topics to study next, such as `/design-patterns/behavioral/state` |
-| `template` | Category pages only: `pattern` or `concept`. Sets the template and the sections its topics must have |
+| `template` | Category pages only: `pattern`, `concept` or `guide`. Sets the template and the sections its topics must have |
 
 ### Writing a topic
 
-- **PHP examples:** a block that opens with `<?php` must be a complete program, followed by a `text` block titled `Output`. The check runs it and compares the two. Leave `<?php` out for an excerpt.
+- **PHP examples:** a block that opens with `<?php` must be a complete program, followed by a `text` block titled `Output`. The check runs it and compares the two. Leave `<?php` out for an excerpt. In `guide` categories such as Laravel, code needs its framework, so only the syntax of complete files is checked.
 - **Another language:** put a second code block right after the first and give both a tab, such as ` ```ts tab="TypeScript" `.
 - **Diagrams:** use a `mermaid` code block.
 - **Questions:** `<Recall q="Your question?">` with the answer inside, 3 to 5 per topic.
