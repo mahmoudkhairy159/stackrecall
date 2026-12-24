@@ -1,0 +1,110 @@
+---
+title: Inputs and outputs
+description: Inputs pass data down to a child component, and outputs send events back up to the parent.
+icon: ArrowDownUp
+level: beginner
+related:
+  - /angular/components/components
+  - /angular/components/signals
+  - /angular/services/dependency-injection
+---
+
+## In one line
+
+A parent gives a child data through **inputs**. The child tells the parent something happened through **outputs**.
+
+## Why it matters
+
+If a child reaches into its parent to change data, it only works inside that parent, and you can't tell where a value was changed.
+
+Data down and events up keeps one owner for each piece of data. The child can be reused anywhere, because it knows nothing about who uses it.
+
+## How it works
+
+- **`input(default)`** declares an optional input.
+- **`input.required<T>()`** declares one the parent must set. The build fails if it is missing.
+- **`output<T>()`** declares an event. Call `emit(value)` to send it.
+
+An input is a read-only signal. You read it with `quantity()`, and can use it in a `computed`.
+
+In the parent's template, square brackets pass data and round brackets listen. `$event` holds the emitted value.
+
+When a value must go both ways, as in a form control, use **`model()`**. The parent binds it with `[(value)]="name"`. Keep it for that case, since two-way binding hides who changed the value.
+
+## Example
+
+The child asks for a change. The parent decides what to do.
+
+```ts title="src/app/quantity-picker.ts"
+import { Component, input, output } from '@angular/core';
+
+@Component({
+  selector: 'app-quantity-picker',
+  template: `
+    <button type="button" [disabled]="quantity() <= 1" (click)="changed.emit(quantity() - 1)">
+      Less
+    </button>
+    <span>{{ quantity() }}</span>
+    <button type="button" [disabled]="quantity() >= max()" (click)="changed.emit(quantity() + 1)">
+      More
+    </button>
+  `,
+})
+export class QuantityPicker {
+  readonly quantity = input.required<number>();
+  readonly max = input(10);
+  readonly changed = output<number>();
+}
+```
+
+```ts title="src/app/ticket-order.ts"
+import { Component, signal } from '@angular/core';
+import { QuantityPicker } from './quantity-picker';
+
+@Component({
+  selector: 'app-ticket-order',
+  imports: [QuantityPicker],
+  template: `
+    <app-quantity-picker [quantity]="tickets()" [max]="6" (changed)="tickets.set($event)" />
+    <p>You are ordering {{ tickets() }} tickets.</p>
+  `,
+})
+export class TicketOrder {
+  protected readonly tickets = signal(1);
+}
+```
+
+If data must pass through several components that don't use it, put it in a shared service instead.
+
+Older code uses the `@Input()` and `@Output()` decorators. They do the same job, but the input is a plain property, not a signal.
+
+## Common mistakes
+
+- **Changing an input's object from the child.** `item().name = 'New'` changes the parent's data behind its back. Emit an event.
+- **Forgetting the brackets.** `max="6"` passes the text `"6"`, not a number, and the build reports a type error. Write `[max]="6"`.
+- **Reading a required input in the constructor.** It has no value yet and Angular throws an error. Read it in a `computed` or the template.
+
+## Quick recall
+
+<Recall q="Why does the child emit an event instead of changing the value itself?">
+
+The parent owns the value. With one owner you know where changes happen, and the child works with any parent.
+
+</Recall>
+
+<Recall q="What is the difference between input and input.required?">
+
+`input()` is optional and uses its default, or `undefined`. `input.required()` makes the build fail when the parent does not set it.
+
+</Recall>
+
+<Recall q="When is model a better choice than an input with an output?">
+
+When the child is a control that edits a value for the parent, such as a custom text field or toggle.
+
+</Recall>
+
+## Further reading
+
+- [Accepting data with input properties](https://angular.dev/guide/components/inputs)
+- [Custom events with outputs](https://angular.dev/guide/components/outputs)
