@@ -1,0 +1,123 @@
+---
+title: Isolation Levels
+description: How much one transaction can see of what others commit while it runs.
+icon: Layers2
+level: advanced
+related:
+  - /databases/transactions/transactions-and-acid
+  - /databases/transactions/locks-and-deadlocks
+  - /databases/design/constraints
+---
+
+## In one line
+
+The isolation level decides which changes from other transactions yours can see while it is running.
+
+## Why it matters
+
+A report sums the stock per warehouse, then reads the grand total. Between the two queries, someone commits a delivery of 5 items. The parts no longer add up to the total, although every query was correct.
+
+Whether this can happen depends on a setting that many developers never look at, and MySQL and PostgreSQL have different defaults.
+
+## How it works
+
+Three things can go wrong when transactions overlap:
+
+- **Dirty read:** you see data that another transaction has not committed yet.
+- **Non-repeatable read:** you read the same row twice and get different values.
+- **Phantom read:** you run the same search twice and get different rows.
+
+The SQL standard defines four levels by what they allow:
+
+| Level | Dirty | Non-repeatable | Phantom |
+|---|---|---|---|
+| Read uncommitted | possible | possible | possible |
+| Read committed | no | possible | possible |
+| Repeatable read | no | no | possible |
+| Serializable | no | no | no |
+
+**PostgreSQL defaults to read committed.** Each statement sees what was committed before it started. **MySQL's InnoDB defaults to repeatable read.** Plain `SELECT`s all use a snapshot, a fixed view of the data taken at the first read.
+
+A database may be stricter than the table. In PostgreSQL, repeatable read also prevents phantoms, and dirty reads never happen.
+
+You can set the level for one transaction:
+
+```sql
+-- PostgreSQL
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+-- MySQL
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+START TRANSACTION;
+```
+
+## Example
+
+SQLite doesn't have these four levels, but in WAL mode a transaction does read from a snapshot. The first reader has no transaction, so each query sees the latest commit, as in read committed. The second behaves like repeatable read. Two connections need a shared file, so the program uses a temporary one.
+
+```php title="snapshot.php"
+<?php
+
+declare(strict_types=1);
+
+$file = tempnam(sys_get_temp_dir(), 'stock');
+$writer = new PDO("sqlite:{$file}");
+$reader = new PDO("sqlite:{$file}");
+$writer->exec('PRAGMA journal_mode = WAL');
+$writer->exec('CREATE TABLE stock (items INTEGER NOT NULL)');
+$writer->exec('INSERT INTO stock VALUES (10)');
+
+$read = fn (): int => $reader->query('SELECT items FROM stock')->fetchColumn();
+$deliver = fn () => $writer->exec('UPDATE stock SET items = items + 5');
+
+$first = $read();
+$deliver();
+echo "Fresh view per query: {$first}, then {$read()}\n";
+
+$reader->beginTransaction();
+$first = $read();
+$deliver();
+echo "One snapshot: {$first}, then {$read()}\n";
+$reader->commit();
+echo "After the commit: {$read()}\n";
+
+unset($read, $deliver, $reader, $writer); // Close the file before deleting it.
+unlink($file);
+```
+
+```text title="Output"
+Fresh view per query: 10, then 15
+One snapshot: 15, then 15
+After the commit: 20
+```
+
+## Trade-offs
+
+- Stricter levels give simpler reasoning, but more waiting or more failed transactions that you must retry.
+- PostgreSQL's repeatable read and serializable can stop with `could not serialize access`. Run the whole transaction again.
+- The default is fine for most requests. Choose a stricter level for reports that must agree with themselves, or for rules that span several rows.
+
+## Common mistakes
+
+- **Assuming the default prevents lost updates.** At both defaults, two requests can read 10, each subtract 1 in PHP and both save 9. Use `SET items = items - 1` or lock the row.
+- **Moving between MySQL and PostgreSQL without checking.** The defaults differ, so the same code can see different data.
+
+## Quick recall
+
+<Recall q="What are the default isolation levels of PostgreSQL and MySQL's InnoDB?">
+
+Read committed for PostgreSQL, and repeatable read for InnoDB.
+
+</Recall>
+
+<Recall q="A report runs three queries that must agree with each other. Which level helps?">
+
+Repeatable read. All its plain reads come from one snapshot.
+
+</Recall>
+
+<Recall q="What is the difference between a non-repeatable read and a phantom read?">
+
+In the first, a row you already read has changed. In the second, the same search returns a different set of rows.
+
+</Recall>
