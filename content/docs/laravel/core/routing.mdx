@@ -1,0 +1,89 @@
+---
+title: Routing
+description: How Laravel matches a URL and HTTP method to the code that answers it.
+icon: Signpost
+level: beginner
+related:
+  - /laravel/core/request-lifecycle
+  - /laravel/core/service-container
+  - /laravel/core/facades
+---
+
+## In one line
+
+A route connects an HTTP method and a URL to a controller method.
+
+## Why it matters
+
+The route files are the map of your application. A reader opens them to see what it can do and which code does it.
+
+Order matters too. Laravel uses the first route that matches, so a badly placed route can hide another one, and you get a confusing 404.
+
+## How it works
+
+- **Files.** `routes/web.php` is for pages, with sessions and CSRF protection. `routes/api.php` is for stateless APIs, and its URLs start with `/api`. A new application has no API file. `php artisan install:api` creates it.
+- **Parameters.** In `/countries/{country}`, the last part of the URL is passed to your method.
+- **Route model binding.** If the method has a parameter `Country $country`, named like the `{country}` segment, Laravel loads the model for you. It returns a 404 when the row doesn't exist.
+- **Resource routes.** `Route::apiResource()` creates the five usual API routes: `index`, `store`, `show`, `update` and `destroy`.
+- **Names.** Give a route a name and build its URL with `route('countries.show', $country)`. The URL can then change in one place.
+- **Groups.** A group shares a prefix, a name prefix, a controller or middleware between routes.
+
+## Example
+
+This is shortened from the Area module of [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter). Countries can be soft deleted, so there are extra routes to list and restore deleted ones.
+
+```php title="routes/api.php"
+<?php
+
+use App\Http\Controllers\CountryController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    Route::controller(CountryController::class)
+        ->prefix('countries')
+        ->name('countries.')
+        ->group(function () {
+            Route::get('/trashed', 'trashed')->name('trashed');
+            Route::post('/{id}/restore', 'restore')->name('restore');
+        });
+
+    Route::apiResource('countries', CountryController::class);
+});
+```
+
+The `/trashed` route comes before the resource on purpose. `apiResource` adds `GET /countries/{country}`, which also matches `/countries/trashed`. If it came first, Laravel would look for a country with the id `trashed` and return a 404.
+
+The `restore` route takes a plain `{id}`, because model binding skips soft-deleted rows by default.
+
+Run `php artisan route:list` to see every route.
+
+## Common mistakes
+
+- Putting a fixed URL after a parameter that also matches it, such as `/countries/trashed` after `/countries/{country}`.
+- Naming the variable differently from the segment. With `{country}` and `Country $item`, you get an empty model instead of the row.
+- Writing URLs by hand in views and redirects. Use route names.
+
+## Quick recall
+
+<Recall q="GET /countries/trashed returns 404, although the route exists. What is the likely cause?">
+
+A route with a parameter, `/countries/{country}`, was declared earlier and matched first.
+
+</Recall>
+
+<Recall q="What two things must be right for Laravel to load a model from the URL for you?">
+
+The parameter must be type-hinted with the model, and its name must match the route segment.
+
+</Recall>
+
+<Recall q="Why use route names instead of writing the URL?">
+
+You can change the URL in the route file, and every link built from the name follows.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Routing](https://laravel.com/docs/13.x/routing)
+- [Laravel docs: Resource controllers](https://laravel.com/docs/13.x/controllers#resource-controllers)
