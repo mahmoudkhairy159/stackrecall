@@ -1,0 +1,104 @@
+---
+title: Validation
+description: Checking incoming data against rules before your code uses it.
+icon: ListChecks
+level: beginner
+related:
+  - /laravel/core/routing
+  - /laravel/core/middleware
+  - /laravel/security/authorization
+---
+
+## In one line
+
+Validation checks the request against a list of rules, and stops with clear errors if the data doesn't fit.
+
+## Why it matters
+
+Everything in a request comes from outside, and anyone can send anything. Without validation, a missing field becomes a database error and a 500 page. A wrong value is worse: it gets saved, and you find it weeks later.
+
+Checks in the browser help the user, but they don't protect you. Anyone can skip them by calling the URL directly.
+
+## How it works
+
+For one or two fields, call `$request->validate([...])` in the controller. For anything longer, use a **form request**: a class that holds the rules for one action. Create it with `php artisan make:request StoreBookingRequest`.
+
+When you type-hint a form request, Laravel does this before your method runs:
+
+1. It calls `authorize()`. If that returns `false`, the response is a 403.
+2. It checks the `rules()`.
+3. If a rule fails, a browser is sent back to the form with the errors. A client that expects JSON gets a 422 response with an `errors` object.
+
+Your method runs only when the data is valid. Read the data with `$request->validated()`, which contains only the fields that have rules.
+
+## Example
+
+A guest books a room.
+
+```php title="app/Http/Requests/StoreBookingRequest.php"
+<?php
+
+namespace App\Http\Requests;
+
+use Illuminate\Foundation\Http\FormRequest;
+
+class StoreBookingRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    public function rules(): array
+    {
+        return [
+            'room_id' => ['required', 'integer', 'exists:rooms,id'],
+            'starts_on' => ['required', 'date', 'after_or_equal:today'],
+            'ends_on' => ['required', 'date', 'after:starts_on'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+}
+```
+
+```php title="app/Http/Controllers/BookingController.php"
+public function store(StoreBookingRequest $request): JsonResponse
+{
+    $booking = $request->user()->bookings()->create($request->validated());
+
+    return response()->json($booking, 201);
+}
+```
+
+Validation covers the shape of the data. Whether the room is still free is a business rule, so check it where you create the booking.
+
+## Common mistakes
+
+- Saving `$request->all()`. It includes fields you never checked, such as an `is_paid` that the client added. Use `validated()`.
+- Leaving the generated `authorize()` as it is. It returns `false`, so everyone gets a 403.
+- Leaving out `nullable` on an optional field. Laravel turns empty strings into `null`, and `null` then fails rules such as `string`.
+
+## Quick recall
+
+<Recall q="Why use validated() instead of all()?">
+
+`validated()` returns only fields that have rules. `all()` also returns anything else the client sent.
+
+</Recall>
+
+<Recall q="The browser already checks the form. Why validate on the server?">
+
+A client can skip the browser and send any request. Only the server check protects your data.
+
+</Recall>
+
+<Recall q="An API client sends invalid data to a route with a form request. What happens to your controller method?">
+
+It never runs. Laravel answers with a 422 and the errors first.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Validation](https://laravel.com/docs/13.x/validation)
+- [Laravel docs: Available validation rules](https://laravel.com/docs/13.x/validation#available-validation-rules)
