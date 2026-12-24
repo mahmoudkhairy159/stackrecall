@@ -1,0 +1,109 @@
+---
+title: Constructors and destructors
+description: The constructor prepares a new object so it is ready to use, and the destructor cleans up when it is gone.
+icon: Hammer
+level: beginner
+related:
+  - /oop/foundations/classes-and-objects
+  - /oop/principles/encapsulation
+  - /oop/relationships/dependency-injection
+---
+
+## In one line
+
+A constructor runs when an object is created. A destructor runs when the object is no longer used.
+
+## Why it matters
+
+If you create an object first and fill in its properties afterwards, you can forget one. The mistake then shows up later, in code far from where you made it.
+
+A constructor asks for everything up front. Without the required values, there is no object.
+
+## How it works
+
+**Constructor.** A method named `__construct`. The values you pass to `new` become its arguments.
+
+Writing `public` in front of a constructor parameter declares a property and fills it in one step. This is called **constructor promotion**.
+
+A constructor can also refuse bad values. `throw` stops it and reports an error, called an **exception**. The code that ran `new` gets no object. It can handle the exception with `try` and `catch`.
+
+**Destructor.** A method named `__destruct`, without parameters. PHP calls it when nothing refers to the object any more, or when the script ends.
+
+## Example
+
+This object owns a temporary file. The constructor creates the file, and the destructor deletes it.
+
+```php title="temp-file.php"
+<?php
+
+declare(strict_types=1);
+
+class TempFile
+{
+    public string $path;
+
+    // "public string $text" is a promoted property.
+    public function __construct(public string $text)
+    {
+        if ($text === '') {
+            throw new InvalidArgumentException('Text is required.');
+        }
+        $this->path = tempnam(sys_get_temp_dir(), 'demo');
+        file_put_contents($this->path, $text);
+    }
+
+    public function __destruct()
+    {
+        unlink($this->path);
+    }
+}
+
+$file = new TempFile('Hello');
+$path = $file->path;
+echo $file->text, ', file exists: ', file_exists($path) ? 'yes' : 'no', "\n";
+
+unset($file);
+echo 'After unset, file exists: ', file_exists($path) ? 'yes' : 'no', "\n";
+
+try {
+    new TempFile('');
+} catch (InvalidArgumentException $error) {
+    echo 'Error: ', $error->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+Hello, file exists: yes
+After unset, file exists: no
+Error: Text is required.
+```
+
+## Trade-offs
+
+- Required constructor arguments make every new object complete, but a long list of them is hard to read. It can mean that the class does too much.
+- You rarely need a destructor. PHP frees memory and closes files by itself. Write one only for something PHP won't clean up, such as a temporary file you created.
+
+## Common mistakes
+
+- **Doing slow work in a constructor.** Creating an object shouldn't send an email or call a web service. Put that in a method.
+- **Relying on a destructor for important work.** If the process crashes or is killed, it doesn't run. Save data with a normal method call.
+
+## Quick recall
+
+<Recall q="Why ask for a value in the constructor instead of setting the property afterwards?">
+
+Nobody can forget it. An object can't be created without its required values.
+
+</Recall>
+
+<Recall q="What does public in front of a constructor parameter do?">
+
+It declares a property with that name and assigns the argument to it.
+
+</Recall>
+
+<Recall q="When does PHP call a destructor?">
+
+When nothing refers to the object any more, or at the end of the script.
+
+</Recall>
