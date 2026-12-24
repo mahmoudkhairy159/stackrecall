@@ -1,0 +1,128 @@
+---
+title: Testing
+description: Render a component in a test, use it as a person would, and check what appears.
+icon: FlaskConical
+level: intermediate
+related:
+  - /angular/services/dependency-injection
+  - /angular/services/http-client
+  - /angular/cli/generating-code
+---
+
+## In one line
+
+`ng test` runs your `.spec.ts` files with Vitest, and Angular's `TestBed` creates the component you want to check.
+
+## Why it matters
+
+A component is a class and a template together. The class can be correct while a button calls the wrong method. Clicking through the app finds that today, but nobody does it again after every change.
+
+## How it works
+
+New projects come with **Vitest**, the test runner, and **jsdom**, which imitates a browser page inside Node. No real browser opens.
+
+A component test has three steps:
+
+1. **Create** it with `TestBed.createComponent()`. You get a **fixture**, which holds the component and its element.
+2. **Act**: set an input or click a button.
+3. **Check** the text on the page, after `await fixture.whenStable()`. That waits until Angular has updated it.
+
+To replace a service, provide a fake with `TestBed.configureTestingModule()`. The component gets it through `inject()` and notices nothing.
+
+Useful commands:
+
+- `ng test` runs the tests again when you save.
+- `ng test --watch=false` runs once.
+- `ng test --coverage` shows which lines were run.
+
+## Example
+
+```ts title="src/app/coupon-box.ts"
+import { Component, Service, inject, input, signal } from '@angular/core';
+
+@Service()
+export class Coupons {
+  discountFor(code: string): number {
+    return code === 'WELCOME' ? 10 : 0;
+  }
+}
+
+@Component({
+  selector: 'app-coupon-box',
+  template: `
+    <button type="button" (click)="apply()">Apply {{ code() }}</button>
+    <p>Discount: {{ discount() }}%</p>
+  `,
+})
+export class CouponBox {
+  private readonly coupons = inject(Coupons);
+
+  readonly code = input.required<string>();
+  protected readonly discount = signal(0);
+
+  protected apply(): void {
+    this.discount.set(this.coupons.discountFor(this.code()));
+  }
+}
+```
+
+```ts title="src/app/coupon-box.spec.ts"
+import { TestBed } from '@angular/core/testing';
+import { CouponBox, Coupons } from './coupon-box';
+
+describe('CouponBox', () => {
+  it('shows the discount after the button is clicked', async () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: Coupons, useValue: { discountFor: () => 25 } }],
+    });
+
+    const fixture = TestBed.createComponent(CouponBox);
+    fixture.componentRef.setInput('code', 'SPRING');
+    await fixture.whenStable();
+
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.textContent).toContain('Discount: 0%');
+
+    page.querySelector('button')!.click();
+    await fixture.whenStable();
+
+    expect(page.textContent).toContain('Discount: 25%');
+  });
+});
+```
+
+The test never reads `discount` directly. You can rename or rewrite the inside of the class, and it still passes if the page is right.
+
+A pipe or plain function needs no `TestBed`. Call it and check the result.
+
+## Common mistakes
+
+- **Checking the page too early.** After a click, the text is updated a moment later. Wait for `whenStable()`.
+- **Calling the real API.** The test becomes slow and fails when the server is down. Use `provideHttpClientTesting()`.
+- **Testing private details.** Such tests break when you tidy the code, though nothing is wrong.
+
+## Quick recall
+
+<Recall q="Why check the text on the page instead of the component's fields?">
+
+It tests what the user sees, including the template, and survives changes inside the class.
+
+</Recall>
+
+<Recall q="Why does the test wait for whenStable() after a click?">
+
+Angular updates the page shortly after the signal changes, not in the same instant.
+
+</Recall>
+
+<Recall q="How does the component receive a fake service?">
+
+The test provides the fake for that class through `TestBed`, and `inject()` returns it.
+
+</Recall>
+
+## Further reading
+
+- [Unit testing](https://angular.dev/guide/testing)
+- [Basics of testing components](https://angular.dev/guide/testing/components-basics)
+- [Testing HTTP requests](https://angular.dev/guide/http/testing)
