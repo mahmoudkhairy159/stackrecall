@@ -1,0 +1,132 @@
+---
+title: Liskov Substitution
+description: Any subtype must be usable wherever its parent type is expected, without surprising the code that uses it.
+icon: Replace
+level: intermediate
+related:
+  - /oop/advanced/covariance-and-contravariance
+  - /oop/relationships/composition-over-inheritance
+  - /solid/interface-segregation
+  - /design-patterns/structural/proxy
+---
+
+## In one line
+
+If code works with the parent type, it must keep working when you hand it any child.
+
+## Why it matters
+
+A document app has a `Storage` interface with `read()` and `write()`. Someone adds `ArchiveStorage`, which is read-only, and makes `write()` throw an exception.
+
+PHP accepts the class, because the method signatures match. Then a nightly job that saves reports receives the archive and crashes. To fix it, someone adds `if ($storage instanceof ArchiveStorage)`. Soon every caller has to know every type of storage.
+
+## How it works
+
+A type also makes promises about behavior, and callers rely on them. A subtype must keep those promises:
+
+- **Don't demand more.** If the parent accepts any text, the child can't reject empty text.
+- **Don't deliver less.** If the parent returns a sorted list, the child must too.
+- **Don't add surprises**, such as an exception that callers can't expect.
+
+PHP checks the types in the signatures, through [covariance and contravariance](/oop/advanced/covariance-and-contravariance). It can't check the behavior. That part is up to you and your tests.
+
+When a child can't keep a promise, split the type, so that each class promises only what it can do. A [Proxy](/design-patterns/structural/proxy) depends on this principle: it can stand in for the real object only if it behaves as callers expect.
+
+## Example
+
+Reading and writing are now separate promises, and `ArchiveStorage` makes only the first.
+
+```php title="storage.php"
+<?php
+
+declare(strict_types=1);
+
+interface ReadableStorage
+{
+    public function read(string $name): ?string;
+}
+
+interface WritableStorage extends ReadableStorage
+{
+    public function write(string $name, string $content): void;
+}
+
+final class MemoryStorage implements WritableStorage
+{
+    /** @var array<string, string> */
+    private array $files = [];
+
+    public function read(string $name): ?string
+    {
+        return $this->files[$name] ?? null;
+    }
+
+    public function write(string $name, string $content): void
+    {
+        $this->files[$name] = $content;
+    }
+}
+
+final class ArchiveStorage implements ReadableStorage
+{
+    public function read(string $name): ?string
+    {
+        return $name === '2019.txt' ? 'Old report' : null;
+    }
+}
+
+function saveReport(WritableStorage $storage): void
+{
+    $storage->write('today.txt', 'New report');
+}
+
+function show(ReadableStorage $storage, string $name): string
+{
+    return $storage->read($name) ?? 'Not found';
+}
+
+$memory = new MemoryStorage();
+saveReport($memory);
+
+echo show($memory, 'today.txt'), "\n";
+echo show(new ArchiveStorage(), '2019.txt'), "\n";
+```
+
+```text title="Output"
+New report
+Old report
+```
+
+`show()` works with both classes and needs no type check. Passing the archive to `saveReport()` is now a type error, which static analysis can find before the code runs.
+
+## Trade-offs
+
+- Callers can trust the type and stay free of special cases.
+- You may need more interfaces, each with a smaller promise.
+- You have to write down promises about behavior, in a comment or in tests that every implementation runs.
+
+## Common mistakes
+
+- **Throwing "not supported" from an inherited method.** The class claims an ability that it doesn't have.
+- **Checking `instanceof` in the caller.** It often means that a subtype breaks its parent's promise.
+- **Trusting everyday language.** A square is a rectangle in geometry. But if callers can set width and height separately, a `Square` class breaks what they expect of a `Rectangle`.
+
+## Quick recall
+
+<Recall q="PHP accepts your subclass. Does that prove it can replace the parent?">
+
+No. PHP checks only the signatures. The subclass can still break a promise about behavior, for example by throwing where the parent never does.
+
+</Recall>
+
+<Recall q="A child method throws because the action makes no sense for it. How do you fix the design?">
+
+Split the parent type, so that the child only implements the methods it can really support.
+
+</Recall>
+
+<Recall q="May a subtype accept more input than its parent?">
+
+Yes. Demanding less from callers is safe. Demanding more is what breaks them.
+
+</Recall>
