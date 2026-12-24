@@ -1,0 +1,129 @@
+---
+title: Abstract classes
+description: An unfinished parent class that shares code with its children and leaves some methods for them to write.
+icon: DraftingCompass
+level: beginner
+related:
+  - /oop/building-blocks/interfaces
+  - /oop/principles/inheritance
+  - /design-patterns/behavioral/template-method
+---
+
+## In one line
+
+An abstract class is a parent with some parts written and some left open, so you can only use it through a child class.
+
+## Why it matters
+
+A service sells a solo plan and a team plan. Both print the same invoice line, but each works out its price differently.
+
+A normal parent class needs some body for the price method, perhaps one that returns 0. A child that forgets to override it then bills 0, and nothing warns you. An abstract method has no body, so PHP refuses a child that leaves it out.
+
+## How it works
+
+- `abstract class Plan` can't be created with `new`.
+- An **abstract method** has no body. A child class must write it, unless the child is abstract too.
+- Other methods and properties work as in any parent class.
+
+It resembles an interface, but the purpose differs:
+
+| | Interface | Abstract class |
+|---|---|---|
+| Purpose | A promise about methods | A shared, partly built parent |
+| Method bodies | No | Yes |
+| Can store data | No | Yes |
+| Per class | Several | One, as the parent |
+
+Need only a promise? Use an interface. Need shared code for closely related classes? Use an abstract class.
+
+## Example
+
+`invoiceLine()` is written once. It calls `monthlyPrice()`, which each child fills in.
+
+```php title="plans.php"
+<?php
+
+declare(strict_types=1);
+
+abstract class Plan
+{
+    public function __construct(protected string $customer) {}
+
+    abstract protected function monthlyPrice(): int;
+
+    public function invoiceLine(): string
+    {
+        return "{$this->customer}: {$this->monthlyPrice()} euros";
+    }
+}
+
+class SoloPlan extends Plan
+{
+    protected function monthlyPrice(): int
+    {
+        return 9;
+    }
+}
+
+class TeamPlan extends Plan
+{
+    public function __construct(string $customer, private int $seats)
+    {
+        parent::__construct($customer);
+    }
+
+    protected function monthlyPrice(): int
+    {
+        return $this->seats * 7;
+    }
+}
+
+$solo = new SoloPlan('Mina');
+$team = new TeamPlan('Studio North', 5);
+
+echo $solo->invoiceLine(), "\n";
+echo $team->invoiceLine(), "\n";
+
+try {
+    new Plan('Nobody');
+} catch (Error $error) {
+    echo $error->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+Mina: 9 euros
+Studio North: 35 euros
+Cannot instantiate abstract class Plan
+```
+
+## Trade-offs
+
+- Shared code lives in one place, and PHP checks that children fill the gaps.
+- It uses up the one parent a class can have.
+- Children depend on the parent's code, so a change there affects them all.
+
+## Common mistakes
+
+- **Using one where nothing is shared.** If every method is abstract and there is no data, write an interface.
+- **Collecting unrelated helpers in it.** A parent called `BaseService` with logging, dates and email ties unrelated classes together. Put each helper in its own class.
+
+## Quick recall
+
+<Recall q="Why use an abstract method instead of a normal method that returns 0?">
+
+PHP refuses a child that forgets it. With a default of 0, the mistake would go unnoticed.
+
+</Recall>
+
+<Recall q="When do you choose an interface over an abstract class?">
+
+When you need a promise about methods and have no code or data to share, or when a class needs several such promises.
+
+</Recall>
+
+<Recall q="Can an abstract class have a constructor, even though you can't create it with new?">
+
+Yes. Its child classes use it, either directly or through `parent::__construct()`.
+
+</Recall>

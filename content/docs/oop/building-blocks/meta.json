@@ -1,0 +1,11 @@
+{
+  "title": "Building blocks",
+  "description": "The language features for contracts and shared code.",
+  "pages": [
+    "interfaces",
+    "abstract-classes",
+    "traits",
+    "enums",
+    "..."
+  ]
+}
