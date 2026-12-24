@@ -1,0 +1,116 @@
+---
+title: Guards and resolvers
+description: A guard decides whether a page may open, and a resolver loads its data before it does.
+icon: DoorOpen
+level: intermediate
+related:
+  - /angular/application/routing
+  - /angular/services/interceptors
+  - /angular/services/http-client
+---
+
+## In one line
+
+Both are functions the router runs before it shows a page. A **guard** answers "may this open?" and a **resolver** fetches what the page needs.
+
+## Why it matters
+
+Without a guard, a signed-out visitor who opens `/account` sees a broken page for a moment and then an error. If you put the check in the component, it runs after the page has started, and every page has to repeat it.
+
+## How it works
+
+A guard returns one of these, or a Promise or Observable of one:
+
+- `true`: continue.
+- `false`: stay where you are.
+- A `UrlTree` from `router.parseUrl()` or `createUrlTree()`: go there instead.
+
+There are four kinds. `canActivate` runs before entering and `canDeactivate` before leaving, for example with unsaved changes. `canActivateChild` covers the routes below. `canMatch` decides whether the route counts at all, and if not, the router tries the next one.
+
+A resolver returns data. The router waits for it, then opens the page. With `withComponentInputBinding()`, the result arrives as an input with the same name.
+
+During that wait the old page stays visible. If the data is slow, open the page at once and show a loading state with `httpResource` instead.
+
+## Example
+
+```ts title="src/app/account-access.ts"
+import { HttpClient } from '@angular/common/http';
+import { Service, inject, signal } from '@angular/core';
+import { CanActivateFn, ResolveFn, Router } from '@angular/router';
+
+export interface Profile {
+  name: string;
+}
+
+@Service()
+export class Session {
+  readonly signedIn = signal(false);
+}
+
+export const signedInGuard: CanActivateFn = (route, state) => {
+  if (inject(Session).signedIn()) return true;
+
+  return inject(Router).createUrlTree(['/login'], {
+    queryParams: { returnUrl: state.url },
+  });
+};
+
+export const profileResolver: ResolveFn<Profile> = () =>
+  inject(HttpClient).get<Profile>('/api/profile');
+```
+
+```ts title="src/app/account.routes.ts"
+import { Component, input } from '@angular/core';
+import { Routes } from '@angular/router';
+import { Profile, profileResolver, signedInGuard } from './account-access';
+
+@Component({
+  selector: 'app-account',
+  template: `<h1>Hello, {{ profile().name }}</h1>`,
+})
+export class Account {
+  readonly profile = input.required<Profile>();
+}
+
+export const accountRoutes: Routes = [
+  {
+    path: 'account',
+    component: Account,
+    canActivate: [signedInGuard],
+    resolve: { profile: profileResolver },
+  },
+];
+```
+
+Guards run before resolvers, so a signed-out visitor never triggers the profile request.
+
+## Common mistakes
+
+- **Treating a guard as security.** Code in the browser can be changed by the user. The server must check every request.
+- **Calling `navigate()` and returning `false`.** That starts a second navigation. Return a `UrlTree` instead.
+- **Ignoring resolver errors.** A failed request cancels the navigation and the click seems to do nothing. Handle the error, or set `withNavigationErrorHandler`.
+
+## Quick recall
+
+<Recall q="A guard protects the admin page. Why must the API still check permissions?">
+
+The guard runs in the user's browser, where it can be bypassed. Only the server can protect the data.
+
+</Recall>
+
+<Recall q="How does a guard send the user to the login page?">
+
+It returns a `UrlTree` for that page.
+
+</Recall>
+
+<Recall q="When is a loading state better than a resolver?">
+
+When the data can be slow. A resolver leaves the user on the old page with no sign that anything is happening.
+
+</Recall>
+
+## Further reading
+
+- [Control route access with guards](https://angular.dev/guide/routing/route-guards)
+- [Data resolvers](https://angular.dev/guide/routing/data-resolvers)
