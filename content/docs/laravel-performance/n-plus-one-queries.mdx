@@ -1,0 +1,101 @@
+---
+title: N+1 queries
+description: One query for a list, then one more for every row in it, and how eager loading replaces them with one.
+icon: Repeat
+level: beginner
+related:
+  - /laravel/eloquent/relationships
+  - /laravel-performance/finding-slow-code
+  - /databases/performance/query-optimization
+---
+
+## In one line
+
+An N+1 problem is a loop that runs one query per item, when one query could fetch the data for all of them.
+
+## Why it matters
+
+Each query is fast, so nothing looks wrong. But every one is a round trip to the database. A page with 20 orders of two items each can run 61 queries, and it gets worse as the list grows.
+
+## How it works
+
+Reading a relationship as a property loads it at that moment. This is **lazy loading**:
+
+```php
+foreach (Order::all() as $order) {      // 1 query
+    foreach ($order->items as $item) {  // 1 query per order
+        echo $item->product->name;      // 1 query per item
+    }
+}
+```
+
+**Eager loading** with `with()` collects the IDs first and fetches each relationship once, using `WHERE order_id IN (...)`.
+
+**To see it,** open the request in Telescope and look for the same query with different IDs. To catch it without looking, make lazy loading an error in development:
+
+```php title="app/Providers/AppServiceProvider.php"
+public function boot(): void
+{
+    Model::preventLazyLoading(! $this->app->isProduction());
+}
+```
+
+You then get "Attempted to lazy load [items] on model [App\Models\Order]" while you build the page.
+
+## Example
+
+Adapted from the order repository in [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks). The dot loads the items and the product of each item.
+
+```php title="app/Repositories/OrderRepository.php"
+<?php
+
+namespace App\Repositories;
+
+use App\Models\Order;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+
+class OrderRepository
+{
+    public function forUser(int $userId): LengthAwarePaginator
+    {
+        return Order::query()
+            ->where('user_id', $userId)
+            ->with('items.product')
+            ->latest()
+            ->paginate(20);
+    }
+}
+```
+
+The orders, items and products now take 3 queries, whether the page shows 2 orders or 20. The paginator adds one to count the total.
+
+## Common mistakes
+
+- **Querying inside the loop anyway.** `$order->items()->count()` with parentheses runs a query each time, even after `with('items')`. Use `$order->items->count()`, or `withCount('items')` if you only need the number.
+- **Eager loading everything.** Putting ten relationships in `with()` loads data the page never shows.
+- **Looking only at controllers.** The loop is often in a Blade view, an API resource or an accessor.
+
+## Quick recall
+
+<Recall q="A page lists 50 posts and prints each author name with lazy loading. How many queries run?">
+
+51: one for the posts and one per post for its author. With `with('author')` it is 2.
+
+</Recall>
+
+<Recall q="Why does nobody notice an N+1 problem during development?">
+
+Each query is fast and the test list is short. The cost appears with more rows and a database on another machine.
+
+</Recall>
+
+<Recall q="You added with('items') but still see one query per order. What do you look for?">
+
+A call to `items()` with parentheses. It builds a new query and ignores the loaded items.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Eager loading](https://laravel.com/docs/13.x/eloquent-relationships#eager-loading)
+- [Preventing lazy loading](https://laravel.com/docs/13.x/eloquent-relationships#preventing-lazy-loading)
