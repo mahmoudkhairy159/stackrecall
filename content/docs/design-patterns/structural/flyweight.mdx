@@ -1,0 +1,252 @@
+---
+title: Flyweight
+description: Share the data that many objects have in common, so you can keep a very large number of them in memory.
+icon: Feather
+level: advanced
+related:
+  - /design-patterns/creational/factory-method
+  - /design-patterns/creational/singleton
+  - /design-patterns/structural/composite
+---
+
+## Intent
+
+Flyweight saves memory by sharing the parts of objects that are the same. Each object keeps only what is unique to it, and refers to a shared object for the rest.
+
+## Problem
+
+A hospital plans shifts for thousands of staff. The planner loads a whole year to check rest times, so it holds more than a million shifts at once.
+
+Each shift carries everything about itself:
+
+```php
+final class Shift
+{
+    public int $employeeId;
+    public string $date;
+    public string $label;       // "Night"
+    public int $startHour;      // 22
+    public int $endHour;        // 6
+    public int $breakMinutes;   // 45
+    public array $requiredSkills;
+}
+```
+
+Only the employee and the date differ from one shift to the next. The other five values repeat, because there are only a few kinds of shift. The planner stores the same details a million times and runs out of memory.
+
+## Solution
+
+Split the data in two. **Intrinsic state** is the same wherever it appears: the label, the hours, the break and the skills. **Extrinsic state** depends on the context: who works and when.
+
+Move the intrinsic state into its own class, and create one object for each kind of shift. That object is the flyweight. Every night shift points to the same one.
+
+A factory hands them out. Ask for "night" twice and you get the same object twice. Because so many shifts share it, it must be immutable. When a flyweight needs extrinsic data to do its work, you pass it in as an argument.
+
+## Real-world analogy
+
+A printed timetable marks trains with small symbols: a bicycle, a cup, a bed. A key at the bottom explains each one once. The timetable has hundreds of symbols, and nobody prints the full explanation next to every train.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Rota {
+    -Shift[] shifts
+  }
+  class Shift {
+    +int employeeId
+    +int day
+    +ShiftType type
+  }
+  class ShiftType {
+    +string label
+    +int startHour
+    +int hours
+    +describe(day) string
+  }
+  class ShiftTypes {
+    -ShiftType[] pool
+    +get(code) ShiftType
+  }
+  Rota o--> "0..*" Shift
+  Shift "0..*" --> "1" ShiftType
+  ShiftTypes o--> "0..*" ShiftType : shares
+  Rota ..> ShiftTypes : asks for types
+```
+
+- **Flyweight** (`ShiftType`) holds the intrinsic state. It is immutable and shared.
+- **Context** (`Shift`) holds the extrinsic state and a reference to a flyweight.
+- **Flyweight factory** (`ShiftTypes`) creates each flyweight once and returns it on every later request.
+- **The client** (`Rota`) gets flyweights from the factory and never creates them itself.
+
+## PHP example
+
+The rota covers 30 people over 28 days. It holds 840 shifts but only three shift types.
+
+```php title="rota.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class ShiftType
+{
+    public function __construct(
+        public string $label,
+        public int $startHour,
+        public int $hours,
+    ) {}
+
+    public function describe(int $day): string
+    {
+        $endHour = ($this->startHour + $this->hours) % 24;
+
+        return sprintf('Day %d, %s, %02d:00 to %02d:00', $day, $this->label, $this->startHour, $endHour);
+    }
+}
+
+final class ShiftTypes
+{
+    private const array DEFINITIONS = [
+        'early' => ['Early', 6, 8],
+        'late' => ['Late', 14, 8],
+        'night' => ['Night', 22, 8],
+    ];
+
+    /** @var array<string, ShiftType> */
+    private array $pool = [];
+
+    public function get(string $code): ShiftType
+    {
+        return $this->pool[$code] ??= $this->create($code);
+    }
+
+    private function create(string $code): ShiftType
+    {
+        $definition = self::DEFINITIONS[$code]
+            ?? throw new InvalidArgumentException("Unknown shift type {$code}");
+
+        return new ShiftType(...$definition);
+    }
+}
+
+final readonly class Shift
+{
+    public function __construct(
+        public int $employeeId,
+        public int $day,
+        public ShiftType $type,
+    ) {}
+
+    public function describe(): string
+    {
+        return "Employee {$this->employeeId}: {$this->type->describe($this->day)}";
+    }
+}
+
+final class Rota
+{
+    /** @var list<Shift> */
+    private array $shifts = [];
+
+    public function __construct(private readonly ShiftTypes $types) {}
+
+    public function plan(int $employeeId, int $day, string $code): Shift
+    {
+        return $this->shifts[] = new Shift($employeeId, $day, $this->types->get($code));
+    }
+
+    public function shiftCount(): int
+    {
+        return count($this->shifts);
+    }
+
+    public function typeCount(): int
+    {
+        $ids = array_map(fn (Shift $shift): int => spl_object_id($shift->type), $this->shifts);
+
+        return count(array_unique($ids));
+    }
+}
+
+$rota = new Rota(new ShiftTypes());
+$codes = ['early', 'late', 'night'];
+
+for ($employeeId = 1; $employeeId <= 30; $employeeId++) {
+    for ($day = 1; $day <= 28; $day++) {
+        $shift = $rota->plan($employeeId, $day, $codes[($employeeId + $day) % 3]);
+    }
+}
+
+echo $shift->describe(), "\n";
+echo 'Shifts: ', $rota->shiftCount(), "\n";
+echo 'Shift type objects: ', $rota->typeCount(), "\n";
+```
+
+```text title="Output"
+Employee 30: Day 28, Late, 14:00 to 22:00
+Shifts: 840
+Shift type objects: 3
+```
+
+PHP gives you some of this for free. Assigning an object to a variable copies a handle, not the object. An enum case is a single shared instance, so a fixed set of types can often be an enum with methods.
+
+## When to use
+
+- You hold a very large number of similar objects in memory at once.
+- You have measured the memory use, and these objects are the cause.
+- Most of their data repeats, and it can be moved into a few shared objects.
+- Nothing relies on each object having its own identity for the shared part.
+
+Skip it in a typical web request that loads a page of records. Loading fewer rows, or reading them one at a time with a generator, is simpler. It pays off more in imports, planners and long-running workers.
+
+## How to implement
+
+1. Measure first, and confirm that repeated data is the problem.
+2. Sort the fields into intrinsic (same everywhere) and extrinsic (depends on the context).
+3. Move the intrinsic fields into a `readonly` class.
+4. Write a factory that keeps a pool, keyed by whatever identifies a flyweight.
+5. Replace the repeated fields in the original class with a reference to the flyweight.
+6. Pass extrinsic values as arguments to any flyweight method that needs them.
+
+In a long-running worker, make sure the pool can't grow without limit.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Much less memory when a lot of data repeats | The code is harder to follow with state in two places |
+| Shared values are defined once | No gain when the objects have little in common |
+| Immutable flyweights are safe to share | Looking up flyweights costs a little time |
+
+## Related patterns
+
+- [Factory Method](/design-patterns/creational/factory-method) also hides creation, but it usually returns a new object. A flyweight factory returns an existing one when it can.
+- [Singleton](/design-patterns/creational/singleton) allows one instance of a class. Flyweight allows one instance for each distinct value, and those instances are immutable.
+- [Composite](/design-patterns/structural/composite) trees with many identical leaves can share those leaves as flyweights.
+- [State](/design-patterns/behavioral/state) and [Strategy](/design-patterns/behavioral/strategy) objects without data of their own can be shared in the same way.
+
+## Quick recall
+
+<Recall q="What is the difference between intrinsic and extrinsic state?">
+
+Intrinsic state is the same in every context, so it can be shared. Extrinsic state depends on the context, so it stays outside the flyweight.
+
+</Recall>
+
+<Recall q="Why must a flyweight be immutable?">
+
+Many objects refer to the same instance. A change made for one of them would change all of them.
+
+</Recall>
+
+<Recall q="What does the flyweight factory do?">
+
+It keeps a pool of flyweights. It returns the existing one for a key, and creates one only the first time that key is asked for.
+
+</Recall>
+
+<Recall q="When is Flyweight not worth it?">
+
+When you have few objects, when little of their data repeats, or when you haven't measured a memory problem.
+
+</Recall>

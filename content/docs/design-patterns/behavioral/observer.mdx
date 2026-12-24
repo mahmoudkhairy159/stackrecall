@@ -1,0 +1,260 @@
+---
+title: Observer
+description: Let one object announce that something happened, and let any number of others react without it knowing who they are.
+icon: Rss
+level: beginner
+related:
+  - /design-patterns/behavioral/mediator
+  - /design-patterns/behavioral/chain-of-responsibility
+  - /design-patterns/behavioral/command
+---
+
+## Intent
+
+Observer sets up a one-to-many link between objects. When one object changes or does something, every object registered with it is told.
+
+## Problem
+
+A billing service marks an invoice as paid. At first that is all it does. Then the customer needs a receipt, a suspended account must be unlocked, and finance wants a running total.
+
+Each reaction lands in the same method:
+
+```php
+public function settle(Invoice $invoice): void
+{
+    $this->invoices->markPaid($invoice);
+    $this->mailer->sendReceipt($invoice);
+    $this->accounts->unlock($invoice->customer);
+    $this->reports->addToTotal($invoice->amount);
+}
+```
+
+Billing now depends on mail, accounts and reports. Every new reaction edits the payment code, and you can't test a payment without faking all the rest.
+
+## Solution
+
+Separate the event from the reactions. The billing service keeps a list of observers and offers methods to add and remove them. After settling an invoice, it loops over the list and calls the same method on each one.
+
+The service only knows the observer interface. It doesn't know that one sends mail and another adds up money.
+
+A new reaction is now a new class plus one line that registers it. The payment code stays as it is.
+
+## Real-world analogy
+
+A smoke detector goes off in an office. The doors unlock, the lifts return to the ground floor and the front desk gets a call. The detector does none of this itself. It raises the alarm, and whatever is wired to it responds in its own way.
+
+## Structure
+
+```mermaid
+classDiagram
+  class InvoicePayments {
+    -PaymentObserver[] observers
+    +attach(PaymentObserver)
+    +detach(PaymentObserver)
+    +settle(Invoice)
+    -notify(Invoice)
+  }
+  class PaymentObserver {
+    <<interface>>
+    +invoicePaid(Invoice)
+  }
+  class EmailReceipt
+  class UnlockAccount
+  class RevenueTotal
+  InvoicePayments o--> PaymentObserver
+  PaymentObserver <|.. EmailReceipt
+  PaymentObserver <|.. UnlockAccount
+  PaymentObserver <|.. RevenueTotal
+```
+
+- **Subject** (`InvoicePayments`) keeps the list of observers and notifies them. It is also called the publisher.
+- **Observer** (`PaymentObserver`) is the interface the subject calls.
+- **Concrete observers** (`EmailReceipt` and the others) each react in one way.
+- **The client** creates the observers and attaches them to the subject.
+
+## PHP example
+
+The subject passes the invoice to each observer, so they don't have to ask for it. Amounts are in cents.
+
+```php title="invoice-payments.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Invoice
+{
+    public function __construct(
+        public string $number,
+        public string $customer,
+        public int $amount,
+    ) {}
+}
+
+interface PaymentObserver
+{
+    public function invoicePaid(Invoice $invoice): void;
+}
+
+final class InvoicePayments
+{
+    /** @var array<int, PaymentObserver> */
+    private array $observers = [];
+
+    public function attach(PaymentObserver $observer): void
+    {
+        $this->observers[spl_object_id($observer)] = $observer;
+    }
+
+    public function detach(PaymentObserver $observer): void
+    {
+        unset($this->observers[spl_object_id($observer)]);
+    }
+
+    public function settle(Invoice $invoice): void
+    {
+        echo "Invoice {$invoice->number} is paid\n";
+        $this->notify($invoice);
+    }
+
+    private function notify(Invoice $invoice): void
+    {
+        foreach ($this->observers as $observer) {
+            $observer->invoicePaid($invoice);
+        }
+    }
+}
+
+final class EmailReceipt implements PaymentObserver
+{
+    public function invoicePaid(Invoice $invoice): void
+    {
+        echo "  Receipt sent to {$invoice->customer}\n";
+    }
+}
+
+final class UnlockAccount implements PaymentObserver
+{
+    public function invoicePaid(Invoice $invoice): void
+    {
+        echo "  Account unlocked for {$invoice->customer}\n";
+    }
+}
+
+final class RevenueTotal implements PaymentObserver
+{
+    private int $total = 0;
+
+    public function invoicePaid(Invoice $invoice): void
+    {
+        $this->total += $invoice->amount;
+    }
+
+    public function total(): int
+    {
+        return $this->total;
+    }
+}
+
+$payments = new InvoicePayments();
+$receipts = new EmailReceipt();
+$revenue = new RevenueTotal();
+
+$payments->attach($receipts);
+$payments->attach(new UnlockAccount());
+$payments->attach($revenue);
+$payments->settle(new Invoice('A-101', 'Birch Ltd', 12000));
+
+$payments->detach($receipts);
+$payments->settle(new Invoice('A-102', 'Cedar Inc', 4500));
+
+echo 'Revenue: ', $revenue->total(), "\n";
+```
+
+```text title="Output"
+Invoice A-101 is paid
+  Receipt sent to Birch Ltd
+  Account unlocked for Birch Ltd
+Invoice A-102 is paid
+  Account unlocked for Cedar Inc
+Revenue: 16500
+```
+
+PHP ships two interfaces for this pattern, `SplSubject` and `SplObserver`:
+
+```php
+interface SplSubject
+{
+    public function attach(SplObserver $observer): void;
+    public function detach(SplObserver $observer): void;
+    public function notify(): void;
+}
+
+interface SplObserver
+{
+    public function update(SplSubject $subject): void;
+}
+```
+
+They pass the whole subject, so each observer must pull out what it needs and check which class it got. Your own interface, as above, gives you typed data and a clearer method name.
+
+Frameworks usually go one step further with an event dispatcher. The billing service dispatches an `InvoicePaid` object, and the dispatcher finds the listeners for that class. Sender and listeners share only the event. Laravel and Symfony both include a dispatcher, and PSR-14 defines a common interface for them.
+
+## When to use
+
+- One action has several side effects, and the list keeps growing.
+- The object that acts shouldn't depend on the objects that react.
+- Reactions need to be added or removed at run time.
+- A package must let applications hook into it without editing its code.
+
+Skip it when there is one reaction that must always happen. A direct call is easier to follow. Avoid it too when the reactions must run in a set order, because observers shouldn't depend on each other.
+
+## How to implement
+
+1. Split the code into the main action and the reactions to it.
+2. Declare an observer interface with one method, and decide what data it receives.
+3. Give the subject a list of observers, with methods to attach and detach.
+4. Notify the observers after the main action has succeeded.
+5. Move each reaction into a class that implements the interface.
+6. Decide what happens when an observer throws. By default the exception stops the loop, and later observers hear nothing.
+7. Attach the observers where the application is wired together.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| New reactions don't touch the subject | The code no longer shows everything an action causes |
+| Each reaction can be tested alone | A slow or failing observer affects the caller unless you queue or guard it |
+| Observers can come and go at run time | An observer you forget to detach stays in memory and keeps reacting |
+
+## Related patterns
+
+- [Mediator](/design-patterns/behavioral/mediator) also reduces direct links between objects. A mediator knows its participants and coordinates them. A subject only announces, and doesn't care who listens.
+- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) passes a request along until a handler deals with it or the chain ends. Observer tells every registered object.
+- [Command](/design-patterns/behavioral/command) describes something that should be done, usually by one receiver. An event describes something that has already happened, for any number of listeners.
+- [Singleton](/design-patterns/creational/singleton) is sometimes used for a global event dispatcher. Injecting a shared dispatcher keeps the dependency visible.
+
+## Quick recall
+
+<Recall q="What does the subject know about its observers?">
+
+Only that they implement the observer interface. It doesn't know their classes or what they do.
+
+</Recall>
+
+<Recall q="What is the drawback of SplSubject and SplObserver?">
+
+`update()` receives the whole subject typed as `SplSubject`. Each observer has to check the real class and pull out the data itself.
+
+</Recall>
+
+<Recall q="How does an event dispatcher differ from the classic pattern?">
+
+The dispatcher sits between the two sides and holds the listener list. The sender dispatches an event object and doesn't manage observers itself.
+
+</Recall>
+
+<Recall q="What happens by default when one observer throws an exception?">
+
+The notification loop stops, later observers are not called, and the exception reaches the code that triggered the event.
+
+</Recall>

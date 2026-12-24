@@ -1,0 +1,212 @@
+---
+title: Adapter
+description: Wrap a class whose interface doesn't fit in one that does, so your code can use it without changing either side.
+icon: Plug
+level: beginner
+related:
+  - /design-patterns/structural/facade
+  - /design-patterns/structural/decorator
+  - /design-patterns/structural/bridge
+---
+
+## Intent
+
+Adapter converts the interface of an existing class into the one your code expects. The two can then work together, and neither has to change.
+
+## Problem
+
+A shop shows stock on every product page. The code asks one question: how many units of this SKU can we sell? Then the company moves its goods to an outside depot, and the depot ships its own PHP client.
+
+The client answers a different question. It wants article numbers without dashes, counts in cases, and returns an error code for unknown articles:
+
+```php
+$row = $depot->queryArticle(str_replace('-', '', $sku));
+
+if (isset($row['error'])) {
+    // ...
+}
+
+$units = $row['cases'] * $row['per_case'] + $row['loose'];
+```
+
+You can't edit the client, because the next update would overwrite your changes. If you call it directly, this translation gets copied into the product page, the cart and the reorder report. Change depots and you must find every copy.
+
+## Solution
+
+Keep the interface your code already wants, and write one class that implements it by calling the depot client. That class is the adapter.
+
+The adapter translates in both directions. It turns a SKU into an article number on the way in, and cases into units on the way out. It also turns error codes into the exceptions your code handles.
+
+The rest of the shop only sees its own interface. A new depot means one new adapter.
+
+## Real-world analogy
+
+You take a laptop to another country and the plug doesn't fit the wall socket. You don't rewire the hotel or cut the cable. You put a travel adapter between them, with one shape on each side.
+
+## Structure
+
+```mermaid
+classDiagram
+  class StockLabel {
+    -StockLevels stock
+    +for(sku) string
+  }
+  class StockLevels {
+    <<interface>>
+    +available(sku) int
+  }
+  class DepotStockAdapter {
+    -DepotClient depot
+    +available(sku) int
+  }
+  class DepotClient {
+    +queryArticle(articleNo) array
+  }
+  StockLabel --> StockLevels
+  StockLevels <|.. DepotStockAdapter
+  DepotStockAdapter --> DepotClient
+```
+
+- **Client** (`StockLabel`) works with the target interface only.
+- **Target** (`StockLevels`) is the interface your code expects.
+- **Adaptee** (`DepotClient`) is the existing class with the wrong interface.
+- **Adapter** (`DepotStockAdapter`) implements the target and forwards to the adaptee.
+
+This is an object adapter: it holds the adaptee. A class adapter extends the adaptee and implements the target instead. It ties you to one concrete class and exposes the adaptee's public methods, so prefer the object version.
+
+## PHP example
+
+`DepotClient` stands in for the vendor's package. Pretend you can't edit it.
+
+```php title="stock.php"
+<?php
+
+declare(strict_types=1);
+
+final class DepotClient
+{
+    private const array ARTICLES = [
+        'TEA001' => ['cases' => 3, 'per_case' => 24, 'loose' => 5],
+        'MUG014' => ['cases' => 0, 'per_case' => 6, 'loose' => 0],
+    ];
+
+    /** @return array<string, int|string> */
+    public function queryArticle(string $articleNo): array
+    {
+        return self::ARTICLES[$articleNo] ?? ['error' => 'E04'];
+    }
+}
+
+final class UnknownSku extends RuntimeException {}
+
+interface StockLevels
+{
+    /** @throws UnknownSku */
+    public function available(string $sku): int;
+}
+
+final readonly class DepotStockAdapter implements StockLevels
+{
+    public function __construct(private DepotClient $depot) {}
+
+    public function available(string $sku): int
+    {
+        $row = $this->depot->queryArticle(str_replace('-', '', $sku));
+
+        if (isset($row['error'])) {
+            throw new UnknownSku("No stock record for {$sku}");
+        }
+
+        return $row['cases'] * $row['per_case'] + $row['loose'];
+    }
+}
+
+final readonly class StockLabel
+{
+    public function __construct(private StockLevels $stock) {}
+
+    public function for(string $sku): string
+    {
+        $units = $this->stock->available($sku);
+
+        return $units > 0 ? "{$units} in stock" : 'Sold out';
+    }
+}
+
+$label = new StockLabel(new DepotStockAdapter(new DepotClient()));
+
+echo 'TEA-001: ', $label->for('TEA-001'), "\n";
+echo 'MUG-014: ', $label->for('MUG-014'), "\n";
+
+try {
+    $label->for('HAT-900');
+} catch (UnknownSku $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+TEA-001: 77 in stock
+MUG-014: Sold out
+No stock record for HAT-900
+```
+
+## When to use
+
+- You want to use an existing class, but its methods, units or errors don't match your code.
+- You depend on a vendor package and want its details kept in one place.
+- You are replacing an old service and need both versions behind one interface for a while.
+- You want to test your code with a simple fake instead of the vendor's client.
+
+Skip it when you own both classes and can change one. Fixing the interface is better than wrapping it.
+
+## How to implement
+
+1. Write down what your code needs, in its own terms, and declare that as an interface.
+2. Create a class that implements the interface and takes the existing object in its constructor.
+3. In each method, convert the arguments, call the existing object and convert the result.
+4. Translate the vendor's errors into your own exceptions.
+5. Make client code depend on the interface, and choose the adapter where you wire objects together.
+
+Keep business rules out of the adapter. It should only translate.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Neither side has to change | One more class and one more call to follow |
+| Translation lives in one place | Features missing from your interface stay out of reach |
+| You can swap vendors by writing a new adapter | A poor match between the two sides can make translation slow or lossy |
+
+## Related patterns
+
+- [Facade](/design-patterns/structural/facade) also wraps existing code, but it defines a new, simpler interface over several classes. Adapter makes one thing fit an interface that already exists.
+- [Decorator](/design-patterns/structural/decorator) keeps the interface and adds behaviour. Adapter changes the interface and aims to keep the behaviour.
+- [Proxy](/design-patterns/structural/proxy) keeps the interface and controls access to the object behind it.
+- [Bridge](/design-patterns/structural/bridge) separates two sides on purpose, early in the design. Adapter joins two sides that were built apart.
+
+## Quick recall
+
+<Recall q="What does an adapter change, and what does it leave alone?">
+
+It changes the interface that callers see. The behaviour of the wrapped class stays the same.
+
+</Recall>
+
+<Recall q="What is the difference between an object adapter and a class adapter?">
+
+An object adapter holds the adaptee and forwards calls to it. A class adapter inherits from the adaptee. The object version is more flexible, because it also works with subclasses of the adaptee.
+
+</Recall>
+
+<Recall q="How do Adapter and Facade differ?">
+
+Adapter fits existing code to an interface that the client already expects. Facade invents a simpler interface for a group of classes.
+
+</Recall>
+
+<Recall q="When should you not write an adapter?">
+
+When you control the class and can give it the right interface directly.
+
+</Recall>

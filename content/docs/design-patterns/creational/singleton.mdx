@@ -1,0 +1,233 @@
+---
+title: Singleton
+description: Make sure a class has only one instance and give the whole program one way to reach it.
+icon: FingerprintPattern
+level: beginner
+related:
+  - /design-patterns/structural/facade
+  - /design-patterns/structural/flyweight
+  - /design-patterns/creational/abstract-factory
+---
+
+## Intent
+
+Singleton makes a class responsible for its own single instance. It blocks others from creating one and offers a global method to get it.
+
+## Problem
+
+An app uses feature flags to switch new functions on and off. Loading them is slow, and several places need them:
+
+```php
+// In the menu
+$flags = new FeatureFlags();
+
+// In the checkout, during the same request
+$flags = new FeatureFlags();
+```
+
+Each `new` loads the flags again. Worse, the copies can disagree. If an admin switches a flag halfway through, the menu shows the new checkout while the checkout page still uses the old one.
+
+You want one object that everybody shares, and nothing in the class says so.
+
+## Solution
+
+Let the class guard its own creation. Make the constructor private, so `new` fails outside the class. Add a static method that creates the instance on the first call, keeps it in a static property and returns that same instance from then on.
+
+This solves two problems at once: there is one instance, and it can be reached from anywhere. The second part is why many teams avoid the pattern. Any code can call `FeatureFlags::instance()`, so a class can depend on it without showing that in its constructor.
+
+There is a common way to keep the first benefit without the second. Write a normal class, create it once where the application starts, and pass it to whoever needs it. A dependency injection container does this for you when you register the class as shared.
+
+## Real-world analogy
+
+An office has one visitor log at the front desk. Everybody who asks for "the log" gets the same book, so the list of who is inside is always complete. A second book would make both of them wrong.
+
+## Structure
+
+```mermaid
+classDiagram
+  class FeatureFlags {
+    -FeatureFlags instance$
+    -array flags
+    -__construct()
+    -__clone()
+    +instance()$ FeatureFlags
+    +enabled(string name) bool
+    +enable(string name)
+  }
+  class Menu
+  class CheckoutPage
+  Menu ..> FeatureFlags : instance()
+  CheckoutPage ..> FeatureFlags : instance()
+```
+
+- **Singleton** (`FeatureFlags`) stores its only instance in a static property.
+- **The access method** (`instance()`) creates it on the first call and returns it on every call.
+- **The private constructor** blocks `new` from outside.
+- **Clients** (`Menu`, `CheckoutPage`) go through the access method.
+
+`clone` and `unserialize()` also create objects without calling the constructor, so both need blocking.
+
+## PHP example
+
+The first half shows the pattern. The second half gets the same sharing from an ordinary class and constructor injection.
+
+```php title="feature-flags.php"
+<?php
+
+declare(strict_types=1);
+
+final class FeatureFlags
+{
+    private static ?self $instance = null;
+
+    /** @var array<string, bool> */
+    private array $flags;
+
+    private function __construct()
+    {
+        echo "Loading flags\n";
+        $this->flags = ['new-checkout' => false, 'dark-mode' => true];
+    }
+
+    public static function instance(): self
+    {
+        return self::$instance ??= new self();
+    }
+
+    public function enabled(string $name): bool
+    {
+        return $this->flags[$name] ?? false;
+    }
+
+    public function enable(string $name): void
+    {
+        $this->flags[$name] = true;
+    }
+
+    private function __clone() {}
+
+    public function __unserialize(array $data): void
+    {
+        throw new LogicException('FeatureFlags cannot be unserialized.');
+    }
+}
+
+FeatureFlags::instance()->enable('new-checkout');
+echo 'New checkout: ', FeatureFlags::instance()->enabled('new-checkout') ? 'on' : 'off', "\n";
+echo 'Same object: ', FeatureFlags::instance() === FeatureFlags::instance() ? 'yes' : 'no', "\n";
+
+try {
+    new FeatureFlags();
+} catch (Error $error) {
+    echo $error->getMessage(), "\n";
+}
+
+// The alternative: an ordinary class, created once and passed in.
+interface Flags
+{
+    public function enabled(string $name): bool;
+}
+
+final readonly class ArrayFlags implements Flags
+{
+    /** @param array<string, bool> $flags */
+    public function __construct(private array $flags) {}
+
+    public function enabled(string $name): bool
+    {
+        return $this->flags[$name] ?? false;
+    }
+}
+
+final readonly class CheckoutPage
+{
+    public function __construct(private Flags $flags) {}
+
+    public function render(): string
+    {
+        return $this->flags->enabled('new-checkout') ? 'new checkout' : 'old checkout';
+    }
+}
+
+$shared = new ArrayFlags(['new-checkout' => true]);
+echo 'Injected: ', (new CheckoutPage($shared))->render(), "\n";
+echo 'In a test: ', (new CheckoutPage(new ArrayFlags([])))->render(), "\n";
+```
+
+```text title="Output"
+Loading flags
+New checkout: on
+Same object: yes
+Call to private FeatureFlags::__construct() from global scope
+Injected: new checkout
+In a test: old checkout
+```
+
+The checkout page with injected flags can be tested with any set of flags. A page that calls `FeatureFlags::instance()` can't, unless the test resets the static property.
+
+## When to use
+
+- Two instances would be a bug, not just a waste, and there is no container to manage the lifetime.
+- Code you can't inject into, such as an old codebase or a plugin hook, needs a shared object.
+
+Skip it in most application code. If your framework has a container, register the class as shared there and inject it. "I need it in many places" is a reason to inject an object, not to make it global.
+
+## How to implement
+
+1. Check that you need exactly one instance, and not only easy access.
+2. Make the constructor private.
+3. Add a private static property for the instance.
+4. Add a public static method that creates the instance if it is missing and returns it.
+5. Make `__clone()` private, and throw from `__unserialize()`.
+6. Mark the class `final`, so a subclass can't open up creation again.
+7. Call the access method only at the edges of the application, and pass the object on from there.
+
+"One instance" means one per PHP process. Under PHP-FPM, static properties are reset on every request, so each request creates its own. In a long-running worker, such as a queue worker or Laravel Octane, the instance lives on between jobs or requests. State from one user can then leak into the next.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| The class itself guarantees a single instance | Dependencies are hidden inside method bodies |
+| Created only when first needed | Tests share state and can affect each other |
+| One place to reach shared state | Hard to swap for a fake or a second configuration |
+| | The class does two jobs: its own work and managing its lifetime |
+
+## Related patterns
+
+- [Facade](/design-patterns/structural/facade) objects are often shared, because one is enough. That doesn't make them singletons: nothing has to forbid a second one.
+- [Flyweight](/design-patterns/structural/flyweight) also shares instances, but one per distinct value, and they are immutable. A singleton is one per class and often has changing state.
+- [Abstract Factory](/design-patterns/creational/abstract-factory) implementations usually need only one instance. Create it at startup and pass it in.
+- [Single responsibility](/solid/single-responsibility) explains why a class that also manages its own lifetime gets criticism.
+
+## Quick recall
+
+<Recall q="Which two things does Singleton combine?">
+
+A guarantee of one instance, and global access to it. The global access causes most of the trouble.
+
+</Recall>
+
+<Recall q="How can you share one instance without the pattern?">
+
+Create an ordinary object once at startup, or register it as shared in a container, and inject it where it is needed.
+
+</Recall>
+
+<Recall q="Why do singletons make tests harder?">
+
+The instance survives from one test to the next, so state leaks. The class under test also fetches it by itself, so you can't pass in a fake.
+
+</Recall>
+
+<Recall q="How long does a PHP singleton live under PHP-FPM, and in a queue worker?">
+
+Under PHP-FPM, for one request. In a queue worker, until the process stops, so its state carries over from job to job.
+
+</Recall>
+
+<Recall q="Besides new, which operations can create a second instance in PHP?">
+
+`clone` and `unserialize()`. Neither calls the constructor, so making it private doesn't stop them.
+
+</Recall>

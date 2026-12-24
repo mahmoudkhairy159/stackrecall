@@ -1,0 +1,286 @@
+---
+title: Abstract Factory
+description: Create a set of objects that must work together through one factory, so parts from different sets never get mixed.
+icon: Boxes
+level: intermediate
+related:
+  - /design-patterns/creational/factory-method
+  - /design-patterns/creational/builder
+  - /design-patterns/structural/bridge
+---
+
+## Intent
+
+Abstract Factory gives you one interface for creating a family of related objects. Each implementation of that interface creates one complete, matching family.
+
+## Problem
+
+A webshop takes payments through a provider called Nova. Two objects do the work: one starts a payment, the other reads the notification the provider sends back. Then the shop adds a second provider, Orbit, which formats both sides differently.
+
+Every place that needs one of these objects now has to choose:
+
+```php
+$starter = $provider === 'nova' ? new NovaStarter() : new OrbitStarter();
+
+// ...in another file
+$reader = $provider === 'nova' ? new NovaReader() : new OrbitReader();
+```
+
+The two choices must always agree, but nothing enforces that. If one file uses the wrong setting, the shop starts payments with Nova and tries to read the answers as Orbit's. PHP won't complain, because each object is valid by itself.
+
+## Solution
+
+Treat the objects as a family and make the choice once.
+
+First give each kind of object an interface: `PaymentStarter` and `NotificationReader`. Then declare a factory interface with one creation method per kind. Each provider gets a factory that returns only its own versions.
+
+The shop receives one factory and asks it for everything it needs. All parts come from the same factory, so they match. Switching provider means passing a different factory.
+
+## Real-world analogy
+
+A camera brand sells bodies, lenses and flashes that fit each other. Choose the brand first, and anything from its catalogue works together. Buy each part from whichever shop is nearest, and the lens may not fit the body.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Checkout {
+    -PaymentStarter starter
+    -NotificationReader reader
+    +pay(string order, int cents) string
+    +confirm(string payload) string
+  }
+  class PaymentProvider {
+    <<interface>>
+    +createStarter() PaymentStarter
+    +createReader() NotificationReader
+  }
+  class Nova
+  class Orbit
+  class PaymentStarter {
+    <<interface>>
+    +start(string order, int cents) string
+  }
+  class NotificationReader {
+    <<interface>>
+    +read(string payload) Payment
+  }
+  class NovaStarter
+  class OrbitStarter
+  class NovaReader
+  class OrbitReader
+  Checkout ..> PaymentProvider : asks for parts
+  Checkout --> PaymentStarter
+  Checkout --> NotificationReader
+  PaymentProvider <|.. Nova
+  PaymentProvider <|.. Orbit
+  PaymentStarter <|.. NovaStarter
+  PaymentStarter <|.. OrbitStarter
+  NotificationReader <|.. NovaReader
+  NotificationReader <|.. OrbitReader
+  Nova ..> NovaStarter : creates
+  Nova ..> NovaReader : creates
+  Orbit ..> OrbitStarter : creates
+  Orbit ..> OrbitReader : creates
+```
+
+- **Abstract factory** (`PaymentProvider`) declares one creation method per kind of product.
+- **Concrete factories** (`Nova`, `Orbit`) each create one matching family.
+- **Abstract products** (`PaymentStarter`, `NotificationReader`) are the interfaces the client uses.
+- **Concrete products** (`NovaStarter` and the others) belong to exactly one family.
+- **Client** (`Checkout`) knows only the interfaces.
+
+## PHP example
+
+Nova works in cents and JSON. Orbit uses decimal amounts and values separated by a pipe. `Checkout` sees neither format.
+
+```php title="payment-provider.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Payment
+{
+    public function __construct(
+        public string $order,
+        public int $cents,
+    ) {}
+}
+
+interface PaymentStarter
+{
+    public function start(string $order, int $cents): string;
+}
+
+interface NotificationReader
+{
+    public function read(string $payload): Payment;
+}
+
+interface PaymentProvider
+{
+    public function createStarter(): PaymentStarter;
+
+    public function createReader(): NotificationReader;
+}
+
+final class NovaStarter implements PaymentStarter
+{
+    public function start(string $order, int $cents): string
+    {
+        return json_encode(['order' => $order, 'cents' => $cents], JSON_THROW_ON_ERROR);
+    }
+}
+
+final class NovaReader implements NotificationReader
+{
+    public function read(string $payload): Payment
+    {
+        $data = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+
+        return new Payment($data['order'], $data['cents']);
+    }
+}
+
+final class Nova implements PaymentProvider
+{
+    public function createStarter(): PaymentStarter
+    {
+        return new NovaStarter();
+    }
+
+    public function createReader(): NotificationReader
+    {
+        return new NovaReader();
+    }
+}
+
+final class OrbitStarter implements PaymentStarter
+{
+    public function start(string $order, int $cents): string
+    {
+        return sprintf('%s|%d.%02d', $order, intdiv($cents, 100), $cents % 100);
+    }
+}
+
+final class OrbitReader implements NotificationReader
+{
+    public function read(string $payload): Payment
+    {
+        [$order, $amount] = explode('|', $payload);
+
+        return new Payment($order, (int) str_replace('.', '', $amount));
+    }
+}
+
+final class Orbit implements PaymentProvider
+{
+    public function createStarter(): PaymentStarter
+    {
+        return new OrbitStarter();
+    }
+
+    public function createReader(): NotificationReader
+    {
+        return new OrbitReader();
+    }
+}
+
+final readonly class Checkout
+{
+    private PaymentStarter $starter;
+    private NotificationReader $reader;
+
+    public function __construct(PaymentProvider $provider)
+    {
+        $this->starter = $provider->createStarter();
+        $this->reader = $provider->createReader();
+    }
+
+    public function pay(string $order, int $cents): string
+    {
+        return $this->starter->start($order, $cents);
+    }
+
+    public function confirm(string $payload): string
+    {
+        $payment = $this->reader->read($payload);
+
+        return "{$payment->order} paid {$payment->cents} cents";
+    }
+}
+
+foreach ([new Nova(), new Orbit()] as $provider) {
+    $checkout = new Checkout($provider);
+    $request = $checkout->pay('A-17', 4995);
+
+    echo $provider::class, ' request: ', $request, "\n";
+    // For the demo, the provider echoes the request back as its notification.
+    echo $provider::class, ' result: ', $checkout->confirm($request), "\n";
+}
+```
+
+```text title="Output"
+Nova request: {"order":"A-17","cents":4995}
+Nova result: A-17 paid 4995 cents
+Orbit request: A-17|49.95
+Orbit result: A-17 paid 4995 cents
+```
+
+## When to use
+
+- Several objects must come from the same family to work together.
+- You support more than one family, such as payment providers, storage vendors or export formats.
+- You want to swap the whole family in one place, for example for a fake one in tests.
+
+Skip it when there is one kind of product, where a [Factory Method](/design-patterns/creational/factory-method) or plain injection is enough. Skip it too when there is only one family and no second one in sight.
+
+## How to implement
+
+1. Draw a table with the kinds of product as rows and the families as columns.
+2. Declare an interface for each row.
+3. Declare the factory interface with one creation method per row, returning those interfaces.
+4. Write one factory class per column, and the products it creates.
+5. Replace every direct `new` of a product in client code with a call to the factory.
+6. Pick the factory once, at startup or in your container, and pass it in.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Parts from one factory always match | Many interfaces and classes, even for two families |
+| Client code doesn't name any concrete class | A new kind of product changes the factory interface and every factory |
+| A new family is added without changing the client | The shared interfaces can only offer what every family supports |
+
+## Related patterns
+
+- [Factory Method](/design-patterns/creational/factory-method) creates one product and varies it by subclassing. An abstract factory groups several creation methods in an object you pass around.
+- [Builder](/design-patterns/creational/builder) puts together one complex object in steps. Abstract Factory returns each product at once and cares about which ones belong together.
+- [Bridge](/design-patterns/structural/bridge) splits an abstraction from its implementation. An abstract factory can create the pairs that fit.
+- [Facade](/design-patterns/structural/facade) also hides concrete classes from the client, but to simplify calling a subsystem, not to choose between families.
+
+## Quick recall
+
+<Recall q="What problem does Abstract Factory solve that separate factories do not?">
+
+It keeps related objects consistent. All of them come from one factory, so you can't combine parts of different families by accident.
+
+</Recall>
+
+<Recall q="Which change is easy with Abstract Factory, and which is hard?">
+
+Adding a family is easy: one new factory and its products. Adding a new kind of product is hard, because the factory interface and every factory must change.
+
+</Recall>
+
+<Recall q="How does it differ from Factory Method?">
+
+Factory Method is one overridable method that creates one product. Abstract Factory is an object with several creation methods for products that belong together.
+
+</Recall>
+
+<Recall q="Where should the concrete factory be chosen?">
+
+In one place, at startup or in the container. The rest of the code receives it as the factory interface.
+
+</Recall>

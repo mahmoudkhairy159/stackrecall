@@ -1,0 +1,222 @@
+---
+title: Indexes
+description: A sorted copy of some columns that lets the database jump to the rows it needs instead of reading the whole table.
+icon: TableOfContents
+level: intermediate
+related:
+  - /algorithms/hash-tables
+  - /system-design/caching
+---
+
+## In one line
+
+An index is a separate structure, usually a B-tree, that keeps chosen columns in sorted order with a pointer to each row.
+
+## Why it matters
+
+A help desk stores 5 million tickets. An agent opens a customer and the app runs:
+
+```sql
+SELECT * FROM tickets WHERE customer_id = 42 AND created_at >= '2025-01-01';
+```
+
+Without an index, the database reads all 5 million rows to find a few dozen. That is a full table scan. It takes longer as the table grows, and every agent who opens a customer starts another one. In development, with 200 rows, nobody notices.
+
+With an index on `(customer_id, created_at)`, the database goes to the right spot in a few steps and reads only the matching entries.
+
+## How it works
+
+Most indexes are B-trees, in practice usually a variant called a B+ tree. The entries sit in leaf pages, sorted by the indexed columns. The pages above them say which range of values each child page holds. A page has room for hundreds of entries, so even millions of rows need only three or four levels.
+
+```mermaid
+flowchart TD
+  root["Root: customers 1 to 500"] --> left["Customers 1 to 250"]
+  root --> right["Customers 251 to 500"]
+  left --> leafA["Leaf: (41, Mar 2), (42, Jan 9)"]
+  left --> leafB["Leaf: (42, Feb 3), (42, Mar 7), (43, Jan 5)"]
+  right --> leafC["Leaf: (251, Jan 2), (252, Feb 8)"]
+  leafA --> leafB
+  leafB --> leafC
+  leafB --> row["Row in the table"]
+```
+
+To find a value, the database walks from the root to a leaf. For a range, it then follows the leaves in order until the values no longer match. That is why a B-tree serves `=`, `<`, `>`, `BETWEEN` and `ORDER BY`. A hash index only serves equality.
+
+### Column order
+
+An index on several columns sorts by the first column, then by the second within equal values of the first, and so on. A phone book works like this: last name, then first name.
+
+This gives the **leftmost prefix rule**. An index on `(customer_id, status, created_at)` can be searched by a leading part of its columns:
+
+| Condition | How the index helps |
+|---|---|
+| `customer_id = 42` | Search on the first column |
+| `customer_id = 42 AND status = 'open'` | Search on two columns |
+| `customer_id = 42 AND status = 'open' AND created_at >= ...` | Search on all three |
+| `customer_id = 42 AND created_at >= ...` | Search on `customer_id` only, the date is a filter afterwards |
+| `status = 'open'` | No direct search, the first column is missing |
+
+The order of conditions in the `WHERE` clause doesn't matter. The order of columns in the index does.
+
+A range condition ends the search part. Columns after it can still filter entries, but they no longer narrow the range that gets read. So put columns compared with `=` first, and the range column after them.
+
+Some databases can do a skip scan: they search the index once per distinct value of the missing first column. It helps when that column has few values. Don't design for it.
+
+### From index to row
+
+After finding an entry, the database usually fetches the row from the table. If the index holds every column the query needs, it can skip that step. This is a **covering index**. In MySQL's InnoDB, the table itself is a B-tree on the primary key, and other indexes store the primary key as their pointer.
+
+Those fetches explain why the planner sometimes ignores your index. If a condition matches a large part of the table, thousands of separate fetches cost more than one scan. `EXPLAIN` shows the plan it chose.
+
+## Example
+
+This imitates an index on `(customer_id, day)` with a sorted list and a binary search. It counts how many entries each query looks at. The table has 10,000 tickets for 500 customers.
+
+```php title="index-search.php"
+<?php
+
+declare(strict_types=1);
+
+final class TicketIndex
+{
+    public int $examined = 0;
+
+    /** @var list<array{int, int, int}> customer, day, ticket ID */
+    private array $entries = [];
+
+    /** @param array<int, array{customer: int, day: int}> $tickets */
+    public function __construct(array $tickets)
+    {
+        foreach ($tickets as $id => $ticket) {
+            $this->entries[] = [$ticket['customer'], $ticket['day'], $id];
+        }
+        sort($this->entries);
+    }
+
+    /** @return list<int> Uses both columns: search, then read until the customer changes. */
+    public function forCustomerSince(int $customer, int $day): array
+    {
+        $this->examined = 0;
+        $ids = [];
+        for ($i = $this->firstAtOrAfter([$customer, $day, 0]); $i < count($this->entries); $i++) {
+            $this->examined++;
+            if ($this->entries[$i][0] !== $customer) {
+                break;
+            }
+            $ids[] = $this->entries[$i][2];
+        }
+
+        return $ids;
+    }
+
+    /** @return list<int> Skips the first column, so every entry must be read. */
+    public function onDay(int $day): array
+    {
+        $this->examined = 0;
+        $ids = [];
+        foreach ($this->entries as [, $entryDay, $id]) {
+            $this->examined++;
+            if ($entryDay === $day) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
+    }
+
+    /** @param array{int, int, int} $key */
+    private function firstAtOrAfter(array $key): int
+    {
+        $low = 0;
+        $high = count($this->entries);
+        while ($low < $high) {
+            $this->examined++;
+            $middle = intdiv($low + $high, 2);
+            if ($this->entries[$middle] < $key) {
+                $low = $middle + 1;
+            } else {
+                $high = $middle;
+            }
+        }
+
+        return $low;
+    }
+}
+
+$tickets = [];
+for ($id = 1; $id <= 10_000; $id++) {
+    $tickets[$id] = ['customer' => $id % 500, 'day' => intdiv($id, 50)];
+}
+
+$scanned = 0;
+$found = 0;
+foreach ($tickets as $ticket) {
+    $scanned++;
+    if ($ticket['customer'] === 42 && $ticket['day'] >= 100) {
+        $found++;
+    }
+}
+echo "Table scan: {$found} found, {$scanned} rows examined\n";
+
+$index = new TicketIndex($tickets);
+$found = count($index->forCustomerSince(42, 100));
+echo "Customer and day: {$found} found, {$index->examined} entries examined\n";
+
+$found = count($index->onDay(100));
+echo "Day only: {$found} found, {$index->examined} entries examined\n";
+```
+
+```text title="Output"
+Table scan: 10 found, 10000 rows examined
+Customer and day: 10 found, 24 entries examined
+Day only: 50 found, 10000 entries examined
+```
+
+The last query gets nothing from the sort order, because `day` is only sorted within each customer.
+
+## Trade-offs
+
+- **Faster reads, slower writes.** Every insert and delete updates each index. An update touches the indexes on the changed columns, and in PostgreSQL often the others too.
+- **Disk and memory.** Indexes take space, and work best when their busy pages fit in memory.
+- **One wide index or several narrow ones.** An index on `(a, b)` also serves queries on `a`, so a separate index on `a` is usually redundant. It doesn't serve queries on `b` alone.
+- **Building one on a live table.** This can block writes. PostgreSQL has `CREATE INDEX CONCURRENTLY`, and InnoDB can build most indexes online.
+
+## Common mistakes
+
+- **Wrapping the column in a function.** `WHERE DATE(created_at) = '2025-03-01'` can't search an index on `created_at`. Write a range instead: from March 1 up to, but not including, March 2. Or index the expression, if your database supports that.
+- **A wildcard at the start.** `LIKE '%smith'` has no known beginning to search for. `LIKE 'smith%'` does, though PostgreSQL needs a suitable operator class or the C collation for it.
+- **Indexing every column separately.** One composite index that fits the query normally beats three single ones that the database has to combine.
+- **Forgetting foreign keys.** PostgreSQL doesn't index the referencing column for you. Joins and deletes on the parent table then scan the child table. InnoDB does create that index.
+- **Guessing.** Run `EXPLAIN` on data of realistic size. On a tiny table the planner prefers a scan, and that is correct.
+
+## Quick recall
+
+<Recall q="An index covers (customer_id, status, created_at). Which queries can search it directly?">
+
+Those that filter on a leftmost part: `customer_id`, or `customer_id` and `status`, or all three. A filter on `status` or `created_at` alone can't.
+
+</Recall>
+
+<Recall q="Why put equality columns before the range column in an index?">
+
+A range ends the part of the index that narrows the search. Any columns after it only filter the entries that were already read.
+
+</Recall>
+
+<Recall q="What is a covering index?">
+
+One that contains every column the query needs. The database can answer from the index and doesn't have to fetch the rows.
+
+</Recall>
+
+<Recall q="Why might the database ignore an index that matches the query?">
+
+The condition matches too many rows. Fetching them one by one costs more than reading the table in one pass.
+
+</Recall>
+
+<Recall q="What do you pay for each extra index?">
+
+Slower writes, because the index must be kept up to date, plus disk space and memory.
+
+</Recall>

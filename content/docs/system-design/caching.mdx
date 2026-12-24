@@ -1,0 +1,219 @@
+---
+title: Caching
+description: Keep a copy of data that is slow to get in a place that is fast to read, and decide how old that copy may become.
+icon: Zap
+level: intermediate
+related:
+  - /databases/indexes
+  - /design-patterns/structural/proxy
+  - /web-apis/http-methods-and-idempotency
+---
+
+## In one line
+
+A cache stores the result of slow work so the next reader gets it quickly, at the price of sometimes reading an old value.
+
+## Why it matters
+
+An online course platform shows the number of students and the average rating on every course page. Computing them takes 300 ms of database work. A popular course gets 100 views a second, and the answer is almost always the same as a second ago.
+
+Without a cache, the database does that work 100 times a second and slows down for everyone. With a cache that keeps the answer for a minute, it does the work once a minute.
+
+The hard part comes after that. The copy can be out of date, it can disappear at any time, and many readers can find it missing at the same moment.
+
+## How it works
+
+The most common approach is **cache-aside**. The application checks the cache first. On a miss it reads the database and stores the result with a time to live, or TTL.
+
+```mermaid
+sequenceDiagram
+  participant App
+  participant Cache
+  participant DB as Database
+  App->>Cache: get course:7
+  Cache-->>App: miss
+  App->>DB: compute stats
+  DB-->>App: 120 students
+  App->>Cache: set course:7, TTL 60 s
+  App->>Cache: get course:7
+  Cache-->>App: hit, 120 students
+```
+
+### Where a cache can live
+
+| Place | Good for | Watch out for |
+|---|---|---|
+| Browser or CDN | Images, scripts, public pages | You can't easily recall a copy a browser already has |
+| Shared store such as Redis or Memcached | Results that all app servers use | A network call for each read |
+| Memory of one process | Small values read constantly | Each server has its own copy, and they can differ |
+
+### Writing
+
+| Strategy | On a write | Result |
+|---|---|---|
+| Cache-aside | Update the database, then delete the key | Simple, the next read misses |
+| Write-through | Update the cache and the database together | The cache is warm, writes are slower |
+| Write-behind | Update the cache, write to the database later | Fast writes, data can be lost if the cache fails first |
+
+With cache-aside, delete the key instead of setting the new value. When two writers each set a value, the older one can arrive last and stay. Delete it after the database transaction commits. If you delete it earlier, a reader can put the old value back.
+
+A small gap remains. A reader may load the old value just before the write and store it just after the delete. A TTL limits how long that mistake lasts, so set one even when you delete keys on every write.
+
+### Stampedes
+
+A busy key expires. A hundred requests miss at the same moment, and all of them start the same slow query. This is a **cache stampede**, and it can take down the database that the cache protected. Common defences:
+
+- **One request computes.** The first miss takes a short lock. The others wait or get the old value.
+- **Serve stale while refreshing.** Keep the value a little past its expiry, and hand it out while one request fetches a new one.
+- **Refresh early.** Recompute a busy key shortly before it expires.
+- **Add jitter.** Randomise TTLs a little, so keys that were stored together don't expire together. This helps with many keys, not with one busy key.
+
+### Eviction
+
+A cache has limited memory. When it is full, it removes entries by a policy, such as least recently used (LRU) or least frequently used (LFU). An entry can vanish before its TTL ends, so the code must always be able to rebuild it.
+
+## Example
+
+This cache-aside helper gets the time from a clock you control, which makes expiry easy to follow. It also stores the answer "not found", so repeated requests for a missing course don't reach the database.
+
+```php title="course-stats.php"
+<?php
+
+declare(strict_types=1);
+
+final class Clock
+{
+    public int $now = 0;
+}
+
+final class Cache
+{
+    /** @var array<string, array{value: mixed, expires: int}> */
+    private array $entries = [];
+
+    public function __construct(private readonly Clock $clock) {}
+
+    public function remember(string $key, int $ttl, Closure $load): mixed
+    {
+        $entry = $this->entries[$key] ?? null;
+        if ($entry !== null && $entry['expires'] > $this->clock->now) {
+            return $entry['value'];
+        }
+
+        $value = $load();
+        $this->entries[$key] = ['value' => $value, 'expires' => $this->clock->now + $ttl];
+
+        return $value;
+    }
+
+    public function forget(string $key): void
+    {
+        unset($this->entries[$key]);
+    }
+}
+
+final class CourseDatabase
+{
+    public int $queries = 0;
+
+    /** @var array<int, int> */
+    private array $students = [7 => 120];
+
+    public function countStudents(int $course): ?int
+    {
+        $this->queries++;
+
+        return $this->students[$course] ?? null;
+    }
+
+    public function enrol(int $course): void
+    {
+        $this->students[$course]++;
+    }
+}
+
+$clock = new Clock();
+$cache = new Cache($clock);
+$database = new CourseDatabase();
+
+$show = function (string $moment, int $course) use ($cache, $database): void {
+    $students = $cache->remember("course:{$course}", 60, fn (): ?int => $database->countStudents($course));
+    printf("%s: %s, queries so far: %d\n", $moment, $students ?? 'not found', $database->queries);
+};
+
+$show('First view', 7);
+$show('Second view', 7);
+
+$database->enrol(7);
+$show('Enrolled, key kept', 7);
+
+$clock->now = 60;
+$show('After the TTL', 7);
+
+$database->enrol(7);
+$cache->forget('course:7');
+$show('Enrolled, key deleted', 7);
+
+$show('Missing course', 99);
+$show('Missing course again', 99);
+```
+
+```text title="Output"
+First view: 120, queries so far: 1
+Second view: 120, queries so far: 1
+Enrolled, key kept: 120, queries so far: 1
+After the TTL: 121, queries so far: 2
+Enrolled, key deleted: 122, queries so far: 3
+Missing course: not found, queries so far: 4
+Missing course again: not found, queries so far: 4
+```
+
+The third line shows a stale read: a student enrolled, but the page still says 120. For a student counter that is fine. For a bank balance it isn't.
+
+## Trade-offs
+
+- **Speed against freshness.** A long TTL gives more hits and older data. Decide per value how old it may be.
+- **Less load, more moving parts.** You add a system that can fail. Decide whether the app reads the database directly when the cache is down, and whether the database survives that.
+- **Hidden problems.** A cache can cover up a slow query that needed an [index](/databases/indexes). Fix the query first, then see if you still need the cache.
+- **Harder debugging.** "It works after a minute" is typical of a stale key.
+
+## Common mistakes
+
+- **Leaving something out of the key.** If a result depends on the user, the language or the tenant, the key must contain it. Otherwise one customer sees another customer's data.
+- **No TTL.** One missed delete then leaves a wrong value in place until somebody notices.
+- **Treating the cache as storage.** Entries can be evicted at any time. Keep the real data in the database.
+- **Not caching "not found".** Requests for an ID that doesn't exist then hit the database every time. Store the empty answer with a short TTL.
+- **Confusing a stored null with a miss.** The example checks whether the entry exists, not whether its value is null.
+- **Caching values that are rarely read again.** You pay for the write and the memory, and get almost no hits.
+
+## Quick recall
+
+<Recall q="What are the steps of a cache-aside read?">
+
+Look in the cache. On a hit, return the value. On a miss, read the database, store the result with a TTL and return it.
+
+</Recall>
+
+<Recall q="Why delete the key on a write instead of setting the new value?">
+
+Two writers can finish in the wrong order and leave the older value in the cache. After a delete, the next read loads the current value.
+
+</Recall>
+
+<Recall q="What is a cache stampede, and how do you prevent it?">
+
+A busy key expires and many requests recompute it at once. Let one request compute under a lock, serve the stale value meanwhile, or refresh before expiry.
+
+</Recall>
+
+<Recall q="Why set a TTL if you already delete keys on every write?">
+
+A delete can be missed, or a slow reader can store an old value right after it. The TTL limits how long that wrong value stays.
+
+</Recall>
+
+<Recall q="What must a cache key contain?">
+
+Everything the result depends on, such as the ID, user, tenant, language and filters.
+
+</Recall>

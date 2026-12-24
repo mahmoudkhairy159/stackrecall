@@ -1,0 +1,328 @@
+---
+title: State
+description: Give each state of an object its own class, so the object behaves differently as its state changes.
+icon: ToggleLeft
+level: intermediate
+related:
+  - /design-patterns/behavioral/strategy
+  - /design-patterns/creational/singleton
+  - /design-patterns/structural/bridge
+---
+
+## Intent
+
+State lets an object change its behaviour when its internal state changes. Each state becomes a class, and the object delegates to the one it is currently in.
+
+## Problem
+
+A help desk has support tickets. A ticket is open, waiting for the customer, resolved or closed. Replying, resolving and closing mean something different in each case.
+
+With a status field, every method asks the same question:
+
+```php
+public function customerReplies(): void
+{
+    if ($this->status === 'waiting' || $this->status === 'resolved') {
+        $this->status = 'open';
+    } elseif ($this->status === 'closed') {
+        throw new DomainException('Ticket is closed');
+    }
+}
+```
+
+`agentReplies()`, `resolve()` and `close()` repeat the check with other branches. Adding an "escalated" status means editing all of them, and nothing warns you when you miss one. To learn what a closed ticket allows, you have to read every method.
+
+## Solution
+
+Turn the checks around. Instead of asking about the status in each method, collect everything that belongs to one status in one class.
+
+All state classes share an interface with a method for each action. The ticket holds its current state object and passes every action to it. The state does the work, and moves the ticket to another state when needed.
+
+The conditionals disappear, because the current object already is the answer. A new state is a new class, plus changes to the states that lead to it.
+
+## Real-world analogy
+
+A washing machine has one door handle. Pull it when the machine is idle and the door opens. Pull it during a wash and it stays locked. Pull it just after the wash and you wait for the lock to release. You do the same thing each time, and the machine's state decides the result.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Ticket {
+    -TicketState state
+    +agentReplies()
+    +customerReplies()
+    +resolve()
+    +close()
+    +moveTo(TicketState)
+  }
+  class TicketState {
+    <<abstract>>
+    +agentReplies(Ticket)
+    +customerReplies(Ticket)
+    +resolve(Ticket)
+    +close(Ticket)
+  }
+  class OpenState
+  class WaitingState
+  class ResolvedState
+  class ClosedState
+  Ticket o--> TicketState
+  TicketState <|-- OpenState
+  TicketState <|-- WaitingState
+  TicketState <|-- ResolvedState
+  TicketState <|-- ClosedState
+```
+
+- **Context** (`Ticket`) holds the current state and delegates to it.
+- **State** (`TicketState`) declares the actions. Here it is an abstract class that refuses each action by default.
+- **Concrete states** (`OpenState` and the others) override the actions they allow and choose the next state.
+
+The transitions form a small state machine:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Open
+  Open --> Waiting: agent replies
+  Waiting --> Open: customer replies
+  Open --> Resolved: resolve
+  Waiting --> Resolved: resolve
+  Resolved --> Open: customer replies
+  Resolved --> Closed: close
+  Closed --> [*]
+```
+
+## PHP example
+
+The base class rejects everything, so each state lists only what it permits. `ClosedState` permits nothing and stays empty.
+
+```php title="ticket.php"
+<?php
+
+declare(strict_types=1);
+
+abstract class TicketState
+{
+    abstract public function name(): string;
+
+    public function agentReplies(Ticket $ticket): void
+    {
+        $this->refuse('reply to');
+    }
+
+    public function customerReplies(Ticket $ticket): void
+    {
+        $this->refuse('reopen');
+    }
+
+    public function resolve(Ticket $ticket): void
+    {
+        $this->refuse('resolve');
+    }
+
+    public function close(Ticket $ticket): void
+    {
+        $this->refuse('close');
+    }
+
+    private function refuse(string $action): never
+    {
+        throw new DomainException("Cannot {$action} a ticket that is {$this->name()}");
+    }
+}
+
+final class OpenState extends TicketState
+{
+    public function name(): string
+    {
+        return 'open';
+    }
+
+    public function agentReplies(Ticket $ticket): void
+    {
+        $ticket->moveTo(new WaitingState());
+    }
+
+    public function customerReplies(Ticket $ticket): void
+    {
+        // More details from the customer. The ticket stays open.
+    }
+
+    public function resolve(Ticket $ticket): void
+    {
+        $ticket->moveTo(new ResolvedState());
+    }
+}
+
+final class WaitingState extends TicketState
+{
+    public function name(): string
+    {
+        return 'waiting';
+    }
+
+    public function agentReplies(Ticket $ticket): void
+    {
+        // A follow-up from the agent. Still waiting.
+    }
+
+    public function customerReplies(Ticket $ticket): void
+    {
+        $ticket->moveTo(new OpenState());
+    }
+
+    public function resolve(Ticket $ticket): void
+    {
+        $ticket->moveTo(new ResolvedState());
+    }
+}
+
+final class ResolvedState extends TicketState
+{
+    public function name(): string
+    {
+        return 'resolved';
+    }
+
+    public function customerReplies(Ticket $ticket): void
+    {
+        $ticket->moveTo(new OpenState());
+    }
+
+    public function close(Ticket $ticket): void
+    {
+        $ticket->moveTo(new ClosedState());
+    }
+}
+
+final class ClosedState extends TicketState
+{
+    public function name(): string
+    {
+        return 'closed';
+    }
+}
+
+final class Ticket
+{
+    private TicketState $state;
+
+    public function __construct()
+    {
+        $this->state = new OpenState();
+    }
+
+    /** Called by the state objects, not by client code. */
+    public function moveTo(TicketState $next): void
+    {
+        echo $this->state->name(), ' -> ', $next->name(), "\n";
+        $this->state = $next;
+    }
+
+    public function agentReplies(): void
+    {
+        $this->state->agentReplies($this);
+    }
+
+    public function customerReplies(): void
+    {
+        $this->state->customerReplies($this);
+    }
+
+    public function resolve(): void
+    {
+        $this->state->resolve($this);
+    }
+
+    public function close(): void
+    {
+        $this->state->close($this);
+    }
+}
+
+$ticket = new Ticket();
+$ticket->agentReplies();
+$ticket->customerReplies();
+$ticket->resolve();
+$ticket->customerReplies();
+$ticket->resolve();
+$ticket->close();
+
+try {
+    $ticket->customerReplies();
+} catch (DomainException $e) {
+    echo $e->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+open -> waiting
+waiting -> open
+open -> resolved
+resolved -> open
+open -> resolved
+resolved -> closed
+Cannot reopen a ticket that is closed
+```
+
+To store a ticket, save the state's name and map it back to a class when you load it.
+
+## When to use
+
+- An object behaves differently depending on its status, and there are several statuses.
+- The same check on a status field appears in many methods.
+- The rules for moving between statuses matter and need tests.
+- You expect new statuses, or new rules for the existing ones.
+
+Skip it when there are two or three states and little behaviour attached to them. An enum with a method that lists the allowed transitions is shorter and shows the rules in one place.
+
+## How to implement
+
+1. List the states, the actions and the allowed transitions. A diagram or a table helps.
+2. Declare a state interface, or an abstract class with safe defaults, with one method for each action.
+3. Create a class for each state and move the matching branches into it.
+4. Give the context a property for the current state and set the first state in the constructor.
+5. Replace each conditional in the context with a call to the state.
+6. Decide who triggers transitions. States can do it, as here, or the context can do it when the rules are simple.
+7. Map states to stored values if the object is saved.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| All rules for one state sit in one class | Many small classes, even for a simple flow |
+| The context has no status conditionals | The full flow is spread over the states |
+| Actions that aren't allowed fail in a clear way | States that create each other are coupled |
+
+## Related patterns
+
+- [Strategy](/design-patterns/behavioral/strategy) has almost the same structure. Strategies don't know about each other, and the client chooses one. States may switch the context to another state, and the client usually doesn't see it happen.
+- [Singleton](/design-patterns/creational/singleton) or [Flyweight](/design-patterns/structural/flyweight) can share state objects, as long as they keep no data about a single context.
+- [Bridge](/design-patterns/structural/bridge) also delegates to an object behind an interface. It separates two hierarchies so they can grow apart, and isn't about changes over time.
+- [Memento](/design-patterns/behavioral/memento) saves an object's data so you can restore it later. State decides how the object behaves now.
+
+## Quick recall
+
+<Recall q="Which code smell most often points to State?">
+
+The same check on a status field repeated across many methods, with different behaviour in each branch.
+
+</Recall>
+
+<Recall q="Who triggers the move to another state?">
+
+Usually the current state object, by calling a method on the context. The context can also do it when the rules are simple.
+
+</Recall>
+
+<Recall q="How does State differ from Strategy?">
+
+States can know about each other and move the context from one to the next. Strategies are independent, and the choice comes from outside.
+
+</Recall>
+
+<Recall q="When is an enum a better choice?">
+
+When there are few states and little behaviour in each. An enum with a list of allowed transitions keeps the rules in one place.
+
+</Recall>

@@ -1,0 +1,227 @@
+---
+title: Bridge
+description: Split a class that varies in two independent ways into two hierarchies joined by a reference, so each can grow alone.
+icon: Cable
+level: advanced
+related:
+  - /design-patterns/structural/adapter
+  - /design-patterns/behavioral/strategy
+  - /design-patterns/creational/abstract-factory
+---
+
+## Intent
+
+Bridge separates an abstraction from its implementation so the two can vary independently. The abstraction holds a reference to an implementation object instead of inheriting from it.
+
+## Problem
+
+A subscription product bills its customers. There are two kinds of plan: a fixed monthly price, and a metered plan charged by usage. There are also two ways to collect the money: card and direct debit.
+
+Inheritance gives you a class for each pair:
+
+```php
+class FixedPlanByCard extends FixedPlan { /* ... */ }
+class FixedPlanByDirectDebit extends FixedPlan { /* ... */ }
+class MeteredPlanByCard extends MeteredPlan { /* ... */ }
+class MeteredPlanByDirectDebit extends MeteredPlan { /* ... */ }
+```
+
+Two plans and two providers need four classes. Add a per-seat plan and a wallet, and you need nine. The card code is repeated in every `ByCard` class, so one change to it means several edits.
+
+## Solution
+
+The class varies along two dimensions: what the customer owes, and how the money is collected. Give each dimension its own hierarchy.
+
+The plan becomes the abstraction. It works out the amount and holds a payment provider. The provider becomes the implementation. It knows how to collect an amount, and nothing about plans.
+
+The reference from plan to provider is the bridge. Three plans and three providers are now six classes instead of nine, and any plan works with any provider.
+
+"Abstraction" and "implementation" don't mean an interface and the class that implements it here. They are two separate layers: the high-level one makes decisions, and the low-level one does the basic work.
+
+## Real-world analogy
+
+A coffee machine takes capsules. The company can design a new machine without changing the capsules, and a new flavour without changing the machines. The capsule's shape is the only thing the two teams agree on.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Plan {
+    <<abstract>>
+    #PaymentProvider provider
+    +bill(customer) string
+    #amountDue() int
+  }
+  class FixedPlan
+  class MeteredPlan
+  class PaymentProvider {
+    <<interface>>
+    +collect(customer, cents) string
+  }
+  class CardProvider
+  class DirectDebitProvider
+  Plan <|-- FixedPlan
+  Plan <|-- MeteredPlan
+  Plan o--> PaymentProvider
+  PaymentProvider <|.. CardProvider
+  PaymentProvider <|.. DirectDebitProvider
+```
+
+- **Abstraction** (`Plan`) holds the high-level logic and a reference to an implementation.
+- **Refined abstractions** (`FixedPlan`, `MeteredPlan`) are variants of the high-level logic.
+- **Implementation** (`PaymentProvider`) is the interface for the low-level work.
+- **Concrete implementations** (`CardProvider`, `DirectDebitProvider`) do that work.
+- **The client** pairs an abstraction with an implementation.
+
+## PHP example
+
+Amounts are in cents. The providers return a message where real ones would call a payment service.
+
+```php title="billing.php"
+<?php
+
+declare(strict_types=1);
+
+interface PaymentProvider
+{
+    public function collect(string $customer, int $cents): string;
+}
+
+final readonly class CardProvider implements PaymentProvider
+{
+    public function collect(string $customer, int $cents): string
+    {
+        return "Charged {$cents} to the card of {$customer}";
+    }
+}
+
+final readonly class DirectDebitProvider implements PaymentProvider
+{
+    public function __construct(private int $noticeDays) {}
+
+    public function collect(string $customer, int $cents): string
+    {
+        return "Will debit {$cents} from {$customer} in {$this->noticeDays} days";
+    }
+}
+
+abstract readonly class Plan
+{
+    public function __construct(protected PaymentProvider $provider) {}
+
+    abstract protected function amountDue(): int;
+
+    public function bill(string $customer): string
+    {
+        $amount = $this->amountDue();
+
+        return $amount === 0
+            ? "Nothing to bill for {$customer}"
+            : $this->provider->collect($customer, $amount);
+    }
+}
+
+final readonly class FixedPlan extends Plan
+{
+    public function __construct(PaymentProvider $provider, private int $price)
+    {
+        parent::__construct($provider);
+    }
+
+    protected function amountDue(): int
+    {
+        return $this->price;
+    }
+}
+
+final readonly class MeteredPlan extends Plan
+{
+    public function __construct(
+        PaymentProvider $provider,
+        private int $unitsUsed,
+        private int $unitsIncluded,
+        private int $pricePerUnit,
+    ) {
+        parent::__construct($provider);
+    }
+
+    protected function amountDue(): int
+    {
+        return max(0, $this->unitsUsed - $this->unitsIncluded) * $this->pricePerUnit;
+    }
+}
+
+$card = new CardProvider();
+$debit = new DirectDebitProvider(noticeDays: 5);
+
+echo (new FixedPlan($card, 4900))->bill('Northwind Dental'), "\n";
+echo (new FixedPlan($debit, 4900))->bill('Harbour Books'), "\n";
+echo (new MeteredPlan($debit, 1300, 1000, 4))->bill('Lumen Labs'), "\n";
+echo (new MeteredPlan($card, 600, 1000, 4))->bill('Oak Studio'), "\n";
+```
+
+```text title="Output"
+Charged 4900 to the card of Northwind Dental
+Will debit 4900 from Harbour Books in 5 days
+Will debit 1200 from Lumen Labs in 5 days
+Nothing to bill for Oak Studio
+```
+
+## When to use
+
+- A class varies in two or more independent ways, and subclasses are starting to cover every combination.
+- Two teams, or two release schedules, own the high-level logic and the low-level work.
+- You support several platforms, drivers or providers under the same set of features.
+- You want to choose the implementation at run time.
+
+Skip it when only one side really varies. One interface with a few implementations is enough, and a second hierarchy adds nothing.
+
+## How to implement
+
+1. Name the two dimensions, and check that each can change without the other.
+2. Decide which one is the high-level logic. That is the abstraction.
+3. Declare an interface for the basic operations the abstraction needs from the other side.
+4. Move the low-level code into classes that implement the interface.
+5. Give the abstraction a reference to the interface, set through the constructor.
+6. Turn the remaining subclasses into variants of the abstraction only.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| New variants on one side don't multiply the other | More indirection than a single class |
+| Low-level details stay out of the high-level code | Hard to add later if the two dimensions are tangled |
+| Each side can be tested with a fake of the other | The shared interface must suit every implementation |
+
+## Related patterns
+
+- [Adapter](/design-patterns/structural/adapter) makes existing, mismatched classes work together. Bridge is planned, so both sides are designed to fit.
+- [Strategy](/design-patterns/behavioral/strategy) also delegates to an object behind an interface. It swaps one algorithm, while Bridge splits a whole class into two hierarchies that both grow.
+- [Abstract Factory](/design-patterns/creational/abstract-factory) can create matching pairs when only some abstractions work with some implementations.
+- [Template Method](/design-patterns/behavioral/template-method) often appears inside the abstraction. Here `bill()` is fixed, and subclasses fill in `amountDue()`.
+
+## Quick recall
+
+<Recall q="Which symptom suggests Bridge?">
+
+Subclasses that cover every combination of two independent choices, so each new option on one side needs several new classes.
+
+</Recall>
+
+<Recall q="What do abstraction and implementation mean in this pattern?">
+
+The abstraction is the high-level logic that clients call. The implementation is the low-level work it delegates to. They are separate hierarchies, not an interface and the class that implements it.
+
+</Recall>
+
+<Recall q="How is Bridge different from Adapter?">
+
+Bridge is designed up front to let two sides vary. Adapter is added afterwards to make existing classes fit.
+
+</Recall>
+
+<Recall q="With four plans and three providers, how many classes do inheritance and Bridge need?">
+
+One class per combination needs twelve. Bridge needs seven, plus the base abstraction and the implementation interface.
+
+</Recall>

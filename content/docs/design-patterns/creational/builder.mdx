@@ -1,0 +1,258 @@
+---
+title: Builder
+description: Collect the parts of a complex object step by step, then check them and create the finished object in one go.
+icon: Hammer
+level: beginner
+related:
+  - /design-patterns/creational/abstract-factory
+  - /design-patterns/creational/prototype
+  - /design-patterns/structural/composite
+---
+
+## Intent
+
+Builder moves the construction of a complex object into a separate object with one method per step. The same steps can then produce different results.
+
+## Problem
+
+A sales tool lets users define reports. A report has a title and columns, and may have filters, a grouping, a sort order and a row limit.
+
+With everything in the constructor, a call looks like this:
+
+```php
+new Report('Revenue', ['region', 'revenue'], [], 'region', null, false, 100);
+```
+
+You can't tell what `null` and `false` mean without opening the class. Named arguments help with that, but not with the rest. Some parts are collected in a loop or only under a condition, so the caller has to gather them in loose variables first. Some rules span several parts: you can only group by a column that is in the report. And every screen that makes a monthly report repeats the same list of arguments.
+
+Setters on the report itself are no better. The report would be half finished between calls, and anyone could change it later.
+
+## Solution
+
+Put the collecting in a separate class, the builder. It has a method for each part, and holds the values until you ask for the result.
+
+`build()` is the last step. It checks the rules that involve several parts, then creates the report. The report itself can be immutable, because it is complete from the start.
+
+If certain combinations come back often, put those calls in a class of their own. That class is called a director. It knows which steps to run, and the builder knows how to run them.
+
+## Real-world analogy
+
+You book a trip on a travel site. You pick a flight, maybe add a hotel, maybe a rental car, in any order. The site keeps your choices in a draft. Only when you press confirm does it check that the dates fit and issue one finished booking.
+
+## Structure
+
+```mermaid
+classDiagram
+  class ReportPresets {
+    +topRegions(ReportBuilder) Report
+  }
+  class ReportBuilder {
+    -list columns
+    -list filters
+    +columns(string...) self
+    +where(string) self
+    +groupBy(string) self
+    +limit(int) self
+    +build() Report
+  }
+  class Report {
+    +string title
+    +list columns
+    +list filters
+    +string groupBy
+    +int limit
+  }
+  ReportPresets ..> ReportBuilder : runs steps on
+  ReportBuilder ..> Report : creates
+```
+
+- **Builder** (`ReportBuilder`) has a method per part and a `build()` that returns the result.
+- **Product** (`Report`) is the finished object.
+- **Director** (`ReportPresets`) runs a known series of steps. It is optional.
+- **The client** creates the builder and either calls the steps or hands it to the director.
+
+In the classic form there is a builder interface with several builders behind it. One could create the report and another its documentation, from the same steps. With a single product, one concrete builder is enough.
+
+## PHP example
+
+Each step returns `$this`, so calls can be chained. `build()` rejects a grouping on a column that isn't in the report.
+
+```php title="report-builder.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Report
+{
+    /**
+     * @param list<string> $columns
+     * @param list<string> $filters
+     */
+    public function __construct(
+        public string $title,
+        public array $columns,
+        public array $filters,
+        public ?string $groupBy,
+        public ?int $limit,
+    ) {}
+
+    public function describe(): string
+    {
+        return sprintf(
+            '%s: %s | filters: %s | group: %s | limit: %s',
+            $this->title,
+            implode(', ', $this->columns),
+            implode(' and ', $this->filters) ?: 'none',
+            $this->groupBy ?? 'none',
+            $this->limit ?? 'none',
+        );
+    }
+}
+
+final class ReportBuilder
+{
+    /** @var list<string> */
+    private array $columns = [];
+
+    /** @var list<string> */
+    private array $filters = [];
+
+    private ?string $groupBy = null;
+    private ?int $limit = null;
+
+    public function __construct(private readonly string $title) {}
+
+    public function columns(string ...$columns): self
+    {
+        $this->columns = [...$this->columns, ...array_values($columns)];
+
+        return $this;
+    }
+
+    public function where(string $filter): self
+    {
+        $this->filters[] = $filter;
+
+        return $this;
+    }
+
+    public function groupBy(string $column): self
+    {
+        $this->groupBy = $column;
+
+        return $this;
+    }
+
+    public function limit(int $rows): self
+    {
+        $this->limit = $rows;
+
+        return $this;
+    }
+
+    public function build(): Report
+    {
+        if ($this->columns === []) {
+            throw new LogicException('A report needs at least one column.');
+        }
+        if ($this->groupBy !== null && !in_array($this->groupBy, $this->columns, true)) {
+            throw new LogicException("Cannot group by {$this->groupBy}: it is not a column.");
+        }
+
+        return new Report($this->title, $this->columns, $this->filters, $this->groupBy, $this->limit);
+    }
+}
+
+final class ReportPresets
+{
+    public function topRegions(ReportBuilder $builder): Report
+    {
+        return $builder
+            ->columns('region', 'revenue')
+            ->groupBy('region')
+            ->limit(5)
+            ->build();
+    }
+}
+
+$builder = (new ReportBuilder('Open orders'))->columns('order', 'customer');
+foreach (['status = open', 'total > 1000'] as $filter) {
+    $builder->where($filter);
+}
+echo $builder->build()->describe(), "\n";
+
+echo (new ReportPresets())->topRegions(new ReportBuilder('Top regions'))->describe(), "\n";
+
+try {
+    (new ReportBuilder('Broken'))->columns('order')->groupBy('region')->build();
+} catch (LogicException $exception) {
+    echo $exception->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+Open orders: order, customer | filters: status = open and total > 1000 | group: none | limit: none
+Top regions: region, revenue | filters: none | group: region | limit: 5
+Cannot group by region: it is not a column.
+```
+
+## When to use
+
+- An object has many optional parts, and callers use different combinations.
+- The parts arrive one at a time, from a loop, a form or a parser.
+- Rules span several parts and must hold before the object exists.
+- The same construction steps should produce different representations.
+- Tests need many slightly different objects with sensible defaults.
+
+Skip it when the constructor has a handful of parameters. PHP's named arguments and default values already make such a call readable, and you keep the engine's check for missing arguments.
+
+## How to implement
+
+1. List the parts of the object and mark which ones are required.
+2. Create the builder. Take the required parts in its constructor and give the others a default.
+3. Add one method per optional part, and return `$this` from each.
+4. Add `build()`. Check the rules that span parts there, then create the product.
+5. Make the product immutable, so the builder is the only place where it is unfinished.
+6. Decide what a second `build()` does. Use a new builder per product unless you need reuse.
+7. Move combinations that repeat into a director.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Calls read as a list of named steps | An extra class that repeats the product's fields |
+| The product is complete and valid once it exists | A forgotten step shows up at run time, not in static analysis |
+| Parts can be added conditionally or in a loop | A reused builder can leak parts into the next product |
+
+## Related patterns
+
+- [Abstract Factory](/design-patterns/creational/abstract-factory) returns a product from a single call and guards which products go together. Builder takes several calls to make one product.
+- [Prototype](/design-patterns/creational/prototype) starts from a finished example and changes it. That is shorter when most objects are near copies of each other.
+- [Composite](/design-patterns/structural/composite) trees are awkward to put together by hand. A builder can hide the nesting.
+- [Decorator](/design-patterns/structural/decorator) also adds things in steps, but wraps a working object. A builder's object doesn't exist until the end.
+
+## Quick recall
+
+<Recall q="Why validate in build() instead of in each step?">
+
+Rules that span several parts can only be checked when all parts are known. Checking earlier would force callers into a fixed order of steps.
+
+</Recall>
+
+<Recall q="What does the director do, and do you always need one?">
+
+It runs a fixed series of steps on a builder to make a common configuration. It is optional: the client can call the steps itself.
+
+</Recall>
+
+<Recall q="Is every fluent interface a builder?">
+
+No. Chained calls are a style. A builder collects parts and creates a separate object at the end.
+
+</Recall>
+
+<Recall q="Which PHP feature often makes a builder unnecessary?">
+
+Named arguments with default values. They make a constructor with optional parameters readable without an extra class.
+
+</Recall>

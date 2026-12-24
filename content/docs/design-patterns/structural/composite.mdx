@@ -1,0 +1,236 @@
+---
+title: Composite
+description: Build objects into a tree and give single items and groups the same interface, so callers can treat both alike.
+icon: ListTree
+level: intermediate
+related:
+  - /design-patterns/behavioral/iterator
+  - /design-patterns/behavioral/visitor
+  - /design-patterns/structural/decorator
+---
+
+## Intent
+
+Composite arranges objects into a tree that represents part and whole. A single object and a group of objects share one interface, so client code handles them the same way.
+
+## Problem
+
+A finance team plans a yearly budget. A department has budget lines such as rent and licences. It also has teams, each with its own lines, and a team can have sub-teams.
+
+The code that adds it all up has to check what it is looking at:
+
+```php
+foreach ($department->items as $item) {
+    if ($item instanceof BudgetLine) {
+        $total += $item->amount;
+    } elseif ($item instanceof Team) {
+        foreach ($item->lines as $line) {
+            // ... and sub-teams?
+        }
+    }
+}
+```
+
+The loop knows the exact shape of the company. Add a level and it breaks. The export, the approval screen and the forecast each need the same checks.
+
+## Solution
+
+Ask every item the same question: what is your total? Put that in an interface which both a line and a department implement.
+
+A line returns its own amount. A department asks each of its children for a total and adds the answers. It doesn't check whether a child is a line or another department, because both can answer.
+
+The recursion now lives in the tree. The client makes one call on any node, however deep the tree goes.
+
+## Real-world analogy
+
+A head office asks its regional managers how many people they employ. Each manager asks the branches, each branch counts its own staff, and the numbers are added up on the way back. Head office never needs to know how many branches there are.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Budget {
+    <<interface>>
+    +name() string
+    +total() int
+  }
+  class BudgetLine {
+    -string name
+    -int amount
+    +name() string
+    +total() int
+  }
+  class Department {
+    -Budget[] items
+    +add(Budget) Department
+    +name() string
+    +total() int
+  }
+  Budget <|.. BudgetLine
+  Budget <|.. Department
+  Department o--> "0..*" Budget : items
+```
+
+- **Component** (`Budget`) is the interface shared by single items and groups.
+- **Leaf** (`BudgetLine`) has no children and does the real work.
+- **Composite** (`Department`) holds children and combines their results.
+- **The client** calls the component interface and ignores which kind it has.
+
+`add()` is on the composite only, so nobody can add a child to a line. The other option is to declare `add()` on the component. Clients then never need to know the type, but a leaf has to reject the call.
+
+## PHP example
+
+Amounts are in whole euros. `largest()` works on any department, whatever its children are.
+
+```php title="budget.php"
+<?php
+
+declare(strict_types=1);
+
+interface Budget
+{
+    public function name(): string;
+
+    public function total(): int;
+}
+
+final readonly class BudgetLine implements Budget
+{
+    public function __construct(
+        private string $name,
+        private int $amount,
+    ) {}
+
+    public function name(): string
+    {
+        return $this->name;
+    }
+
+    public function total(): int
+    {
+        return $this->amount;
+    }
+}
+
+final class Department implements Budget
+{
+    /** @var list<Budget> */
+    private array $items = [];
+
+    public function __construct(private readonly string $name) {}
+
+    public function add(Budget $item): self
+    {
+        $this->items[] = $item;
+
+        return $this;
+    }
+
+    public function name(): string
+    {
+        return $this->name;
+    }
+
+    public function total(): int
+    {
+        return array_sum(array_map(fn (Budget $item): int => $item->total(), $this->items));
+    }
+
+    public function largest(): ?Budget
+    {
+        $items = $this->items;
+        usort($items, fn (Budget $a, Budget $b): int => $b->total() <=> $a->total());
+
+        return $items[0] ?? null;
+    }
+}
+
+function report(Budget $budget): void
+{
+    echo $budget->name(), ': ', $budget->total(), "\n";
+}
+
+$support = (new Department('Support'))
+    ->add(new BudgetLine('Help desk licences', 6000))
+    ->add(new BudgetLine('Training', 2500));
+
+$rent = new BudgetLine('Rent', 7200);
+
+$operations = (new Department('Operations'))
+    ->add($rent)
+    ->add($support)
+    ->add(new Department('Night shift'));
+
+report($rent);
+report($support);
+report($operations);
+
+echo 'Largest item in Operations: ', $operations->largest()?->name(), "\n";
+```
+
+```text title="Output"
+Rent: 7200
+Support: 8500
+Operations: 15700
+Largest item in Operations: Support
+```
+
+## When to use
+
+- Your data is a tree: departments, menus, categories, bills of materials, nested rules.
+- Clients should run the same operation on one item or on a whole group.
+- Groups can contain other groups, to any depth.
+
+Skip it when the nesting is fixed at one level. An invoice with a list of lines is fine as a plain collection. Skip it too when leaves and groups have little in common, because the shared interface would be forced.
+
+## How to implement
+
+1. Check that the model really is a tree, and name the leaves and the groups.
+2. Declare an interface with the operations that make sense for both.
+3. Write the leaf classes, which answer from their own data.
+4. Write the composite, with a list of children typed as the interface.
+5. Implement each operation in the composite by calling the children and combining the results.
+6. Decide where `add()` and `remove()` belong: on the composite for type safety, or on the component for uniformity.
+
+Prevent cycles if users can move nodes. A department placed inside its own sub-team makes the recursion endless.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Clients use one interface for items and groups | A shared interface can become too general |
+| New leaf and group types fit in without client changes | It's hard to restrict which children a group may hold |
+| Recursion is written once, inside the tree | Large trees are costly to walk again on every call |
+
+## Related patterns
+
+- [Decorator](/design-patterns/structural/decorator) is also recursive, but it wraps exactly one object and adds behaviour. Composite holds many children and combines their results.
+- [Iterator](/design-patterns/behavioral/iterator) walks the tree without exposing how it is stored.
+- [Visitor](/design-patterns/behavioral/visitor) adds new operations to a tree without changing its node classes.
+- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) can use the tree by passing a request from a node up to its parents.
+
+## Quick recall
+
+<Recall q="What lets a client treat a leaf and a group the same way?">
+
+Both implement the same component interface. The client calls it without checking the type.
+
+</Recall>
+
+<Recall q="How does a composite answer a call such as total()?">
+
+It calls the same method on each child and combines the results. Children that are composites do the same, down to the leaves.
+
+</Recall>
+
+<Recall q="What do you trade when you declare add() on the component interface?">
+
+Clients can treat every node the same way, but leaves get a method that makes no sense for them. You lose type safety to gain uniformity.
+
+</Recall>
+
+<Recall q="How does Composite differ from Decorator?">
+
+A composite has any number of children and combines their results. A decorator wraps one object and adds behaviour to it.
+
+</Recall>

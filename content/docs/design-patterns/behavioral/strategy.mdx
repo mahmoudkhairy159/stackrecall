@@ -1,0 +1,217 @@
+---
+title: Strategy
+description: Put each way of doing a job in its own class, so you can swap one for another without touching the code that uses it.
+icon: Route
+level: beginner
+related:
+  - /design-patterns/behavioral/state
+  - /design-patterns/behavioral/template-method
+  - /design-patterns/structural/decorator
+---
+
+## Intent
+
+Strategy turns a family of interchangeable algorithms into separate classes behind one interface. The object that needs the work done holds one of them and delegates to it.
+
+## Problem
+
+A checkout calculates shipping. It starts with a flat fee. Then the shop adds a rate based on weight, then free shipping over a certain total, then a courier with its own price table.
+
+Each rule lands in the same method:
+
+```php
+if ($method === 'flat') {
+    // ...
+} elseif ($method === 'weight') {
+    // ...
+} elseif ($method === 'free_over') {
+    // ...
+}
+```
+
+The method grows with every new rule. A change to one rule can break another, you can't test a rule alone, and two developers adding couriers edit the same lines.
+
+## Solution
+
+Notice what varies: only the calculation. Move each calculation into its own class, and give them all the same interface.
+
+The checkout keeps a reference to that interface. It doesn't know which rule it has, only that it can ask for a cost. Whoever creates the checkout picks the rule.
+
+A new courier is now a new class. The checkout and the existing rules stay as they are.
+
+## Real-world analogy
+
+You need to get to the airport. You can take a bus, a taxi or your bike. Each gets you there, with a different price and time, and you choose by budget and hurry. The trip has the same goal whichever you pick.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Checkout {
+    -ShippingStrategy shipping
+    +useShipping(ShippingStrategy)
+    +total(Order) int
+  }
+  class ShippingStrategy {
+    <<interface>>
+    +cost(Order) int
+  }
+  class FlatRate
+  class WeightBased
+  class FreeOver
+  Checkout o--> ShippingStrategy
+  ShippingStrategy <|.. FlatRate
+  ShippingStrategy <|.. WeightBased
+  ShippingStrategy <|.. FreeOver
+```
+
+- **Context** (`Checkout`) holds a strategy and delegates to it.
+- **Strategy** (`ShippingStrategy`) is the interface every algorithm shares.
+- **Concrete strategies** (`FlatRate` and the others) each implement one algorithm.
+- **The client** creates a strategy and hands it to the context.
+
+## PHP example
+
+`FreeOver` wraps another strategy, so "free over 100, otherwise by weight" needs no new rule. Amounts are in cents.
+
+```php title="shipping.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Order
+{
+    public function __construct(
+        public int $subtotal,
+        public int $weightInGrams,
+    ) {}
+}
+
+interface ShippingStrategy
+{
+    public function cost(Order $order): int;
+}
+
+final readonly class FlatRate implements ShippingStrategy
+{
+    public function __construct(private int $fee) {}
+
+    public function cost(Order $order): int
+    {
+        return $this->fee;
+    }
+}
+
+final readonly class WeightBased implements ShippingStrategy
+{
+    public function __construct(private int $feePerKilo) {}
+
+    public function cost(Order $order): int
+    {
+        return (int) ceil($order->weightInGrams / 1000) * $this->feePerKilo;
+    }
+}
+
+final readonly class FreeOver implements ShippingStrategy
+{
+    public function __construct(
+        private int $threshold,
+        private ShippingStrategy $otherwise,
+    ) {}
+
+    public function cost(Order $order): int
+    {
+        return $order->subtotal >= $this->threshold ? 0 : $this->otherwise->cost($order);
+    }
+}
+
+final class Checkout
+{
+    public function __construct(private ShippingStrategy $shipping) {}
+
+    public function useShipping(ShippingStrategy $shipping): void
+    {
+        $this->shipping = $shipping;
+    }
+
+    public function total(Order $order): int
+    {
+        return $order->subtotal + $this->shipping->cost($order);
+    }
+}
+
+$order = new Order(subtotal: 8000, weightInGrams: 2300);
+$checkout = new Checkout(new FlatRate(500));
+echo 'Flat rate: ', $checkout->total($order), "\n";
+
+$checkout->useShipping(new WeightBased(300));
+echo 'By weight: ', $checkout->total($order), "\n";
+
+$checkout->useShipping(new FreeOver(5000, new WeightBased(300)));
+echo 'Free over 5000: ', $checkout->total($order), "\n";
+```
+
+```text title="Output"
+Flat rate: 8500
+By weight: 8900
+Free over 5000: 8000
+```
+
+## When to use
+
+- You have several ways to do one job and choose between them at run time.
+- A class has a long conditional where every branch is a variant of the same step.
+- Several classes are identical except for one piece of behaviour.
+- You want to test an algorithm without building the object that uses it.
+
+Skip it when there are two variants that rarely change. A plain `if`, or passing a closure, is easier to read.
+
+## How to implement
+
+1. Find the step that varies, and write down what it needs and what it returns.
+2. Declare an interface with that one method.
+3. Move each branch into a class that implements the interface.
+4. Give the context a property for the interface, set through the constructor.
+5. Replace the conditional with a call to the strategy.
+6. Move the choice of strategy out to the client, a factory or your container.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| New variants don't touch existing code | More classes to name and navigate |
+| Each algorithm can be tested alone | Clients must know how the strategies differ |
+| You can swap behaviour at run time | One shared interface may pass data that some strategies ignore |
+
+## Related patterns
+
+- [State](/design-patterns/behavioral/state) has almost the same structure. State objects may switch the context to another state. Strategies don't know about each other, and the client chooses.
+- [Template Method](/design-patterns/behavioral/template-method) varies steps through inheritance, fixed when the class is written. Strategy uses composition, so the choice can change at run time.
+- [Decorator](/design-patterns/structural/decorator) adds behaviour around an object. Strategy replaces the behaviour inside it.
+- [Command](/design-patterns/behavioral/command) also puts behaviour in an object, but to queue, log or undo a request rather than to choose how a job is done.
+
+## Quick recall
+
+<Recall q="Which code smell most often points to Strategy?">
+
+A conditional that picks between variants of the same operation and grows each time a variant is added.
+
+</Recall>
+
+<Recall q="Who chooses the concrete strategy?">
+
+The client, or a factory or container acting for it. The context only knows the interface.
+
+</Recall>
+
+<Recall q="Strategy and State look the same in a class diagram. What is the difference?">
+
+States know about transitions and can move the context to another state. Strategies are independent of each other, and the choice comes from outside.
+
+</Recall>
+
+<Recall q="When is Strategy more than you need?">
+
+When there are only a couple of variants that rarely change. A simple condition or a closure does the job with less code.
+
+</Recall>

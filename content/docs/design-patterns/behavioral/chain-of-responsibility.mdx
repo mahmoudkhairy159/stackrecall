@@ -1,0 +1,224 @@
+---
+title: Chain of Responsibility
+description: Pass a request along a line of handlers until one of them deals with it, so the sender doesn't need to know which one will.
+icon: Link
+level: intermediate
+related:
+  - /design-patterns/behavioral/command
+  - /design-patterns/structural/decorator
+  - /design-patterns/structural/composite
+---
+
+## Intent
+
+Chain of Responsibility links handlers in a line and passes a request along it. Each handler either deals with the request or passes it to the next one.
+
+## Problem
+
+Staff submit expense claims. At first, the team lead approves everything. Then finance wants to see claims over 200. Then the director wants to see claims over 1000, and any claim without a receipt must be rejected at once.
+
+One method makes every decision:
+
+```php
+if (! $claim->hasReceipt) {
+    // reject
+} elseif ($claim->amount <= 20_000) {
+    // team lead
+} elseif ($claim->amount <= 100_000) {
+    // finance manager
+} else {
+    // director
+}
+```
+
+The order of the checks is buried in the code. A department with no finance manager needs a different version of the method. You can't reuse the receipt check elsewhere or test one rule without the others.
+
+## Solution
+
+Turn each check into its own object, a handler. Every handler has the same interface and a reference to the next handler.
+
+When a claim arrives, a handler asks one question: can I decide this? If it can, it answers and the claim stops there. If not, it passes the claim on.
+
+The code that submits a claim only knows the first handler. Each department links the handlers it needs, in the order it needs.
+
+## Real-world analogy
+
+You find a wallet in a shopping centre and hand it to a shop assistant. If it belongs to a customer in the shop, the assistant returns it. If not, it goes to the centre's information desk, and from there to the police. You handed it over once, and each stop either solved it or passed it on.
+
+## Structure
+
+```mermaid
+classDiagram
+  class ExpenseHandler {
+    <<abstract>>
+    -ExpenseHandler next
+    +then(ExpenseHandler) ExpenseHandler
+    +handle(Claim) string
+    #decide(Claim) string
+  }
+  class ReceiptCheck {
+    #decide(Claim) string
+  }
+  class Approver {
+    -string role
+    -int limit
+    #decide(Claim) string
+  }
+  class Client
+  Client --> ExpenseHandler : first handler
+  ExpenseHandler o--> ExpenseHandler : next
+  ExpenseHandler <|-- ReceiptCheck
+  ExpenseHandler <|-- Approver
+```
+
+- **Handler** (`ExpenseHandler`) declares `handle()`, stores the next handler and does the passing on.
+- **Concrete handlers** (`ReceiptCheck`, `Approver`) decide the claims they can and return `null` for the rest.
+- **The client** links the handlers and sends each request to the first one.
+
+## PHP example
+
+The base class owns the passing on, so a concrete handler can't forget it. If nobody decides, the end of the chain rejects the claim. Amounts are in cents.
+
+```php title="expenses.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Claim
+{
+    public function __construct(
+        public string $title,
+        public int $amount,
+        public bool $hasReceipt = true,
+    ) {}
+}
+
+abstract class ExpenseHandler
+{
+    private ?ExpenseHandler $next = null;
+
+    /** Returns the handler just added, so calls can be chained. */
+    public function then(ExpenseHandler $next): ExpenseHandler
+    {
+        return $this->next = $next;
+    }
+
+    public function handle(Claim $claim): string
+    {
+        return $this->decide($claim)
+            ?? $this->next?->handle($claim)
+            ?? 'rejected, nobody can approve this amount';
+    }
+
+    /** Returns null when this handler can't decide. */
+    abstract protected function decide(Claim $claim): ?string;
+}
+
+final class ReceiptCheck extends ExpenseHandler
+{
+    protected function decide(Claim $claim): ?string
+    {
+        return $claim->hasReceipt ? null : 'rejected, receipt missing';
+    }
+}
+
+final class Approver extends ExpenseHandler
+{
+    public function __construct(
+        private readonly string $role,
+        private readonly int $limit,
+    ) {}
+
+    protected function decide(Claim $claim): ?string
+    {
+        return $claim->amount <= $this->limit ? "approved by {$this->role}" : null;
+    }
+}
+
+$chain = new ReceiptCheck();
+$chain
+    ->then(new Approver('team lead', 20_000))
+    ->then(new Approver('finance manager', 100_000))
+    ->then(new Approver('director', 500_000));
+
+$claims = [
+    new Claim('Taxi', 4_500),
+    new Claim('Laptop', 85_000),
+    new Claim('Client dinner', 12_000, hasReceipt: false),
+    new Claim('Trade fair stand', 900_000),
+];
+
+foreach ($claims as $claim) {
+    echo $claim->title, ': ', $chain->handle($claim), "\n";
+}
+```
+
+```text title="Output"
+Taxi: approved by team lead
+Laptop: approved by finance manager
+Client dinner: rejected, receipt missing
+Trade fair stand: rejected, nobody can approve this amount
+```
+
+Keep the first handler in its own variable, as `$chain` does here. `then()` returns the handler you just added, not the start of the chain.
+
+HTTP middleware is a close relative. Each layer can stop the request or call the next one, but it can also work on the response on the way back.
+
+## When to use
+
+- Several objects could handle a request, and you only know which one at run time.
+- Checks must run in a set order, and any of them can stop the process.
+- The set of handlers or their order differs between customers, departments or environments.
+- You want to add or remove a check without editing the others.
+
+Skip it when the steps are fixed and few. A short method with early returns is easier to follow.
+
+## How to implement
+
+1. Describe the request as one object, so every handler receives the same thing.
+2. Declare the handler with a method that takes the request and returns a result.
+3. Put the reference to the next handler, and the passing on, in a base class.
+4. Move each check into its own handler. Let it signal clearly when it can't decide.
+5. Decide what happens when no handler decides: a default result or an exception.
+6. Link the handlers in one place, such as a factory or your container, and give the client the first one.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| The sender doesn't know who handles the request | A request can reach the end unhandled if you don't plan for it |
+| Each check is small and can be tested alone | It's harder to see which handler acted when you debug |
+| You can change the order or the set of handlers at run time | A wrong order can give wrong results without an error |
+
+## Related patterns
+
+- [Command](/design-patterns/behavioral/command) also separates the sender from the receiver, but a command usually has one known receiver. You can send a command object along a chain as the request.
+- [Decorator](/design-patterns/structural/decorator) has a similar linked structure. A decorator adds to the result and normally calls the object it wraps. A handler is free to stop the request.
+- [Composite](/design-patterns/structural/composite) trees often act as a chain, where a child passes a request up to its parent.
+- [Mediator](/design-patterns/behavioral/mediator) also decouples senders and receivers, through one central object instead of a line of handlers.
+
+## Quick recall
+
+<Recall q="What two choices does each handler have?">
+
+Deal with the request, or pass it to the next handler.
+
+</Recall>
+
+<Recall q="What does the sender know about the chain?">
+
+Only the first handler and its interface. It doesn't know how many handlers there are or which one will answer.
+
+</Recall>
+
+<Recall q="What must you plan for at the end of the chain?">
+
+A request that no handler dealt with. Return a default result or throw an exception, so it isn't lost silently.
+
+</Recall>
+
+<Recall q="How does a chain differ from a stack of decorators?">
+
+A handler may stop the request. A decorator adds behaviour and normally still calls the object it wraps.
+
+</Recall>

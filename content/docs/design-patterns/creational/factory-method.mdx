@@ -1,0 +1,239 @@
+---
+title: Factory Method
+description: Let a base class run the work and leave one method for subclasses to decide which object the work uses.
+icon: Factory
+level: beginner
+related:
+  - /design-patterns/creational/abstract-factory
+  - /design-patterns/behavioral/template-method
+  - /design-patterns/creational/prototype
+---
+
+## Intent
+
+Factory Method declares a method for creating an object and lets subclasses decide which class to create. The code that uses the object depends only on its interface.
+
+## Problem
+
+An accounting app imports bank statements. The first bank sends CSV, so the import creates a CSV parser and then does the real work: drop empty transactions, count the rest and add them up.
+
+A second bank sends fixed-width text. The import now has to pick a parser:
+
+```php
+public function run(string $raw, string $bank): string
+{
+    $parser = match ($bank) {
+        'northbank' => new CsvParser(),
+        'harbour' => new FixedWidthParser(),
+    };
+
+    // ...the same counting and totals for every bank
+}
+```
+
+The import knows every parser by name. Each new bank changes a class whose main job, the counting and totals, didn't change. If a bank also needs its own validation, a second `match` appears next to the first.
+
+## Solution
+
+Separate the steps that stay the same from the one that varies: creating the parser.
+
+The base class keeps the import steps. Where it used to write `new CsvParser()`, it calls its own method, `createParser()`. That method is the factory method. Each bank gets a subclass that overrides it and returns the right parser.
+
+The import steps only see the `StatementParser` interface. A new bank is a new subclass and, if its format is new, a new parser.
+
+## Real-world analogy
+
+A chain of clinics uses one appointment procedure: check in, see a specialist, get a summary. Every branch follows it. The procedure says "call the specialist", and each branch decides who that is. The skin clinic sends a dermatologist, the eye clinic an optometrist.
+
+## Structure
+
+```mermaid
+classDiagram
+  class StatementImport {
+    <<abstract>>
+    +run(string raw) string
+    #createParser()* StatementParser
+  }
+  class NorthbankImport {
+    #createParser() StatementParser
+  }
+  class HarbourImport {
+    #createParser() StatementParser
+  }
+  class StatementParser {
+    <<interface>>
+    +parse(string raw) array
+  }
+  class CsvParser
+  class FixedWidthParser
+  StatementImport <|-- NorthbankImport
+  StatementImport <|-- HarbourImport
+  StatementImport ..> StatementParser : uses
+  StatementParser <|.. CsvParser
+  StatementParser <|.. FixedWidthParser
+  NorthbankImport ..> CsvParser : creates
+  HarbourImport ..> FixedWidthParser : creates
+```
+
+- **Creator** (`StatementImport`) holds the shared work and declares the factory method.
+- **Concrete creators** (`NorthbankImport`, `HarbourImport`) override the factory method.
+- **Product** (`StatementParser`) is the interface the creator works with.
+- **Concrete products** (`CsvParser`, `FixedWidthParser`) are the objects that get created.
+
+The factory method may be abstract, as here, or have a default that subclasses can override.
+
+## PHP example
+
+Both imports share `run()`. Only the parser differs. Amounts are in cents.
+
+```php title="statement-import.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Transaction
+{
+    public function __construct(
+        public string $reference,
+        public int $amount,
+    ) {}
+}
+
+interface StatementParser
+{
+    /** @return list<Transaction> */
+    public function parse(string $raw): array;
+}
+
+final class CsvParser implements StatementParser
+{
+    public function parse(string $raw): array
+    {
+        $transactions = [];
+        foreach (explode("\n", trim($raw)) as $line) {
+            [$reference, $amount] = explode(',', $line);
+            $transactions[] = new Transaction($reference, (int) $amount);
+        }
+
+        return $transactions;
+    }
+}
+
+final class FixedWidthParser implements StatementParser
+{
+    public function parse(string $raw): array
+    {
+        $transactions = [];
+        foreach (explode("\n", trim($raw)) as $line) {
+            $transactions[] = new Transaction(
+                reference: rtrim(substr($line, 0, 8)),
+                amount: (int) substr($line, 8),
+            );
+        }
+
+        return $transactions;
+    }
+}
+
+abstract class StatementImport
+{
+    public function run(string $raw): string
+    {
+        $transactions = array_filter(
+            $this->createParser()->parse($raw),
+            fn (Transaction $transaction): bool => $transaction->amount !== 0,
+        );
+        $total = array_sum(array_column($transactions, 'amount'));
+
+        return sprintf('%d transactions, total %d', count($transactions), $total);
+    }
+
+    abstract protected function createParser(): StatementParser;
+}
+
+final class NorthbankImport extends StatementImport
+{
+    protected function createParser(): StatementParser
+    {
+        return new CsvParser();
+    }
+}
+
+final class HarbourImport extends StatementImport
+{
+    protected function createParser(): StatementParser
+    {
+        return new FixedWidthParser();
+    }
+}
+
+$csv = "INV-201,12000\nFEE,-350\nNOTE,0";
+$fixedWidth = "INV-202 00004500\nINV-203 00000990";
+
+echo 'Northbank: ', (new NorthbankImport())->run($csv), "\n";
+echo 'Harbour: ', (new HarbourImport())->run($fixedWidth), "\n";
+```
+
+```text title="Output"
+Northbank: 2 transactions, total 11650
+Harbour: 2 transactions, total 5490
+```
+
+## When to use
+
+- A class has a fixed procedure, but one object used in it depends on the variant.
+- You write a framework or library, and its users must plug in their own classes.
+- Subclasses already exist for other reasons, and each needs its own collaborator.
+- You want tests to override one method and return a fake.
+
+Skip it when creation is the only thing that varies. Pass the object in through the constructor instead. That needs no subclass, and `new StatementImport(new CsvParser())` is easier to follow.
+
+## How to implement
+
+1. Give the objects you create a common interface.
+2. In the class that uses them, move the `new` expression into its own method, with the interface as return type.
+3. Make that method abstract, or let it return a sensible default.
+4. Create a subclass for each variant and override the method.
+5. Remove the conditional that used to pick the class.
+6. Choose the subclass once, where the application is put together.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| The shared procedure doesn't name concrete classes | Every variant needs a subclass, even for one line |
+| A new variant doesn't touch the existing ones | Creators and products grow as two parallel hierarchies |
+| Creation of each product lives in one place | PHP allows one parent class, so this uses up the inheritance slot |
+
+## Related patterns
+
+- [Abstract Factory](/design-patterns/creational/abstract-factory) creates several products that belong together. Its methods are often factory methods, but the client holds the factory as an object instead of inheriting from it.
+- [Template Method](/design-patterns/behavioral/template-method) fixes the order of steps and lets subclasses fill them in. A factory method is often one of those steps, the one that creates something.
+- [Prototype](/design-patterns/creational/prototype) also hides the concrete class, but copies an existing object and needs no creator subclass.
+- [Strategy](/design-patterns/behavioral/strategy) is the composition route: hand the varying object to the class instead of having a subclass create it.
+
+## Quick recall
+
+<Recall q="What does a subclass decide in Factory Method?">
+
+Which concrete product gets created. The rest of the procedure stays in the base class.
+
+</Recall>
+
+<Recall q="Is a static create() method with a match inside the Factory Method pattern?">
+
+No. That is usually called a simple factory. Factory Method relies on overriding: a subclass changes which object is created.
+
+</Recall>
+
+<Recall q="Why should the factory method return an interface?">
+
+So the base class works with any product. If it returned a concrete class, the shared code would be tied to that class again.
+
+</Recall>
+
+<Recall q="When is passing the object through the constructor better?">
+
+When only the created object varies. Injection gives the same freedom without a subclass per variant.
+
+</Recall>

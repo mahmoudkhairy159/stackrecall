@@ -1,0 +1,265 @@
+---
+title: Template Method
+description: Fix the order of the steps in a base class, and let subclasses fill in the steps that differ.
+icon: ListOrdered
+level: beginner
+related:
+  - /design-patterns/behavioral/strategy
+  - /design-patterns/creational/factory-method
+---
+
+## Intent
+
+Template Method defines the outline of an algorithm in a base class. Subclasses supply some of the steps, but can't change their order.
+
+## Problem
+
+A finance team pays suppliers by uploading a payment file to the bank. The first bank wants comma-separated lines. A second bank wants fixed-width records and a closing line with totals.
+
+The second exporter starts as a copy of the first:
+
+```php
+final class HarbourFile
+{
+    public function build(array $payments): string
+    {
+        // reject an empty batch, same as the other bank
+        // write a header, different
+        // write a line for each payment, different
+        // join the lines, same
+    }
+}
+```
+
+The copies drift apart. Someone adds a check for negative amounts to one exporter and forgets the other. With a third bank, there are three places to fix each bug.
+
+## Solution
+
+The process is the same for every bank: check the batch, write a header, write the lines, write a closing line, join it all. Only the format of some steps varies.
+
+Put the process in one method of an abstract class, and let it call a method for each step. Shared steps are written once, in the base class. Steps that differ are abstract, so each subclass has to provide them. Optional steps get a default that a subclass may override. These are called hooks.
+
+Mark the main method `final`. A new bank can then change how a line looks, but can't skip the checks.
+
+## Real-world analogy
+
+Every driving test follows the same plan: check the papers, test the eyesight, drive a route, give the result. Each test centre picks its own route. No centre may give the result before the drive.
+
+## Structure
+
+```mermaid
+classDiagram
+  class PaymentFile {
+    <<abstract>>
+    +build(payments) string
+    -check(payments)
+    #header()* string
+    #line(Payment)* string
+    #trailer(payments) string
+  }
+  class NorthbankFile {
+    #header() string
+    #line(Payment) string
+  }
+  class HarbourFile {
+    #header() string
+    #line(Payment) string
+    #trailer(payments) string
+  }
+  PaymentFile <|-- NorthbankFile
+  PaymentFile <|-- HarbourFile
+```
+
+- **Abstract class** (`PaymentFile`) holds the template method and the shared steps.
+- **Template method** (`build`) calls the steps in a fixed order.
+- **Abstract steps** (`header`, `line`) must be written by every subclass.
+- **Hook** (`trailer`) has a default, and a subclass may override it.
+- **Concrete classes** (`NorthbankFile`, `HarbourFile`) fill in the steps for one bank.
+
+## PHP example
+
+`check()` is private and `build()` is final, so no subclass can weaken the checks. Amounts are in cents.
+
+```php title="payment-file.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class Payment
+{
+    public function __construct(
+        public string $reference,
+        public string $account,
+        public int $amount,
+    ) {}
+}
+
+abstract class PaymentFile
+{
+    /** @param list<Payment> $payments */
+    final public function build(array $payments): string
+    {
+        $this->check($payments);
+
+        $lines = [$this->header()];
+        foreach ($payments as $payment) {
+            $lines[] = $this->line($payment);
+        }
+
+        $trailer = $this->trailer($payments);
+        if ($trailer !== null) {
+            $lines[] = $trailer;
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    abstract protected function header(): string;
+
+    abstract protected function line(Payment $payment): string;
+
+    /**
+     * Hook: override it when the bank expects a closing line.
+     *
+     * @param list<Payment> $payments
+     */
+    protected function trailer(array $payments): ?string
+    {
+        return null;
+    }
+
+    /** @param list<Payment> $payments */
+    private function check(array $payments): void
+    {
+        if ($payments === []) {
+            throw new InvalidArgumentException('The batch has no payments');
+        }
+
+        foreach ($payments as $payment) {
+            if ($payment->amount <= 0) {
+                throw new InvalidArgumentException("{$payment->reference} has no valid amount");
+            }
+        }
+    }
+}
+
+final class NorthbankFile extends PaymentFile
+{
+    protected function header(): string
+    {
+        return 'reference,account,amount';
+    }
+
+    protected function line(Payment $payment): string
+    {
+        return "{$payment->reference},{$payment->account},{$payment->amount}";
+    }
+}
+
+final class HarbourFile extends PaymentFile
+{
+    protected function header(): string
+    {
+        return 'H SUPPLIERS';
+    }
+
+    protected function line(Payment $payment): string
+    {
+        return sprintf('P %-8s%s%010d', $payment->reference, $payment->account, $payment->amount);
+    }
+
+    protected function trailer(array $payments): string
+    {
+        $total = array_sum(array_map(fn (Payment $p): int => $p->amount, $payments));
+
+        return sprintf('T %04d%010d', count($payments), $total);
+    }
+}
+
+$payments = [
+    new Payment('INV-71', 'AC1001', 25000),
+    new Payment('INV-72', 'AC2002', 7550),
+];
+
+echo "Northbank\n", (new NorthbankFile())->build($payments), "\n";
+echo "Harbour\n", (new HarbourFile())->build($payments), "\n";
+
+try {
+    (new HarbourFile())->build([new Payment('INV-73', 'AC3003', 0)]);
+} catch (InvalidArgumentException $e) {
+    echo 'Rejected: ', $e->getMessage(), "\n";
+}
+```
+
+```text title="Output"
+Northbank
+reference,account,amount
+INV-71,AC1001,25000
+INV-72,AC2002,7550
+
+Harbour
+H SUPPLIERS
+P INV-71  AC10010000025000
+P INV-72  AC20020000007550
+T 00020000032550
+
+Rejected: INV-73 has no valid amount
+```
+
+## When to use
+
+- Several classes run the same process and differ only in some steps.
+- The order of the steps matters and must not be changed.
+- Checks, logging or clean-up must always run around a step that varies.
+- A framework or package wants to offer fixed points where users add their own code.
+
+Skip it when the steps need to be combined freely or chosen at run time. Inheritance gives you one fixed combination per class. Pass the varying parts in as objects instead.
+
+## How to implement
+
+1. Compare the similar classes and write down the steps they share, in order.
+2. Create an abstract class with one public method that calls those steps. Make it `final`.
+3. Move the steps that are identical into the base class. Make them private if nobody should change them.
+4. Declare the steps that differ as abstract protected methods.
+5. Add hooks with a default for optional steps. Keep them few.
+6. Write a subclass for each variant.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| The process is written once | Each variant is tied to the base class |
+| Subclasses can't break the order of the steps | A variant can't be swapped inside a living object |
+| It is clear which steps a new variant must supply | Many steps and hooks make the flow hard to follow |
+
+## Related patterns
+
+- [Strategy](/design-patterns/behavioral/strategy) solves a similar problem with composition. A strategy replaces a whole algorithm and can be changed at run time. Template Method varies steps through inheritance, fixed when the class is written.
+- [Factory Method](/design-patterns/creational/factory-method) is often one of the steps: a method that subclasses override to decide which object to create.
+- [Builder](/design-patterns/creational/builder) also works in steps, but to put an object together. The steps are called from outside, not from a base class.
+
+## Quick recall
+
+<Recall q="Why is the template method usually final?">
+
+So subclasses can change the steps but not their order, and can't skip shared steps such as checks.
+
+</Recall>
+
+<Recall q="What is the difference between an abstract step and a hook?">
+
+A subclass must implement an abstract step. A hook already has a default, often one that does nothing, and overriding it is optional.
+
+</Recall>
+
+<Recall q="How does Template Method differ from Strategy?">
+
+Template Method uses inheritance and varies some steps of a fixed process. Strategy uses composition and swaps a whole algorithm, also at run time.
+
+</Recall>
+
+<Recall q="Who calls whom in this pattern?">
+
+The base class calls the methods of the subclass. The subclass fills in steps and doesn't control the flow.
+
+</Recall>

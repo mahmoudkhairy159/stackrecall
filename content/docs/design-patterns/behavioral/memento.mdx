@@ -1,0 +1,272 @@
+---
+title: Memento
+description: Save an object's state so you can restore it later, without exposing its internals to the code that keeps the copy.
+icon: FileClock
+level: intermediate
+related:
+  - /design-patterns/behavioral/command
+  - /design-patterns/creational/prototype
+  - /design-patterns/behavioral/state
+---
+
+## Intent
+
+Memento captures an object's state in a separate object, so the state can be restored later. The code that stores the copy doesn't look inside it.
+
+## Problem
+
+A sales team prepares quotes. During a negotiation, a salesperson adds a discount, then a training day, then wants to go back to the version from this morning.
+
+The first attempt copies the fields from outside:
+
+```php
+$saved = [
+    'lines' => $quote->lines,
+    'discount' => $quote->discount,
+];
+```
+
+For this to work, every field must be public, so any code can now change a quote. When someone adds a delivery date to the quote and forgets this array, restoring silently loses the date.
+
+## Solution
+
+Let the quote make its own copy. Only the quote knows all of its fields, so it creates a snapshot object and later reads that snapshot to restore itself.
+
+Another object, the history, keeps the snapshots in order. It knows when to save and when to go back. It sees only a label, not the prices or the discount.
+
+When the quote gets a new field, you change the quote and its snapshot. The history and the rest of the app stay the same.
+
+## Real-world analogy
+
+Before you take a bookcase apart to move house, you photograph it. You don't need to describe each shelf. If you forget how it goes together, the photo shows you. The friend who keeps the photo on their phone doesn't need to know anything about bookcases.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Quote {
+    -QuoteLine[] lines
+    -int discountPercent
+    +snapshot(string) Snapshot
+    +restore(Snapshot) void
+  }
+  class Snapshot {
+    <<interface>>
+    +label() string
+  }
+  class QuoteSnapshot {
+    +QuoteLine[] lines
+    +int discountPercent
+  }
+  class QuoteHistory {
+    -Snapshot[] snapshots
+    +save(string) void
+    +undo() string
+  }
+  Snapshot <|.. QuoteSnapshot
+  Quote ..> QuoteSnapshot : creates and reads
+  QuoteHistory o--> Snapshot
+  QuoteHistory --> Quote
+```
+
+- **Originator** (`Quote`) creates snapshots of itself and restores itself from them.
+- **Memento** (`QuoteSnapshot`) holds the saved state and never changes.
+- **Narrow interface** (`Snapshot`) shows only what the history may see, here a label.
+- **Caretaker** (`QuoteHistory`) decides when to save and restore, and stores the mementos.
+
+## PHP example
+
+`QuoteHistory` depends only on `Snapshot`, so it can't reach the saved prices without breaking its own types. Amounts are in cents.
+
+```php title="quotes.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class QuoteLine
+{
+    public function __construct(
+        public string $description,
+        public int $price,
+    ) {}
+}
+
+interface Snapshot
+{
+    public function label(): string;
+}
+
+final readonly class QuoteSnapshot implements Snapshot
+{
+    /** @param list<QuoteLine> $lines */
+    public function __construct(
+        private string $label,
+        public array $lines,
+        public int $discountPercent,
+    ) {}
+
+    public function label(): string
+    {
+        return $this->label;
+    }
+}
+
+final class Quote
+{
+    /** @var list<QuoteLine> */
+    private array $lines = [];
+
+    private int $discountPercent = 0;
+
+    public function addLine(string $description, int $price): void
+    {
+        $this->lines[] = new QuoteLine($description, $price);
+    }
+
+    public function giveDiscount(int $percent): void
+    {
+        $this->discountPercent = $percent;
+    }
+
+    public function total(): int
+    {
+        $sum = array_sum(array_map(fn (QuoteLine $line): int => $line->price, $this->lines));
+
+        return intdiv($sum * (100 - $this->discountPercent), 100);
+    }
+
+    public function snapshot(string $label): Snapshot
+    {
+        return new QuoteSnapshot($label, $this->lines, $this->discountPercent);
+    }
+
+    public function restore(Snapshot $snapshot): void
+    {
+        if (! $snapshot instanceof QuoteSnapshot) {
+            throw new InvalidArgumentException('This snapshot is not from a quote');
+        }
+
+        $this->lines = $snapshot->lines;
+        $this->discountPercent = $snapshot->discountPercent;
+    }
+}
+
+final class QuoteHistory
+{
+    /** @var list<Snapshot> */
+    private array $snapshots = [];
+
+    public function __construct(private readonly Quote $quote) {}
+
+    public function save(string $label): void
+    {
+        $this->snapshots[] = $this->quote->snapshot($label);
+    }
+
+    public function undo(): string
+    {
+        $snapshot = array_pop($this->snapshots)
+            ?? throw new UnderflowException('Nothing to undo');
+
+        $this->quote->restore($snapshot);
+
+        return $snapshot->label();
+    }
+}
+
+$quote = new Quote();
+$history = new QuoteHistory($quote);
+
+$quote->addLine('Installation', 150_000);
+$quote->addLine('Support, one year', 60_000);
+echo 'First offer: ', $quote->total(), "\n";
+
+$history->save('first offer');
+$quote->giveDiscount(10);
+echo 'With 10% discount: ', $quote->total(), "\n";
+
+$history->save('discounted offer');
+$quote->addLine('Training day', 40_000);
+echo 'With training: ', $quote->total(), "\n";
+
+echo 'Back to ', $history->undo(), ': ', $quote->total(), "\n";
+echo 'Back to ', $history->undo(), ': ', $quote->total(), "\n";
+```
+
+```text title="Output"
+First offer: 210000
+With 10% discount: 189000
+With training: 225000
+Back to discounted offer: 189000
+Back to first offer: 210000
+```
+
+Two details matter in PHP:
+
+- PHP has no way to make `QuoteSnapshot` readable by `Quote` alone. The narrow interface makes the rule clear, and a static analyser such as PHPStan can report code that breaks it.
+- Assigning an array copies it, but objects inside it are shared. This example is safe because `QuoteLine` is read-only. If the lines could change, the snapshot would need to clone each one.
+
+## When to use
+
+- Users need to undo changes or go back to an earlier version.
+- You want to try a change and roll back if a later step fails.
+- Reading the state from outside would force you to make private fields public.
+
+Skip it when the object is immutable. Keep the old instance, since it can't change. For data that lives in a database, a transaction or a table of versions often fits better.
+
+## How to implement
+
+1. Decide which fields make up the state. Leave out values you can calculate and services such as a mailer.
+2. Create a read-only memento class with those fields.
+3. Add a method to the originator that returns a new memento, and one that restores from it.
+4. Copy any mutable objects in the state, so later changes don't reach the memento.
+5. Give the caretaker a narrow interface with only what it needs, such as a label or a date.
+6. Let the caretaker save before each change, and set a limit on how many mementos it keeps.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Fields stay private | Many or large snapshots use a lot of memory |
+| The originator doesn't manage its own history | A shallow copy can share objects and corrupt old versions |
+| Restoring is simple, even after complex changes | PHP can't fully hide the memento's contents |
+| | Stored mementos may not match the class after it changes |
+
+## Related patterns
+
+- [Command](/design-patterns/behavioral/command) often works with Memento for undo. The command performs the change, and the memento holds the state from before it.
+- [Prototype](/design-patterns/creational/prototype) can replace a memento for simple objects: keep a clone and go back to it. The clone is a full working object, though, so whoever stores it can also change it.
+- [State](/design-patterns/behavioral/state) has a similar name but another goal. It changes how an object behaves. Memento stores the object's data.
+- [Iterator](/design-patterns/behavioral/iterator) can use a memento to save its position and continue later.
+
+## Quick recall
+
+<Recall q="What are the three roles in Memento?">
+
+The originator creates and restores snapshots. The memento holds the saved state. The caretaker stores mementos and decides when to use them.
+
+</Recall>
+
+<Recall q="Why does the originator create the snapshot, instead of the code that needs the undo?">
+
+Only the originator knows all of its state. Its fields can stay private, and a new field is handled in one place.
+
+</Recall>
+
+<Recall q="What can go wrong if the state contains mutable objects?">
+
+The snapshot shares them with the originator, so later changes alter the saved version too. Clone them, or make them read-only.
+
+</Recall>
+
+<Recall q="How do Command and Memento work together for undo?">
+
+The command takes a memento before it makes its change. On undo, it gives the memento back to the originator.
+
+</Recall>
+
+<Recall q="When do you not need Memento?">
+
+When the object is immutable. The old instance can't change, so you can just keep it.
+
+</Recall>

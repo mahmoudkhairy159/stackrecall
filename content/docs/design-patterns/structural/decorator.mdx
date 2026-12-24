@@ -1,0 +1,232 @@
+---
+title: Decorator
+description: Wrap an object in another with the same interface to add behaviour, without editing the object or subclassing it.
+icon: Layers
+level: intermediate
+related:
+  - /design-patterns/behavioral/strategy
+  - /design-patterns/structural/proxy
+  - /design-patterns/structural/composite
+---
+
+## Intent
+
+Decorator adds behaviour to an object by wrapping it in another object with the same interface. You can stack wrappers and choose them at run time.
+
+## Problem
+
+An application runs background jobs. One of them syncs payroll with an outside service. The service is sometimes busy, so you add retries to the job. Then operations wants a log entry for each run, and you add that too.
+
+Other jobs need some of this. You try subclasses:
+
+```php
+class RetriedPayrollSync extends PayrollSync { /* ... */ }
+class LoggedPayrollSync extends PayrollSync { /* ... */ }
+class LoggedRetriedPayrollSync extends RetriedPayrollSync { /* ... */ }
+```
+
+Every job needs its own set. A new feature such as timing doubles the number of combinations. Putting it all in a base class is no better, because then every job carries every feature and a flag to turn it off.
+
+## Solution
+
+Put retrying in its own class. It implements the same interface as a job, and it holds a job. When it is asked to run, it runs the job inside it and tries again if that fails.
+
+Do the same for logging. Each wrapper does one thing before or after it passes the call on.
+
+A wrapped job is still a job. The queue can't tell the difference, and you can wrap a wrapper. You build the combination you need from small parts.
+
+## Real-world analogy
+
+You dress for the weather. A jumper adds warmth and a raincoat over it keeps you dry. You are the same person underneath, you pick the layers each morning, and the order matters: the raincoat goes on the outside.
+
+## Structure
+
+```mermaid
+classDiagram
+  class Job {
+    <<interface>>
+    +run() void
+  }
+  class PayrollSync {
+    +run() void
+  }
+  class JobDecorator {
+    <<abstract>>
+    #Job inner
+  }
+  class Retried {
+    +run() void
+  }
+  class Logged {
+    +run() void
+  }
+  Job <|.. PayrollSync
+  Job <|.. JobDecorator
+  JobDecorator o--> "1" Job : inner
+  JobDecorator <|-- Retried
+  JobDecorator <|-- Logged
+```
+
+- **Component** (`Job`) is the interface shared by the object and its wrappers.
+- **Concrete component** (`PayrollSync`) does the basic work.
+- **Base decorator** (`JobDecorator`) holds the wrapped object. It is optional and only saves repetition.
+- **Concrete decorators** (`Retried`, `Logged`) add one behaviour each and pass the call on.
+
+## PHP example
+
+The sync fails on its first attempt. The two runs use the same wrappers in a different order.
+
+```php title="jobs.php"
+<?php
+
+declare(strict_types=1);
+
+interface Job
+{
+    public function run(): void;
+}
+
+final class PayrollSync implements Job
+{
+    private int $calls = 0;
+
+    public function run(): void
+    {
+        $this->calls++;
+
+        if ($this->calls === 1) {
+            throw new RuntimeException('service busy');
+        }
+
+        echo "  payroll synced\n";
+    }
+}
+
+abstract class JobDecorator implements Job
+{
+    public function __construct(protected readonly Job $inner) {}
+}
+
+final class Retried extends JobDecorator
+{
+    public function __construct(Job $inner, private readonly int $maxAttempts)
+    {
+        parent::__construct($inner);
+    }
+
+    public function run(): void
+    {
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                $this->inner->run();
+
+                return;
+            } catch (RuntimeException $e) {
+                if ($attempt >= $this->maxAttempts) {
+                    throw $e;
+                }
+            }
+        }
+    }
+}
+
+final class Logged extends JobDecorator
+{
+    public function run(): void
+    {
+        echo "  log: started\n";
+
+        try {
+            $this->inner->run();
+            echo "  log: finished\n";
+        } catch (RuntimeException $e) {
+            echo "  log: failed, {$e->getMessage()}\n";
+
+            throw $e;
+        }
+    }
+}
+
+echo "Log every attempt:\n";
+$job = new Retried(new Logged(new PayrollSync()), maxAttempts: 3);
+$job->run();
+
+echo "Log the job once:\n";
+$job = new Logged(new Retried(new PayrollSync(), maxAttempts: 3));
+$job->run();
+```
+
+```text title="Output"
+Log every attempt:
+  log: started
+  log: failed, service busy
+  log: started
+  payroll synced
+  log: finished
+Log the job once:
+  log: started
+  payroll synced
+  log: finished
+```
+
+The outer wrapper sees the call first. With `Logged` on the inside, it runs once per attempt. On the outside, it never sees the failed attempt.
+
+## When to use
+
+- You want to add behaviour such as logging, retries, timing or validation to some objects of a type.
+- You need different combinations of extras, chosen when the objects are wired together.
+- You can't extend the class, because it is `final` or comes from a package.
+- One class is collecting side tasks that don't belong to its main job.
+
+Skip it when every object always needs the extra behaviour. Put it in the class itself. Decorators also get awkward when the interface has many methods, because each wrapper has to forward them all.
+
+## How to implement
+
+1. Find the core behaviour and the optional extras around it.
+2. Make sure there is a small interface for the core, and that clients depend on it.
+3. Write a decorator for each extra. It implements the interface and takes the wrapped object in its constructor.
+4. In each method, add the behaviour before or after the call to the wrapped object.
+5. Return the wrapped object's result, and rethrow its exceptions unless handling them is the point.
+6. Stack the decorators where you wire objects together, and write down why the order is what it is.
+
+## Pros and cons
+
+| Pros | Cons |
+|---|---|
+| Extras combine without a class per combination | Many small objects make debugging and stack traces longer |
+| Each class has one responsibility | The result can depend on the order of the wrappers |
+| The original class stays untouched | A wrapper is not the same object, so `===` and `instanceof` on the concrete class fail |
+
+## Related patterns
+
+- [Strategy](/design-patterns/behavioral/strategy) replaces the behaviour inside an object. Decorator adds behaviour around it.
+- [Proxy](/design-patterns/structural/proxy) has the same shape but controls access to the object, and often creates it. Decorators are stacked by the client to add features.
+- [Adapter](/design-patterns/structural/adapter) gives an object a different interface. Decorator keeps the interface.
+- [Composite](/design-patterns/structural/composite) also nests objects of one type, but it holds many children and combines their results.
+- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) passes a request along similar links, and any link may stop it. A decorator normally passes the call on.
+
+## Quick recall
+
+<Recall q="Why must a decorator implement the same interface as the object it wraps?">
+
+So clients can use it in place of the original, and so one decorator can wrap another.
+
+</Recall>
+
+<Recall q="Why does the order of decorators matter?">
+
+The outermost one runs first and sees only what the inner ones let through. Logging inside a retry records every attempt. Logging outside it records one run.
+
+</Recall>
+
+<Recall q="Decorator or Strategy: which changes the inside of an object?">
+
+Strategy. It swaps an algorithm that the object uses. Decorator leaves the object alone and adds behaviour around it.
+
+</Recall>
+
+<Recall q="What problem with subclassing does Decorator avoid?">
+
+A subclass for every combination of features. Decorators are separate classes that you combine when you build the object.
+
+</Recall>

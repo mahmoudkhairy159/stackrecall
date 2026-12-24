@@ -1,0 +1,189 @@
+---
+title: Single Responsibility
+description: Give each class one reason to change, so a request from one group of people can't break what another group relies on.
+icon: Target
+level: beginner
+related:
+  - /design-patterns/structural/facade
+  - /design-patterns/behavioral/strategy
+  - /design-patterns/structural/decorator
+---
+
+## In one line
+
+A class should answer to one group of people, so that it has only one reason to change.
+
+## Why it matters
+
+A company handles expense claims with one `ExpenseClaim` class. It checks spending limits, writes the file for the bookkeeping system and words the message to the employee.
+
+Three groups ask for changes to it. Finance sets the limits. The accountants own the file format. HR owns the wording. When the accountants ask for amounts without decimals, a developer edits the shared `formatAmount()` method. The next day, employees get messages saying that their claim of 4550 was approved.
+
+Nobody from HR asked for that change. The code let it through because three responsibilities shared one class. It has other costs too:
+
+- To test a spending limit, you load code that writes files.
+- Two developers with unrelated tasks edit the same file.
+- The class can't be reused for only one of its jobs.
+
+## How it works
+
+The principle is about the source of changes, not the number of methods. Ask who would request a change to each part. If the answers differ, the parts belong in different classes.
+
+```mermaid
+flowchart LR
+  finance["Finance"] -->|sets limits| policy["ExpensePolicy"]
+  accountants["Accountants"] -->|define the file| export["LedgerExport"]
+  hr["HR"] -->|words the message| notice["ApprovalNotice"]
+  policy --> claim["ExpenseClaim (data)"]
+  export --> claim
+  notice --> claim
+```
+
+Each class now has one group behind it. They share the claim's data, but not each other's logic.
+
+A few questions help you find the seams:
+
+- **Can you describe the class without "and"?** "Checks the limits and writes the export" describes two classes.
+- **Which methods use which properties?** Two groups of methods that use separate properties are often two classes.
+- **What changes together?** If one kind of request always touches the same three methods, keep those together.
+
+The last question works in both directions. The principle also says to keep things together that change for the same reason. Spreading one rule over five classes breaks it just as much as putting five rules in one.
+
+Something still has to call the parts in order. That is a job too. A small service that only coordinates has one responsibility: the sequence of steps.
+
+## Example
+
+`ApproveExpense` coordinates. The rule, the file format and the wording each live in their own class. The two formats for an amount look alike but are kept apart, because different people decide on them.
+
+```php title="expense-claim.php"
+<?php
+
+declare(strict_types=1);
+
+final readonly class ExpenseClaim
+{
+    public function __construct(
+        public string $employee,
+        public string $category,
+        public int $cents,
+    ) {}
+}
+
+// Changes when finance changes the limits.
+final readonly class ExpensePolicy
+{
+    /** @param array<string, int> $limits */
+    public function __construct(private array $limits) {}
+
+    public function allows(ExpenseClaim $claim): bool
+    {
+        return $claim->cents <= ($this->limits[$claim->category] ?? 0);
+    }
+}
+
+// Changes when the bookkeeping system changes its format.
+final class LedgerExport
+{
+    public function line(ExpenseClaim $claim): string
+    {
+        return implode(';', [$claim->employee, $claim->category, $claim->cents]);
+    }
+}
+
+// Changes when HR changes the wording.
+final class ApprovalNotice
+{
+    public function text(ExpenseClaim $claim, bool $approved): string
+    {
+        return sprintf(
+            'Hi %s, your %s claim of %s was %s.',
+            $claim->employee,
+            $claim->category,
+            number_format($claim->cents / 100, 2),
+            $approved ? 'approved' : 'declined',
+        );
+    }
+}
+
+// Changes when the order of the steps changes.
+final readonly class ApproveExpense
+{
+    public function __construct(
+        private ExpensePolicy $policy,
+        private LedgerExport $export,
+        private ApprovalNotice $notice,
+    ) {}
+
+    /** @return list<string> */
+    public function handle(ExpenseClaim $claim): array
+    {
+        $approved = $this->policy->allows($claim);
+        $result = [$this->notice->text($claim, $approved)];
+        if ($approved) {
+            $result[] = 'Ledger: ' . $this->export->line($claim);
+        }
+
+        return $result;
+    }
+}
+
+$approve = new ApproveExpense(
+    new ExpensePolicy(['travel' => 20000, 'meals' => 4000]),
+    new LedgerExport(),
+    new ApprovalNotice(),
+);
+
+foreach ([new ExpenseClaim('Noor', 'travel', 4550), new ExpenseClaim('Sam', 'meals', 6200)] as $claim) {
+    foreach ($approve->handle($claim) as $line) {
+        echo $line, "\n";
+    }
+}
+```
+
+```text title="Output"
+Hi Noor, your travel claim of 45.50 was approved.
+Ledger: Noor;travel;4550
+Hi Sam, your meals claim of 62.00 was declined.
+```
+
+The accountants can now ask for a new file format, and only `LedgerExport` changes. No message to an employee is at risk.
+
+## Trade-offs
+
+- You get more classes, and following one feature means opening more files.
+- Small classes are easy to test and name, but the wiring between them needs a home, such as a container or a coordinating service.
+- Splitting early is guesswork. In a young project you often don't know yet who will ask for which change. Wait for the second reason to show up, then split.
+- Some duplication is fine. Two pieces of code that look the same but belong to different groups should stay separate.
+
+## Common mistakes
+
+- **Reading it as "a class does one thing".** Taken literally, that leads to one-method classes everywhere. The test is one reason to change.
+- **Splitting by technical layer only.** `ExpenseHelper`, `ExpenseManager` and `ExpenseUtils` don't say who they serve, and they fill up with unrelated code.
+- **Merging code because it looks alike.** A shared `formatAmount()` ties two groups together. Share it only if both would always want the same change.
+- **Letting the coordinator grow rules.** Once a service that calls the steps also holds limits and wording, the old class is back under another name.
+
+## Quick recall
+
+<Recall q="What does a reason to change mean in this principle?">
+
+A person or group that asks for changes. If two groups can each ask for a change to the same class, it has two responsibilities.
+
+</Recall>
+
+<Recall q="Does a class with ten public methods break the principle?">
+
+Not by itself. If all ten change for the same reason, they belong together. The number of methods is not the test.
+
+</Recall>
+
+<Recall q="Two classes contain the same formatting code. When should you leave the duplication?">
+
+When different groups decide on each format. A shared method would let a change for one group break the other.
+
+</Recall>
+
+<Recall q="How can a service that calls four other classes still have one responsibility?">
+
+Its responsibility is the order of the steps. It changes when the process changes, and not when a rule inside a step does.
+
+</Recall>

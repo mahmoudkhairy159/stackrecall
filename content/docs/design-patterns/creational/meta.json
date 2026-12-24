@@ -1,0 +1,4 @@
+{
+  "title": "Creational patterns",
+  "description": "Ways to create objects without tying the calling code to concrete classes."
+}
