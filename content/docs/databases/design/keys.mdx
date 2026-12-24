@@ -1,0 +1,113 @@
+---
+title: Keys
+description: The columns that identify a row, and the columns that point to a row in another table.
+icon: KeyRound
+level: beginner
+related:
+  - /databases/design/relationships
+  - /databases/design/constraints
+  - /databases/performance/indexes
+---
+
+## In one line
+
+A primary key identifies one row in a table, and a foreign key stores another row's key to point at it.
+
+## Why it matters
+
+A company uses the work email as the key of its `employees` table, and every badge stores that email. Then Maya marries and her email changes. Now the key must change in `employees`, in `badges` and in every other table that copied it. Miss one, and her badge belongs to nobody.
+
+A key should never need to change. An email is a fact about a person, and facts change.
+
+## How it works
+
+- A **primary key** is unique and never null. A table has one.
+- A **natural key** is real data that happens to be unique, such as an email or an ISBN.
+- A **surrogate key** is a value with no meaning outside the database, such as an auto-increment number or a UUID.
+- A **composite key** uses several columns together, such as `(student_id, course_id)`.
+- A **foreign key** holds the key of a row in another table. The database rejects a value that has no matching row.
+
+A good default is a surrogate primary key, plus a `UNIQUE` constraint on the natural key. The number gives other tables something stable to point at. The constraint still stops two employees from sharing an email.
+
+## Example
+
+The badge points at `id`, so the email can change in one place.
+
+```php title="badges.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec(<<<'SQL'
+    CREATE TABLE employees (
+        id INTEGER PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE badges (
+        id INTEGER PRIMARY KEY,
+        employee_id INTEGER NOT NULL REFERENCES employees (id)
+    );
+    INSERT INTO employees VALUES (1, 'maya.reed@example.com'), (2, 'tom@example.com');
+    INSERT INTO badges VALUES (700, 1);
+    SQL);
+
+$db->exec("UPDATE employees SET email = 'maya.cole@example.com' WHERE id = 1");
+echo 'Badge 700: ', $db->query(<<<'SQL'
+    SELECT email FROM badges
+    JOIN employees ON employees.id = badges.employee_id
+    WHERE badges.id = 700
+    SQL)->fetchColumn(), "\n";
+
+$attempts = [
+    'Same email again' => "INSERT INTO employees (email) VALUES ('tom@example.com')",
+    'Badge for employee 99' => 'INSERT INTO badges (employee_id) VALUES (99)',
+];
+foreach ($attempts as $label => $sql) {
+    try {
+        $db->exec($sql);
+        echo "{$label}: saved\n";
+    } catch (PDOException) {
+        echo "{$label}: rejected\n";
+    }
+}
+```
+
+```text title="Output"
+Badge 700: maya.cole@example.com
+Same email again: rejected
+Badge for employee 99: rejected
+```
+
+In MySQL you would write `id BIGINT AUTO_INCREMENT PRIMARY KEY`, and in PostgreSQL `id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY`.
+
+## Trade-offs
+
+- **Number or UUID.** Numbers are small and fast to index, but they show how many rows you have and are easy to guess. UUIDs can be created outside the database, but take more space.
+- **Surrogate or natural.** A surrogate key adds a column and a join to reach readable data. A natural key is fine when it truly never changes, such as an ISO country code.
+
+## Common mistakes
+
+- **Adding an `id` and forgetting the `UNIQUE` constraint.** The same person can then be saved twice with two different IDs.
+- **Storing an ID without a foreign key.** Nothing then stops a badge from pointing at a deleted employee.
+
+## Quick recall
+
+<Recall q="Why is an email a poor primary key?">
+
+It can change, and every table that stored it as a foreign key would have to change with it.
+
+</Recall>
+
+<Recall q="You add a surrogate id to a table. What must you still do with the natural key?">
+
+Give it a `UNIQUE` constraint. The `id` alone doesn't stop duplicates of the real data.
+
+</Recall>
+
+<Recall q="What does a foreign key guarantee?">
+
+That a stored value always matches an existing row in the other table.
+
+</Recall>
