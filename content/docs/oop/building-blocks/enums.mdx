@@ -1,0 +1,106 @@
+---
+title: Enums
+description: A type with a fixed list of possible values, so an invalid value can't get in.
+icon: ListChecks
+level: beginner
+related:
+  - /oop/foundations/static-members
+  - /oop/building-blocks/interfaces
+  - /design-patterns/behavioral/state
+---
+
+## In one line
+
+An enum is a type that can only be one of the values you list.
+
+## Why it matters
+
+A parcel has a status: packed, shipped or delivered. If you store it as a string, a typo like `'shiped'` is still a valid string. PHP accepts it, and every check for `'shipped'` quietly fails.
+
+With an enum, a misspelled value is an error, and the full list is in one place.
+
+## How it works
+
+- `enum ParcelStatus` declares the type, and each `case` is one possible value.
+- Use a case as `ParcelStatus::Shipped`, and compare with `===`.
+- A **backed enum** gives each case a string or an integer, which you can save in a database. `->value` reads it.
+- `ParcelStatus::from('shipped')` turns a stored value into a case, and throws an error if there is no match. `tryFrom()` returns `null` instead.
+- `ParcelStatus::cases()` returns all cases, for example to fill a dropdown.
+- An enum can have methods and implement interfaces, but you can't add your own properties.
+
+## Example
+
+`match` compares a value with each option and returns the result next to it.
+
+```php title="parcel-status.php"
+<?php
+
+declare(strict_types=1);
+
+enum ParcelStatus: string
+{
+    case Packed = 'packed';
+    case Shipped = 'shipped';
+    case Delivered = 'delivered';
+
+    public function message(): string
+    {
+        return match ($this) {
+            self::Packed => 'Waiting for the courier',
+            self::Shipped => 'On its way',
+            self::Delivered => 'At your door',
+        };
+    }
+}
+
+function canCancel(ParcelStatus $status): bool
+{
+    return $status === ParcelStatus::Packed;
+}
+
+$status = ParcelStatus::from('shipped');
+
+echo $status->message(), "\n";
+echo canCancel($status) ? 'Can cancel' : 'Too late to cancel', "\n";
+echo ParcelStatus::tryFrom('shiped') === null ? 'Unknown status' : 'Known status', "\n";
+```
+
+```text title="Output"
+On its way
+Too late to cancel
+Unknown status
+```
+
+`canCancel()` doesn't need to check for invalid statuses. Its parameter type already does.
+
+## Trade-offs
+
+- Mistakes show up sooner, and your editor can suggest the cases.
+- Changing the list means changing code. If users can add their own values, such as product categories, use a database table.
+- All cases share the same methods. If each one needs a lot of its own behaviour, use separate classes.
+
+## Common mistakes
+
+- **Comparing with the string.** `$status === 'shipped'` is always false, because a case is an object. Compare with `ParcelStatus::Shipped`.
+- **Using `from()` on user input without handling the error.** Use `tryFrom()` and deal with `null`.
+- **Adding `default` to every `match`.** It hides a case you forgot. Without it, PHP throws an error when no option matches.
+
+## Quick recall
+
+<Recall q="What does an enum protect you from that a string doesn't?">
+
+Values outside the list. A typo in a string is still a valid string, but a case that doesn't exist is an error.
+
+</Recall>
+
+<Recall q="When do you use from() and when tryFrom()?">
+
+`from()` when an unknown value means a bug, because it throws. `tryFrom()` when bad input is expected, because it returns `null`.
+
+</Recall>
+
+<Recall q="Should a list of product categories that shop owners can edit be an enum?">
+
+No. An enum is fixed in code. Editable values belong in a database table.
+
+</Recall>
