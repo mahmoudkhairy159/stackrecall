@@ -64,21 +64,18 @@ const required = {
 
 if (!files.some((file) => file.startsWith(only))) errors.push(`No topics match "${only}".`);
 
-// Topics a meta.json lists but nobody has written yet. Links to them warn instead of failing.
-const planned = new Set<string>();
-function checkLink(file: string, url: string, message: string) {
-  if (urls.has(url)) return;
-  if (planned.has(url)) console.warn(`${file}: links to ${url}, which is planned but not written yet`);
-  else report(file, message);
-}
-
 for (const path of new Bun.Glob('**/meta.json').scanSync(contentDir)) {
   const file = path.replaceAll('\\', '/');
   const text = await Bun.file(join(contentDir, file)).text();
   if (/\bTODO\b/.test(text)) report(file, 'still has a TODO');
   try {
     const { pages: slugs = [] } = JSON.parse(text) as { pages?: string[] };
-    for (const slug of slugs) if (slug !== '...') planned.add(`/${file.replace(/meta\.json$/, slug)}`);
+    for (const slug of slugs) {
+      // Skip Fumadocs syntax: "...", "---Separator---" and "[Label](url)".
+      if (/^(\.\.\.|---|\[)/.test(slug)) continue;
+      const target = file.replace(/meta\.json$/, slug);
+      if (!files.some((page) => page === `${target}.mdx` || page.startsWith(`${target}/`))) report(file, `lists "${slug}", which does not exist`);
+    }
   } catch {
     report(file, 'is not valid JSON');
   }
@@ -90,13 +87,13 @@ const examples: Example[] = [];
 
 for (const page of pages.filter((page) => page.file.startsWith(only))) {
   for (const url of page.data.related) {
-    checkLink(page.file, url, `related topic ${url} does not exist`);
+    if (!urls.has(url)) report(page.file, `related topic ${url} does not exist`);
     if (url === page.url) report(page.file, 'lists itself as related');
   }
   for (const [, target] of stripCode(page.body).matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^(https?:|#)/.test(target)) continue;
     if (!target.startsWith('/')) report(page.file, `link ${target} must start with "/" or "https://"`);
-    else checkLink(page.file, target.split('#')[0].replace(/\/$/, ''), `link ${target} goes nowhere`);
+    else if (!urls.has(target.split('#')[0].replace(/\/$/, ''))) report(page.file, `link ${target} goes nowhere`);
   }
   if (categories.has(page.url)) continue;
 
@@ -117,7 +114,7 @@ for (const page of pages.filter((page) => page.file.startsWith(only))) {
 
   if (category.data.template === 'guide') {
     if (!/^```/m.test(page.body)) report(page.file, 'has no code example');
-    if (!/^## Further reading\n[\s\S]*\]\(https:/m.test(page.body)) report(page.file, 'has no link under Further reading');
+    if (!page.body.split(/^## Further reading$/m)[1]?.split(/^## /m)[0].includes('](https:')) report(page.file, 'has no link under Further reading');
     for (const [, code] of page.body.matchAll(/^```php[^\n]*\n(<\?php[\s\S]*?)^```/gm)) examples.push({ file: page.file, code });
     continue;
   }
