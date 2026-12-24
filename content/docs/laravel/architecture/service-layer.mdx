@@ -1,0 +1,129 @@
+---
+title: Service layer
+description: Plain classes that carry out one business action, so controllers, commands and jobs can share it.
+icon: Workflow
+level: intermediate
+related:
+  - /solid/single-responsibility
+  - /laravel/architecture/repositories
+  - /databases/transactions/transactions-and-acid
+---
+
+## In one line
+
+A service is an ordinary class that performs a business action, such as placing an order, without knowing about HTTP.
+
+## Why it matters
+
+Placing an order checks stock, creates rows and empties the cart. Written in a controller, that logic is locked behind one route. When an admin screen or an import command needs it, someone copies it, and the copies drift apart. You also can't test it without making a request.
+
+## How it works
+
+Each part has one job:
+
+- **The controller** handles HTTP. It takes validated input, calls the service and returns a response.
+- **The service** handles the rules and the order of the steps. It takes models and plain values, and returns a result or throws.
+- **The transaction** lives in the service, because the service knows which steps must succeed together.
+
+There is nothing to register. Type-hint the service and the [container](/laravel/core/service-container) builds it.
+
+## Example
+
+Adapted and shortened from the purchase service in [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks). Prices are in cents.
+
+```php title="app/Services/PurchaseOrderService.php"
+<?php
+
+namespace App\Services;
+
+use App\Events\OrderPlaced;
+use App\Exceptions\CannotPlaceOrder;
+use App\Models\Cart;
+use App\Models\Order;
+use App\Models\Product;
+use Illuminate\Support\Facades\DB;
+
+class PurchaseOrderService
+{
+    public function purchase(Cart $cart): Order
+    {
+        return DB::transaction(function () use ($cart) {
+            $items = $cart->items()->lockForUpdate()->get();
+            if ($items->isEmpty()) {
+                throw new CannotPlaceOrder('The cart is empty.');
+            }
+
+            $products = Product::whereKey($items->pluck('product_id'))
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            $order = Order::create(['user_id' => $cart->user_id, 'total' => 0]);
+
+            foreach ($items as $item) {
+                $product = $products[$item->product_id];
+                if ($product->stock < $item->quantity) {
+                    throw new CannotPlaceOrder("Not enough stock for {$product->name}.");
+                }
+
+                $order->items()->create([
+                    'product_id' => $product->id,
+                    'quantity' => $item->quantity,
+                    'price' => $product->price,
+                ]);
+                $order->total += $product->price * $item->quantity;
+                $product->decrement('stock', $item->quantity);
+            }
+
+            $order->save();
+            $cart->items()->delete();
+            OrderPlaced::dispatch($order);
+
+            return $order;
+        });
+    }
+}
+```
+
+```php title="app/Http/Controllers/OrderController.php"
+public function store(Request $request, PurchaseOrderService $orders)
+{
+    $order = $orders->purchase($request->user()->cart);
+
+    return new OrderResource($order);
+}
+```
+
+If any step throws, the transaction undoes all of them. `lockForUpdate()` makes a second buyer wait until the stock is updated.
+
+## Common mistakes
+
+- **Passing the `Request` into the service.** A command or job has no request. Pass the values it needs.
+- **One `OrderService` with 30 methods.** Name services after actions, and split them as they grow.
+- **A service for everything.** If the method only calls `Book::create($data)`, the controller can do that.
+
+## Quick recall
+
+<Recall q="Why should a service not read from the request?">
+
+Then only HTTP code could use it. With plain arguments, a job, a command or a test can call it too.
+
+</Recall>
+
+<Recall q="Why does the transaction belong in the service and not the controller?">
+
+The service knows which writes must succeed or fail together. Every caller then gets that protection.
+
+</Recall>
+
+<Recall q="When is a service class not worth it?">
+
+When the action is a single simple write with no rules. The extra class would only forward the call.
+
+</Recall>
+
+## Further reading
+
+- [Service container](https://laravel.com/docs/13.x/container)
+- [Database transactions](https://laravel.com/docs/13.x/database#database-transactions)
