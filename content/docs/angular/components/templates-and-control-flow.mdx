@@ -1,0 +1,117 @@
+---
+title: Templates and control flow
+description: Show data, react to events, and use @if, @for and @switch to decide what appears.
+icon: Braces
+level: beginner
+related:
+  - /angular/components/components
+  - /angular/components/signals
+  - /angular/components/pipes
+---
+
+## In one line
+
+A template is HTML plus bindings, which connect it to the class, and blocks such as `@if` and `@for`, which decide what is rendered.
+
+## Why it matters
+
+Without a template language you would find elements and update them by hand every time data changes, and sooner or later miss one. In Angular you describe the page for any given state, and the framework updates it.
+
+## How it works
+
+There are three bindings to know:
+
+| Syntax | Meaning |
+|---|---|
+| `{{ name() }}` | Print a value as text |
+| `[disabled]="saving()"` | Set a property from a value |
+| `(click)="save()"` | Run code on an event |
+
+Blocks control the structure:
+
+- `@if`, `@else if` and `@else` render one branch. The others are not in the page at all.
+- `@for` repeats its content for each item. `@empty` shows when there are none.
+- `@switch` picks between several `@case` blocks.
+
+Every `@for` needs `track`, an expression that identifies each item. When the list changes, Angular uses it to match items to existing elements, so it can move an element instead of creating it again.
+
+Angular escapes text you print with `{{ }}`, so a user's `<script>` shows as plain text and does not run.
+
+## Example
+
+```ts title="src/app/task-list.ts"
+import { Component, signal } from '@angular/core';
+
+interface Task {
+  id: number;
+  title: string;
+  done: boolean;
+}
+
+@Component({
+  selector: 'app-task-list',
+  template: `
+    <ul>
+      @for (task of tasks(); track task.id) {
+        <li>
+          {{ $index + 1 }}. {{ task.title }}
+          @if (task.done) {
+            <strong>Done</strong>
+          } @else {
+            <button type="button" (click)="finish(task.id)">Finish</button>
+          }
+        </li>
+      } @empty {
+        <li>Nothing to do.</li>
+      }
+    </ul>
+  `,
+})
+export class TaskList {
+  protected readonly tasks = signal<Task[]>([
+    { id: 1, title: 'Write the outline', done: true },
+    { id: 2, title: 'Record the demo', done: false },
+  ]);
+
+  protected finish(id: number): void {
+    this.tasks.update((tasks) =>
+      tasks.map((task) => (task.id === id ? { ...task, done: true } : task)),
+    );
+  }
+}
+```
+
+`$index` is available in every `@for`, along with `$first`, `$last` and `$count`.
+
+Older projects use `*ngIf` and `*ngFor` instead. Read them as `@if` and `@for`, and use the blocks in new code.
+
+## Common mistakes
+
+- **`track $index` on a list that changes.** Remove the first row and every other row looks changed. Text typed into an input can end up beside the wrong item. Track a unique id.
+- **Heavy work in the template.** `{{ total(items()) }}` runs each time the template is checked. Put it in a `computed`.
+- **Hiding instead of removing.** Content in a false `@if` does not exist, so its state is lost. Use `[hidden]` when you need to keep it.
+
+## Quick recall
+
+<Recall q="What does track do in a @for block?">
+
+It tells Angular which item is which, so it can reuse and move existing elements when the list changes.
+
+</Recall>
+
+<Recall q="What is the difference between a false @if and an element with [hidden] set to true?">
+
+The `@if` content is removed from the page and its state is gone. The hidden element is still there, only not visible.
+
+</Recall>
+
+<Recall q="When is it fine to track by $index?">
+
+When the list never changes order and nothing is added or removed.
+
+</Recall>
+
+## Further reading
+
+- [Template syntax](https://angular.dev/guide/templates)
+- [Control flow](https://angular.dev/guide/templates/control-flow)
