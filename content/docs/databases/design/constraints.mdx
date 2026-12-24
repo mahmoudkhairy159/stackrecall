@@ -1,0 +1,119 @@
+---
+title: Constraints
+description: Rules in the table definition that make the database refuse invalid data.
+icon: ShieldCheck
+level: beginner
+related:
+  - /databases/design/keys
+  - /databases/transactions/transactions-and-acid
+  - /laravel/core/validation
+---
+
+## In one line
+
+A constraint is a rule the database checks on every write, whichever program does the writing.
+
+## Why it matters
+
+A hotel app checks in PHP that check-out is after check-in. Then an import script writes straight to the table, and a booking appears with minus three nights. The invoice is negative.
+
+Validation in the app only covers the path through the app. It also has a gap: two requests can both check that a booking code is free, and then both save it. A `UNIQUE` constraint closes that gap, because the database allows only one.
+
+## How it works
+
+| Constraint | What it refuses |
+|---|---|
+| `NOT NULL` | A missing value |
+| `UNIQUE` | A value that another row already has |
+| `PRIMARY KEY` | A duplicate or missing row identifier |
+| `FOREIGN KEY` | A reference to a row that doesn't exist |
+| `CHECK` | A row for which your condition is false |
+
+A `CHECK` only fails when its condition is **false**. With a null value the result is unknown, and the row passes. Add `NOT NULL` when the value is required.
+
+Keep validating in the app as well. The app gives a friendly message next to the right field. The constraint is the guarantee.
+
+## Example
+
+Every row below breaks one rule, except the first.
+
+```php title="bookings.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec(<<<'SQL'
+    CREATE TABLE rooms (id INTEGER PRIMARY KEY);
+    CREATE TABLE bookings (
+        code TEXT NOT NULL UNIQUE,
+        room_id INTEGER NOT NULL REFERENCES rooms (id),
+        check_in TEXT NOT NULL,
+        check_out TEXT NOT NULL,
+        CHECK (check_out > check_in)
+    );
+    INSERT INTO rooms VALUES (12);
+    SQL);
+
+$bookings = [
+    'valid' => ['A1', 12, '2026-05-01', '2026-05-04'],
+    'same code' => ['A1', 12, '2026-06-01', '2026-06-02'],
+    'unknown room' => ['A2', 99, '2026-05-01', '2026-05-04'],
+    'no check-out' => ['A3', 12, '2026-05-01', null],
+    'dates reversed' => ['A4', 12, '2026-05-04', '2026-05-01'],
+];
+$insert = $db->prepare('INSERT INTO bookings VALUES (?, ?, ?, ?)');
+
+foreach ($bookings as $case => $booking) {
+    try {
+        $insert->execute($booking);
+        echo "{$case}: saved\n";
+    } catch (PDOException) {
+        echo "{$case}: refused\n";
+    }
+}
+```
+
+```text title="Output"
+valid: saved
+same code: refused
+unknown room: refused
+no check-out: refused
+dates reversed: refused
+```
+
+In a real table, give the date columns the type `DATE`. SQLite has no date type, so the example compares text in year-month-day order.
+
+## Trade-offs
+
+- Each check adds a little work to every write. Bad data usually costs far more.
+- Changing a rule needs a migration, and adding one fails if existing rows break it. Clean the data first.
+- A `CHECK` sees one row. "No overlapping bookings for a room" needs more, such as an exclusion constraint in PostgreSQL, or a lock.
+- Leave rules that change often, such as a discount limit, in the app.
+
+## Common mistakes
+
+- **Relying on a check before the insert.** Another request can save the same value in between. Add `UNIQUE` and handle the error.
+- **Expecting `UNIQUE` to stop several nulls.** MySQL, PostgreSQL and SQLite all allow many null values in a unique column by default.
+- **Showing the database error to the user.** Catch it and say what to fix.
+
+## Quick recall
+
+<Recall q="The app already validates. Why add constraints too?">
+
+Imports, scripts and simultaneous requests can get past the app. The database checks every write.
+
+</Recall>
+
+<Recall q="A column has CHECK (age >= 18) and allows null. Does a null age pass?">
+
+Yes. The condition is unknown, not false, and a `CHECK` only refuses false.
+
+</Recall>
+
+<Recall q="Two requests both check that a code is free and then insert it. What prevents a duplicate?">
+
+A `UNIQUE` constraint. One insert succeeds and the other gets an error.
+
+</Recall>
