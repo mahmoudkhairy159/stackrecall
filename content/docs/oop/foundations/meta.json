@@ -1,0 +1,11 @@
+{
+  "title": "Foundations",
+  "description": "What objects are and how to write a class.",
+  "pages": [
+    "classes-and-objects",
+    "constructors-and-destructors",
+    "visibility",
+    "static-members",
+    "..."
+  ]
+}

@@ -1,0 +1,107 @@
+---
+title: Classes and objects
+description: A class describes a kind of thing, and each object made from it holds its own data.
+icon: Shapes
+level: beginner
+related:
+  - /oop/foundations/constructors-and-destructors
+  - /oop/foundations/visibility
+  - /oop/advanced/identity-and-cloning
+---
+
+## In one line
+
+A class is the description of a kind of thing. An object is one actual thing built from that description.
+
+## Why it matters
+
+You can keep a library book in an array and write functions that change it. But nothing ties the two together. A typo such as `$book['copeis'] = 3` silently adds a new key, and any function can receive an array that isn't a book.
+
+A class puts the data and the functions that work on it in one place, under one name.
+
+## How it works
+
+- A **property** is a variable that belongs to an object.
+- A **method** is a function that belongs to an object.
+- `new Book()` creates an object, also called an **instance** of `Book`.
+- `->` reaches a property or method of an object: `$book->title`, `$book->lend()`.
+- Inside a method, `$this` is the object that the method was called on.
+
+`public` means that code outside the class may use the property or method. The [visibility](/oop/foundations/visibility) topic covers the other options.
+
+## Example
+
+One class, two objects. Lending a copy of one book leaves the other alone.
+
+```php title="book.php"
+<?php
+
+declare(strict_types=1);
+
+class Book
+{
+    public string $title = '';
+    public int $copies = 0;
+
+    public function lend(): void
+    {
+        $this->copies--;
+    }
+
+    public function summary(): string
+    {
+        return "{$this->title}: {$this->copies} left";
+    }
+}
+
+$atlas = new Book();
+$atlas->title = 'World Atlas';
+$atlas->copies = 3;
+
+$novel = new Book();
+$novel->title = 'Night Train';
+$novel->copies = 5;
+
+$atlas->lend();
+
+echo $atlas->summary(), "\n";
+echo $novel->summary(), "\n";
+```
+
+```text title="Output"
+World Atlas: 2 left
+Night Train: 5 left
+```
+
+The line `declare(strict_types=1)` makes PHP reject a value of the wrong type, such as a string where a function asks for an `int`, instead of converting it.
+
+## Trade-offs
+
+- A class gives data a name, fixed types and its own methods.
+- It is more code than an array. For a few values used once inside one function, an array is fine.
+
+## Common mistakes
+
+- **Writing `$book->$title`.** The property name has no dollar sign after the arrow: `$book->title`.
+- **Forgetting `$this->`.** Inside a method, `$copies` is a separate local variable, not the property.
+- **Expecting `=` to copy an object.** After `$other = $book`, both variables refer to the same object, so a change through one shows in the other.
+
+## Quick recall
+
+<Recall q="What is the difference between a class and an object?">
+
+The class is the description: which properties and methods exist. An object is one instance of it, with its own values.
+
+</Recall>
+
+<Recall q="A method is called on two different objects. How does it know whose data to use?">
+
+Through `$this`, which refers to the object that the method was called on.
+
+</Recall>
+
+<Recall q="You run $b = $a, where $a holds an object, and then change $b->title. What is $a->title?">
+
+The new title. Both variables refer to the same object.
+
+</Recall>
