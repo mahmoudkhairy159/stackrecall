@@ -1,0 +1,10 @@
+{
+  "title": "Laravel",
+  "pages": [
+    "core",
+    "eloquent",
+    "architecture",
+    "security",
+    "..."
+  ]
+}

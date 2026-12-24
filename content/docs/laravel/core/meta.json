@@ -1,0 +1,14 @@
+{
+  "title": "Core concepts",
+  "description": "What happens between a request and a response.",
+  "pages": [
+    "request-lifecycle",
+    "service-container",
+    "service-providers",
+    "facades",
+    "routing",
+    "middleware",
+    "validation",
+    "..."
+  ]
+}

@@ -1,0 +1,100 @@
+---
+title: Facades
+description: Short static-looking calls, such as Cache::get(), that reach an object in the service container.
+icon: DoorOpen
+level: intermediate
+related:
+  - /laravel/core/service-container
+  - /design-patterns/structural/proxy
+  - /design-patterns/structural/facade
+---
+
+## In one line
+
+A facade is a class that takes a static call and passes it to a real object from the service container.
+
+## Why it matters
+
+`Cache::get('rates')` looks like a static method, and static methods are hard to replace in a test. A facade isn't one. Behind it is a normal object, so you can swap it for a fake.
+
+Knowing this also helps you find the code. The `Cache` facade has no `get()` method of its own. The method is on the object behind it.
+
+## How it works
+
+1. You call `Cache::get('rates')`.
+2. The facade has no such method, so PHP calls its magic method `__callStatic()`.
+3. The facade's `getFacadeAccessor()` returns a name, here `cache`.
+4. Laravel gets that object from the container and calls `get('rates')` on it.
+
+Facade or constructor injection? Both reach the same object.
+
+- A **facade** is short, and fine in routes, controllers and small classes.
+- **Injection** shows every dependency in the constructor. Prefer it in your services, where a long constructor warns you that the class does too much.
+
+Despite the name, this isn't quite the [Facade pattern](/design-patterns/structural/facade), which puts one simple interface in front of several classes. A Laravel facade forwards calls to one object, so it is closer to a [proxy](/design-patterns/structural/proxy).
+
+## Example
+
+The class sends a text message with the `Http` facade.
+
+```php title="app/Services/SmsSender.php"
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\Http;
+
+class SmsSender
+{
+    public function send(string $phone, string $text): bool
+    {
+        return Http::post('https://sms.example.com/messages', [
+            'to' => $phone,
+            'text' => $text,
+        ])->successful();
+    }
+}
+```
+
+In a test, `Http::fake()` replaces the object behind the facade. No request leaves your machine.
+
+```php title="tests/Feature/SmsSenderTest.php"
+public function test_it_posts_the_message(): void
+{
+    Http::fake(['sms.example.com/*' => Http::response(status: 201)]);
+
+    $this->assertTrue((new SmsSender)->send('0100000000', 'Your order has shipped'));
+
+    Http::assertSent(fn ($request) => $request['to'] === '0100000000');
+}
+```
+
+## Common mistakes
+
+- Importing the wrong class. `Cache` must come from `Illuminate\Support\Facades\Cache`.
+- Using a facade in a plain PHPUnit unit test. The application isn't running, so you get `A facade root has not been set.` Extend `Tests\TestCase` instead.
+- Calling many facades in one class. Nothing in the constructor shows how much the class depends on.
+
+## Quick recall
+
+<Recall q="Cache::get() looks static. What actually runs?">
+
+`__callStatic()` on the facade, which gets the cache object from the container and calls `get()` on it.
+
+</Recall>
+
+<Recall q="Why can you fake a facade in a test, but not an ordinary static method?">
+
+The facade forwards to an object from the container, and that object can be replaced. An ordinary static call is fixed to its class.
+
+</Recall>
+
+<Recall q="When is constructor injection the better choice?">
+
+In classes with real logic, where you want the dependencies to be visible and a long list to warn you.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Facades](https://laravel.com/docs/13.x/facades)
