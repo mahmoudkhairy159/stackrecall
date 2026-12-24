@@ -1,0 +1,112 @@
+---
+title: Eloquent relationships
+description: Methods on a model that describe how its table is linked to others, so you can read and save related rows by name.
+icon: Link
+level: beginner
+related:
+  - /laravel-performance/n-plus-one-queries
+  - /databases/design/relationships
+  - /laravel/eloquent/models
+---
+
+## In one line
+
+A relationship is a method on a model that tells Eloquent which foreign key connects it to another model.
+
+## Why it matters
+
+Tables are linked by keys. Without relationships you write the same joins and `WHERE course_id = ?` conditions all over the application. With them, `$course->lessons` says what you mean, and the key names live in one place.
+
+## How it works
+
+The table that holds the foreign key decides which method to use:
+
+| Situation | Method |
+|---|---|
+| A lesson has a `course_id` column | `Lesson` uses `belongsTo` |
+| One course has many lessons | `Course` uses `hasMany` |
+| One user has one profile | `User` uses `hasOne` |
+| Courses and students link through a `course_student` table | Both use `belongsToMany` |
+
+The table in the last row is a **pivot table**. Its default name is both singular model names in alphabetical order.
+
+You can use a relationship in two ways:
+
+- `$course->lessons` is a property. It loads the rows once and gives you a collection.
+- `$course->lessons()` is a method. It returns a query you can add conditions to.
+
+## Example
+
+```php title="app/Models/Course.php"
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+#[Fillable(['title'])]
+class Course extends Model
+{
+    public function lessons(): HasMany
+    {
+        return $this->hasMany(Lesson::class);
+    }
+
+    public function students(): BelongsToMany
+    {
+        return $this->belongsToMany(Student::class)
+            ->withPivot('progress')
+            ->withTimestamps();
+    }
+}
+```
+
+```php title="Using the relationships"
+$course = Course::with('lessons')->findOrFail($id);
+
+// Fills in course_id for you.
+$course->lessons()->create(['title' => 'Joins', 'minutes' => 12]);
+
+// Adds a row to course_student.
+$course->students()->attach($student->id, ['progress' => 0]);
+
+$longLessons = $course->lessons()->where('minutes', '>', 30)->get();
+
+// Courses that have at least one student.
+$active = Course::has('students')->get();
+```
+
+`Lesson` lists `title` and `minutes` as fillable. `with('lessons')` loads the lessons up front. Leaving it out in a loop causes the [N+1 problem](/laravel-performance/n-plus-one-queries).
+
+## Common mistakes
+
+- **Swapping `hasOne` and `belongsTo`.** The model whose table has the foreign key uses `belongsTo`.
+- **Attaching the same row twice.** `attach()` doesn't check for an existing link. Use `syncWithoutDetaching()`, and add a unique index on the two keys.
+- **Calling `sync()` to add one item.** `sync([5])` also removes every link that isn't in the array.
+
+## Quick recall
+
+<Recall q="How do you decide which model gets belongsTo?">
+
+Look for the foreign key. The model whose table contains it belongs to the other one.
+
+</Recall>
+
+<Recall q="What is the difference between $course->lessons and $course->lessons()?">
+
+The property loads the rows and returns a collection. The method returns a query that you can still filter, sort or count.
+
+</Recall>
+
+<Recall q="A student is enrolled in courses 1 and 2. You call sync([3]) on their courses. What is left?">
+
+Only course 3. `sync()` makes the links match the array exactly.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Relationships](https://laravel.com/docs/13.x/eloquent-relationships)
