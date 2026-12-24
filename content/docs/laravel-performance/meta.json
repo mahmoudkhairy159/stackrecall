@@ -1,0 +1,16 @@
+{
+  "title": "Laravel performance",
+  "pages": [
+    "finding-slow-code",
+    "n-plus-one-queries",
+    "selecting-less-data",
+    "large-datasets",
+    "indexes-in-migrations",
+    "caching-data",
+    "cache-tags-and-invalidation",
+    "deployment-caches",
+    "queues-for-slow-work",
+    "octane",
+    "..."
+  ]
+}

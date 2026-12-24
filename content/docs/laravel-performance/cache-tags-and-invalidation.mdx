@@ -1,0 +1,122 @@
+---
+title: Cache tags and invalidation
+description: Remove cached data when the source changes, by exact key or by a tag that covers a whole group.
+icon: Tags
+level: advanced
+related:
+  - /laravel-performance/caching-data
+  - /laravel/architecture/observers
+  - /system-design/caching
+---
+
+## In one line
+
+Invalidation means removing cached data once it is out of date, and a tag lets you remove a group of keys together.
+
+## Why it matters
+
+A recipe site caches its lists for a day. An editor fixes a wrong oven temperature, and visitors keep seeing the old one until tomorrow. The recipe appears in many cached lists: by category, by page, by search. You can't easily name every key to remove.
+
+## How it works
+
+**To see it,** change a record and reload the pages that show it. If the old value is still there, nothing clears that key.
+
+There are three ways to keep a cache honest. Start with the first that is good enough:
+
+1. **Expiry.** Give each value a short lifetime. A list that may be 60 seconds old needs no other work.
+2. **Forget the key.** When you know it exactly, call `Cache::forget("recipe.{$id}")` after the change.
+3. **Tags.** When one change affects many keys, store them under a tag and flush the tag.
+
+Tags need a store that supports them, such as Redis or Memcached. The `database` store, the default in new applications, doesn't. It throws "This cache store does not support tagging."
+
+A tagged value can only be read through the same tags in the same order.
+
+## Example
+
+Every cached list gets the `recipes` tag. The key holds the filters.
+
+```php title="app/Services/RecipeLists.php"
+<?php
+
+namespace App\Services;
+
+use App\Models\Recipe;
+use Illuminate\Support\Facades\Cache;
+
+class RecipeLists
+{
+    public function byCategory(int $categoryId, int $page): array
+    {
+        return Cache::tags(['recipes'])->remember(
+            "category.{$categoryId}.page.{$page}",
+            now()->addHour(),
+            fn () => Recipe::where('category_id', $categoryId)
+                ->latest()
+                ->forPage($page, 20)
+                ->get(['id', 'title', 'minutes'])
+                ->toArray(),
+        );
+    }
+
+    public function flush(): void
+    {
+        Cache::tags(['recipes'])->flush();
+    }
+}
+```
+
+```php title="app/Observers/RecipeObserver.php"
+<?php
+
+namespace App\Observers;
+
+use App\Services\RecipeLists;
+use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
+
+class RecipeObserver implements ShouldHandleEventsAfterCommit
+{
+    public function __construct(private RecipeLists $lists) {}
+
+    public function saved(): void
+    {
+        $this->lists->flush();
+    }
+
+    public function deleted(): void
+    {
+        $this->lists->flush();
+    }
+}
+```
+
+The flush waits for the commit. If it ran earlier, another request could read the old row and cache it again.
+
+## Common mistakes
+
+- **No expiry because "we flush it".** One missed flush then stays wrong forever. Always set a lifetime as a safety net.
+- **Bulk updates.** `Recipe::where(...)->update(...)` fires no model events. Flush by hand after it.
+- **A tag that is too broad.** If every edit clears a tag used by the whole site, the cache is mostly empty.
+
+## Quick recall
+
+<Recall q="When is a short expiry enough, without any invalidation code?">
+
+When slightly old data does no harm. A 60-second lifetime limits both the load and the age.
+
+</Recall>
+
+<Recall q="Why flush the cache after the commit and not inside the transaction?">
+
+Until the commit, other requests still read the old row. One of them could put it back in the cache right after the flush.
+
+</Recall>
+
+<Recall q="What do you check before using cache tags?">
+
+That the cache store supports them. Redis and Memcached do. The database and file stores throw an exception.
+
+</Recall>
+
+## Further reading
+
+- [Cache tags](https://laravel.com/docs/13.x/cache#cache-tags)
