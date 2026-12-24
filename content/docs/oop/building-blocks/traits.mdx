@@ -1,0 +1,125 @@
+---
+title: Traits
+description: A set of methods and properties that you can add to several classes that aren't related.
+icon: Puzzle
+level: intermediate
+related:
+  - /oop/principles/inheritance
+  - /oop/building-blocks/interfaces
+  - /oop/relationships/composition-over-inheritance
+---
+
+## In one line
+
+A trait is a reusable piece of a class, which you add to other classes with `use`.
+
+## Why it matters
+
+An invoice and a user profile both keep a list of what happened to them. They aren't the same kind of thing, so a common parent makes no sense. Copying the code into both means fixing every bug twice.
+
+A trait lets both classes share the code without being related.
+
+## How it works
+
+- `trait KeepsHistory` looks like a class, but you can't create it with `new`.
+- `use KeepsHistory;` inside a class adds the trait's methods and properties, as if you had written them there.
+- `$this` in the trait is the object of the class that uses it.
+- If the class declares a method with the same name, the class's version wins. A trait's method wins over an inherited one.
+
+A trait isn't a type. A parameter written as `KeepsHistory $item` never accepts your objects. If other code needs a type, add an [interface](/oop/building-blocks/interfaces) as well.
+
+## Example
+
+```php title="history.php"
+<?php
+
+declare(strict_types=1);
+
+trait KeepsHistory
+{
+    private array $history = [];
+
+    public function history(): string
+    {
+        return implode(', ', $this->history);
+    }
+
+    private function record(string $event): void
+    {
+        $this->history[] = $event;
+    }
+}
+
+class Invoice
+{
+    use KeepsHistory;
+
+    public function send(): void
+    {
+        $this->record('sent');
+    }
+
+    public function pay(): void
+    {
+        $this->record('paid');
+    }
+}
+
+class UserProfile
+{
+    use KeepsHistory;
+
+    public function rename(string $name): void
+    {
+        $this->record("renamed to {$name}");
+    }
+}
+
+$invoice = new Invoice();
+$invoice->send();
+$invoice->pay();
+
+$profile = new UserProfile();
+$profile->rename('Lina');
+
+echo 'Invoice: ', $invoice->history(), "\n";
+echo 'Profile: ', $profile->history(), "\n";
+```
+
+```text title="Output"
+Invoice: sent, paid
+Profile: renamed to Lina
+```
+
+Each object has its own history. The classes share only the code.
+
+## Trade-offs
+
+- Traits remove duplicate code between unrelated classes.
+- They hide where a method comes from. With five traits, a reader has to open six files.
+- You can't swap a trait for another at run time or in a test. If the shared code is a job of its own, such as sending email, put it in a separate class and pass in an object.
+
+## Common mistakes
+
+- **Splitting a big class into traits.** The class is still as big. The code is only spread over more files.
+- **Relying on things the trait doesn't declare.** If a trait calls `$this->email()`, it breaks in a class without that method. Declare `email()` as an abstract method in the trait, and PHP will demand it.
+
+## Quick recall
+
+<Recall q="When is a trait a better fit than a parent class?">
+
+When unrelated classes need the same code. A parent says that the child is a kind of the parent, and a trait doesn't.
+
+</Recall>
+
+<Recall q="A function should accept every object that keeps a history. Can the trait be the parameter type?">
+
+No, a trait isn't a type. Write an interface, and let the classes implement it.
+
+</Recall>
+
+<Recall q="A class and its trait both define history(). Which one runs?">
+
+The one in the class.
+
+</Recall>
