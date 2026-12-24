@@ -1,0 +1,107 @@
+---
+title: Polymorphism
+description: Different objects answer the same method call in their own way, so the calling code needs no type checks.
+icon: Shuffle
+level: beginner
+related:
+  - /oop/principles/inheritance
+  - /oop/building-blocks/interfaces
+  - /design-patterns/behavioral/strategy
+---
+
+## In one line
+
+The same call does the right thing for each kind of object, without the caller checking which kind it has.
+
+## Why it matters
+
+A quiz has text questions and number questions, each checked differently. Without polymorphism, the grading code asks for the kind: if it is a text question do this, if it is a number question do that.
+
+Each new kind adds a branch there, and in every other place that works with questions.
+
+## How it works
+
+1. A shared type promises a method. Here, the parent class `Question` has `accepts()`.
+2. A child class overrides the method with its own version.
+3. The caller uses the shared type and calls the method. PHP runs the version that belongs to the actual object.
+
+The shared type can be a parent class, as here, or an [interface](/oop/building-blocks/interfaces), which you will meet next.
+
+## Example
+
+`grade()` accepts any `Question`. It never asks which kind it got.
+
+```php title="quiz.php"
+<?php
+
+declare(strict_types=1);
+
+class Question
+{
+    public function __construct(protected string $answer) {}
+
+    public function accepts(string $given): bool
+    {
+        return strtolower($given) === strtolower($this->answer);
+    }
+}
+
+class NumberQuestion extends Question
+{
+    // Close is good enough: up to 1 above or below.
+    public function accepts(string $given): bool
+    {
+        return is_numeric($given) && abs((float) $given - (float) $this->answer) <= 1;
+    }
+}
+
+function grade(Question $question, string $given): string
+{
+    return $question->accepts($given) ? 'correct' : 'wrong';
+}
+
+$capital = new Question('Paris');
+$boilingPoint = new NumberQuestion('100');
+
+echo 'Capital of France, paris: ', grade($capital, 'paris'), "\n";
+echo 'Boiling point, 99.5: ', grade($boilingPoint, '99.5'), "\n";
+echo 'Boiling point, hot: ', grade($boilingPoint, 'hot'), "\n";
+```
+
+```text title="Output"
+Capital of France, paris: correct
+Boiling point, 99.5: correct
+Boiling point, hot: wrong
+```
+
+A new kind of question is a new class. `grade()` stays as it is.
+
+## Trade-offs
+
+- New kinds don't touch the calling code, but the logic is spread over several classes.
+- For two cases in one place that rarely change, a plain `if` is easier to read.
+
+## Common mistakes
+
+- **Checking the type anyway.** `$question instanceof NumberQuestion` asks whether the object is of that class. An `if` on it in the calling code brings the branches back. Move the difference into a method.
+- **Breaking the promise.** Every version must accept the same kind of input and return the same kind of result. A child that throws "not supported" surprises the caller.
+
+## Quick recall
+
+<Recall q="A function takes a Question and calls accepts(). How does PHP choose which version to run?">
+
+By the actual object that was passed in, not by the type written in the function.
+
+</Recall>
+
+<Recall q="Which code hints that polymorphism could help?">
+
+The same `if` or `switch` on the kind of object, repeated in several places.
+
+</Recall>
+
+<Recall q="What does the caller need to know about the object it receives?">
+
+Only the shared type and its methods. It doesn't need to know the exact class.
+
+</Recall>
