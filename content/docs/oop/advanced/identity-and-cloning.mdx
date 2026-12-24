@@ -1,0 +1,115 @@
+---
+title: Identity and Cloning
+description: Assigning an object shares it, cloning copies it, and a clone still shares the objects inside unless you copy those too.
+icon: FingerprintPattern
+level: intermediate
+related:
+  - /design-patterns/creational/prototype
+  - /oop/advanced/immutability-and-value-objects
+  - /oop/foundations/classes-and-objects
+---
+
+## In one line
+
+`=` gives you a second name for the same object, and `clone` gives you a new object with a shallow copy of its data.
+
+## Why it matters
+
+You copy last week's shift plan: `$next = $current;`. You change the week of `$next`, and last week's plan changes too.
+
+So you use `clone`. The week is now separate, but renaming the supervisor in the new plan still renames them in the old one. Both bugs come from not knowing what is shared.
+
+## How it works
+
+A variable doesn't contain an object. It contains a handle that points to it. Assigning the variable copies the handle, so both names lead to the same object.
+
+Two operators compare objects:
+
+- `===` is true when both sides are the **same object**.
+- `==` is true when both have the same class and equal property values.
+
+`clone` creates a new object and copies each property. If a property holds an object, only the handle is copied. This is a **shallow copy**: the outer object is new, and the inner one is shared.
+
+To copy the inner objects too, which is a **deep copy**, clone them in `__clone()`. PHP calls that method on the new object right after copying.
+
+## Example
+
+`ShiftPlan` clones its supervisor along with itself.
+
+```php title="shift-plan.php"
+<?php
+
+declare(strict_types=1);
+
+final class Person
+{
+    public function __construct(public string $name) {}
+}
+
+final class ShiftPlan
+{
+    public function __construct(public string $week, public Person $supervisor) {}
+
+    public function __clone(): void
+    {
+        $this->supervisor = clone $this->supervisor;
+    }
+}
+
+$current = new ShiftPlan('week 10', new Person('Lina'));
+
+$alias = $current;
+$next = clone $current;
+
+var_dump($alias === $current);
+var_dump($next === $current);
+var_dump($next == $current);
+
+$next->week = 'week 11';
+$next->supervisor->name = 'Omar';
+
+echo "{$current->week}: {$current->supervisor->name}\n";
+echo "{$next->week}: {$next->supervisor->name}\n";
+```
+
+```text title="Output"
+bool(true)
+bool(false)
+bool(true)
+week 10: Lina
+week 11: Omar
+```
+
+Without `__clone()`, both plans would show Omar.
+
+## Trade-offs
+
+- A shallow copy is cheap, and fine when the inner objects are shared on purpose or can't change.
+- A deep copy is safer to change, but you must update `__clone()` when you add a property that holds an object.
+- [Immutable objects](/oop/advanced/immutability-and-value-objects) avoid the question. Sharing them is safe because nobody can change them.
+
+## Common mistakes
+
+- **Expecting `=` to copy.** Arrays and strings behave like copies when assigned. Objects don't.
+- **Forgetting objects inside arrays.** The clone gets its own array, but the objects in it are still shared.
+- **Cloning an object with an ID.** The copy keeps the ID, so saving it may overwrite the original. Reset it in `__clone()`.
+
+## Quick recall
+
+<Recall q="A function changes a property of an object it received. Does the caller see the change?">
+
+Yes. The function got a copy of the handle, and that handle leads to the same object.
+
+</Recall>
+
+<Recall q="Two objects are equal with == but not with ===. What do you know about them?">
+
+They are two separate objects of the same class with equal property values.
+
+</Recall>
+
+<Recall q="After cloning, why can a change in the copy still show up in the original?">
+
+The copy is shallow. An object held in a property is shared by both until you clone it in `__clone()`.
+
+</Recall>

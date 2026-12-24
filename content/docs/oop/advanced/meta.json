@@ -1,0 +1,13 @@
+{
+  "title": "Advanced",
+  "description": "Finer points of the PHP object model.",
+  "pages": [
+    "immutability-and-value-objects",
+    "identity-and-cloning",
+    "late-static-binding",
+    "magic-methods",
+    "covariance-and-contravariance",
+    "attributes-and-reflection",
+    "..."
+  ]
+}
