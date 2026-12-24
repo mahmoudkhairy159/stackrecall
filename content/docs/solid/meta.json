@@ -1,0 +1,11 @@
+{
+  "title": "SOLID",
+  "pages": [
+    "single-responsibility",
+    "open-closed",
+    "liskov-substitution",
+    "interface-segregation",
+    "dependency-inversion",
+    "..."
+  ]
+}

@@ -1,5 +1,6 @@
 import {
   BadgeQuestionMark,
+  BookOpenText,
   Boxes,
   CircleAlert,
   Cog,
@@ -37,6 +38,7 @@ const icons: Record<string, LucideIcon> = {
   'trade-offs': Scale,
   'common-mistakes': TriangleAlert,
   'quick-recall': BadgeQuestionMark,
+  'further-reading': BookOpenText,
 };
 
 export function SectionHeading(props: ComponentProps<'h2'>) {

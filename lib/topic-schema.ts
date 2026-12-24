@@ -2,7 +2,7 @@ import { pageSchema } from 'fumadocs-core/source/schema';
 import { z } from 'zod';
 
 export const levels = ['beginner', 'intermediate', 'advanced'] as const;
-export const templates = ['pattern', 'concept'] as const;
+export const templates = ['pattern', 'concept', 'guide'] as const;
 
 /** Front matter of every page. Topics and category index pages share it. */
 export const topicSchema = pageSchema.extend({

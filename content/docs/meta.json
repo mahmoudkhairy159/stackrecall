@@ -1,4 +1,13 @@
 {
   "title": "Topics",
-  "pages": ["design-patterns", "solid", "..."]
+  "pages": [
+    "oop",
+    "solid",
+    "design-patterns",
+    "databases",
+    "laravel",
+    "laravel-performance",
+    "angular",
+    "..."
+  ]
 }

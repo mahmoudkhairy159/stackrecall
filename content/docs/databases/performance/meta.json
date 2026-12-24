@@ -1,0 +1,13 @@
+{
+  "title": "Performance",
+  "description": "Finding slow queries and making them fast.",
+  "pages": [
+    "indexes",
+    "execution-plans",
+    "query-optimization",
+    "pagination",
+    "partitioning",
+    "replication-and-sharding",
+    "..."
+  ]
+}

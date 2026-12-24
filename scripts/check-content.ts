@@ -1,6 +1,7 @@
 /**
  * Checks every topic: front matter, required sections, links, leftover TODOs, and
- * that each complete PHP example runs and prints the output shown under it.
+ * that each complete PHP example runs and prints the output shown under it. In
+ * categories that use the guide template, PHP files are only checked for syntax.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -58,33 +59,44 @@ const categories = new Map(pages.filter((page) => page.file.endsWith('/index.mdx
 const required = {
   pattern: sections(await Bun.file(join(root, 'templates/pattern.mdx')).text()),
   concept: sections(await Bun.file(join(root, 'templates/concept.mdx')).text()),
+  guide: sections(await Bun.file(join(root, 'templates/guide.mdx')).text()),
 };
 
 if (!files.some((file) => file.startsWith(only))) errors.push(`No topics match "${only}".`);
+
+// Topics a meta.json lists but nobody has written yet. Links to them warn instead of failing.
+const planned = new Set<string>();
+function checkLink(file: string, url: string, message: string) {
+  if (urls.has(url)) return;
+  if (planned.has(url)) console.warn(`${file}: links to ${url}, which is planned but not written yet`);
+  else report(file, message);
+}
 
 for (const path of new Bun.Glob('**/meta.json').scanSync(contentDir)) {
   const file = path.replaceAll('\\', '/');
   const text = await Bun.file(join(contentDir, file)).text();
   if (/\bTODO\b/.test(text)) report(file, 'still has a TODO');
   try {
-    JSON.parse(text);
+    const { pages: slugs = [] } = JSON.parse(text) as { pages?: string[] };
+    for (const slug of slugs) if (slug !== '...') planned.add(`/${file.replace(/meta\.json$/, slug)}`);
   } catch {
     report(file, 'is not valid JSON');
   }
 }
 
-type Example = { file: string; code: string; expected: string };
+// Without `expected`, the code needs a framework around it and only its syntax is checked.
+type Example = { file: string; code: string; expected?: string };
 const examples: Example[] = [];
 
 for (const page of pages.filter((page) => page.file.startsWith(only))) {
   for (const url of page.data.related) {
-    if (!urls.has(url)) report(page.file, `related topic ${url} does not exist`);
+    checkLink(page.file, url, `related topic ${url} does not exist`);
     if (url === page.url) report(page.file, 'lists itself as related');
   }
   for (const [, target] of stripCode(page.body).matchAll(/\]\(([^)\s]+)\)/g)) {
     if (/^(https?:|#)/.test(target)) continue;
     if (!target.startsWith('/')) report(page.file, `link ${target} must start with "/" or "https://"`);
-    else if (!urls.has(target.split('#')[0].replace(/\/$/, ''))) report(page.file, `link ${target} goes nowhere`);
+    else checkLink(page.file, target.split('#')[0].replace(/\/$/, ''), `link ${target} goes nowhere`);
   }
   if (categories.has(page.url)) continue;
 
@@ -102,6 +114,13 @@ for (const page of pages.filter((page) => page.file.startsWith(only))) {
 
   const questions = [...page.body.matchAll(/<Recall q="[^"]+">/g)].length;
   if (questions < 3 || questions > 5) report(page.file, `has ${questions} recall questions, expected 3 to 5`);
+
+  if (category.data.template === 'guide') {
+    if (!/^```/m.test(page.body)) report(page.file, 'has no code example');
+    if (!/^## Further reading\n[\s\S]*\]\(https:/m.test(page.body)) report(page.file, 'has no link under Further reading');
+    for (const [, code] of page.body.matchAll(/^```php[^\n]*\n(<\?php[\s\S]*?)^```/gm)) examples.push({ file: page.file, code });
+    continue;
+  }
 
   // A block that opens with <?php is a complete program; anything else is an excerpt.
   // Tabs with the same example in other languages may sit between it and the output.
@@ -124,7 +143,7 @@ if (!php) {
     for (const [index, example] of queue) {
       const script = join(dir, `example-${index}.php`);
       await writeFile(script, example.code);
-      const run = Bun.spawn([php, '-d', 'display_errors=stderr', '-d', 'error_reporting=-1', script], {
+      const run = Bun.spawn([php, '-d', 'display_errors=stderr', '-d', 'error_reporting=-1', ...(example.expected === undefined ? ['-l'] : []), script], {
         stdout: 'pipe',
         stderr: 'pipe',
         timeout: 10_000,
@@ -136,7 +155,7 @@ if (!php) {
       ]);
       const actual = stdout.replaceAll('\r\n', '\n').trimEnd();
       if (code !== 0 || stderr.trim()) report(example.file, `PHP example failed (exit ${code}): ${stderr.trim() || actual}`);
-      else if (actual !== example.expected.trimEnd())
+      else if (example.expected !== undefined && actual !== example.expected.trimEnd())
         report(example.file, `PHP output differs.\n--- shown\n${example.expected.trimEnd()}\n--- actual\n${actual}`);
     }
   };

@@ -4,7 +4,7 @@ description: Keep a copy of data that is slow to get in a place that is fast to 
 icon: Zap
 level: intermediate
 related:
-  - /databases/indexes
+  - /databases/performance/indexes
   - /design-patterns/structural/proxy
   - /web-apis/http-methods-and-idempotency
 ---
@@ -174,7 +174,7 @@ The third line shows a stale read: a student enrolled, but the page still says 1
 
 - **Speed against freshness.** A long TTL gives more hits and older data. Decide per value how old it may be.
 - **Less load, more moving parts.** You add a system that can fail. Decide whether the app reads the database directly when the cache is down, and whether the database survives that.
-- **Hidden problems.** A cache can cover up a slow query that needed an [index](/databases/indexes). Fix the query first, then see if you still need the cache.
+- **Hidden problems.** A cache can cover up a slow query that needed an [index](/databases/performance/indexes). Fix the query first, then see if you still need the cache.
 - **Harder debugging.** "It works after a minute" is typical of a stale key.
 
 ## Common mistakes

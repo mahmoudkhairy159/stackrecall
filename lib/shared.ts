@@ -2,7 +2,7 @@ import { createGetUrl } from 'fumadocs-core/source';
 
 export const appName = 'StackRecall';
 export const appDescription =
-  'Software topics written to be restudied: design patterns, databases, system design and more, each ending in questions to test your memory.';
+  'Software topics written to be restudied: OOP, SOLID, design patterns, databases, Laravel, Angular and more, each ending in questions to test your memory.';
 export const siteOrigin = 'https://mahmoudkhairy159.github.io';
 export const repoUrl = 'https://github.com/mahmoudkhairy159/stackrecall';
 // Plain <img> and fetch URLs are not prefixed by Next, so they need this.

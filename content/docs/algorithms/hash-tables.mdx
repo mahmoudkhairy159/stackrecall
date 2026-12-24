@@ -4,7 +4,7 @@ description: Turn a key into an array position, so you can find, add or remove a
 icon: Hash
 level: beginner
 related:
-  - /databases/indexes
+  - /databases/performance/indexes
   - /system-design/caching
   - /design-patterns/structural/flyweight
 ---
@@ -169,7 +169,7 @@ The first three codes all share one bucket, and the table still finds the right 
 
 ## Trade-offs
 
-- **Fast lookups, no sort order.** You can't ask for all keys between two values, or for the smallest one, without reading everything. A sorted structure, such as the B-tree behind most [database indexes](/databases/indexes), can.
+- **Fast lookups, no sort order.** You can't ask for all keys between two values, or for the smallest one, without reading everything. A sorted structure, such as the B-tree behind most [database indexes](/databases/performance/indexes), can.
 - **Memory for speed.** The table keeps empty buckets and stores the keys, so it uses more memory than a plain list.
 - **Good averages, uneven moments.** A resize makes one insert slow. That matters when each operation has a deadline.
 - **Not worth it for a few items.** For a handful of entries, scanning a list is about as fast and simpler.

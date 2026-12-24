@@ -11,8 +11,8 @@ export default function HomePage() {
       <header className="max-w-3xl pt-4 md:pt-10">
         <h1 className="display-title">Software topics, written to be restudied</h1>
         <p className="mt-6 max-w-[62ch] text-lg text-fd-muted-foreground">
-          Each topic has the problem, the idea, a PHP example you can run and the trade-offs. It ends with questions,
-          so you find out what you still remember.
+          Each topic explains why it matters, how it works and where it goes wrong, with a worked example. It ends with
+          questions, so you find out what you still remember.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           {categories[0] && (
