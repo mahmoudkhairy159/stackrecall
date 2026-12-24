@@ -1,0 +1,106 @@
+---
+title: Authentication
+description: How Laravel finds out who is making a request, and when to use sessions, Sanctum or JWT.
+icon: KeyRound
+level: intermediate
+related:
+  - /laravel/security/authorization
+  - /laravel/core/middleware
+  - /laravel/core/validation
+---
+
+## In one line
+
+Authentication answers "who is this?", using a session cookie or a token that the client sends with every request.
+
+## Why it matters
+
+HTTP has no memory. Each request arrives alone, so the client must prove who it is every time. The way it does that decides how safe a login is and whether you can cancel it.
+
+## How it works
+
+| Client | Use | Why |
+|---|---|---|
+| Pages rendered by Laravel | Session | Built in, and JavaScript can't read the cookie |
+| Your own browser app on the same top-level domain | Sanctum with cookies | Same session, plus CSRF protection |
+| Mobile app or script | Sanctum token | Simple, and you can revoke one device |
+| Several services that must check a token themselves | JWT | They verify the signature without asking your database |
+
+- A **session** keeps the login on the server. The browser only holds a cookie with the session id.
+- A **Sanctum token** is a random string. Laravel stores its hash and looks it up on each request. Delete the row and the token stops working.
+- A **JWT** is signed data with the user id and an expiry time. It stays valid until it expires, unless you keep a list of blocked tokens. You need a package for it.
+
+Start with sessions or Sanctum. Then protect routes with the `auth` middleware. `auth:sanctum` accepts a token, and also the cookie of your own browser app once you call `statefulApi()` on the middleware in `bootstrap/app.php`.
+
+## Example
+
+A mobile app sends an email and password, and gets a token. First run `php artisan install:api` and add the `HasApiTokens` trait to the `User` model.
+
+```php title="routes/api.php"
+<?php
+
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
+
+Route::post('/login', function (Request $request) {
+    $data = $request->validate([
+        'email' => ['required', 'email'],
+        'password' => ['required', 'string'],
+        'device' => ['required', 'string', 'max:100'],
+    ]);
+
+    $user = User::firstWhere('email', $data['email']);
+
+    if (! $user || ! Hash::check($data['password'], $user->password)) {
+        throw ValidationException::withMessages(['email' => 'These details are not correct.']);
+    }
+
+    return ['token' => $user->createToken($data['device'])->plainTextToken];
+})->middleware('throttle:5,1');
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/me', fn (Request $request) => $request->user());
+
+    Route::post('/logout', function (Request $request) {
+        $request->user()->currentAccessToken()->delete();
+
+        return response()->noContent();
+    });
+});
+```
+
+The app sends the token as `Authorization: Bearer <token>`. `throttle:5,1` allows five attempts per minute, which slows down password guessing. A wrong email and a wrong password give the same message, so nobody can use it to look for accounts.
+
+## Common mistakes
+
+- Leaving login without a rate limit.
+- Calling a protected API route without the `Accept: application/json` header. Instead of a 401, you get a 500 with `Route [login] not defined.`, because Laravel tries to redirect to a login page.
+- Assuming tokens expire. Sanctum tokens don't by default. Set `expiration` in `config/sanctum.php`.
+
+## Quick recall
+
+<Recall q="A phone is stolen. How do you log out only that device with Sanctum, and why is it harder with JWT?">
+
+Delete that device's token row. A JWT isn't looked up in a table, so it works until it expires unless you add a block list.
+
+</Recall>
+
+<Recall q="Your own browser app calls your API on the same domain. Why use cookies and not a token?">
+
+JavaScript can't read the session cookie, so an injected script can't steal it. A token in local storage can be read.
+
+</Recall>
+
+<Recall q="Why does the login route return the same message for a wrong email and a wrong password?">
+
+So that nobody can use it to find out which emails have an account.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Authentication](https://laravel.com/docs/13.x/authentication)
+- [Laravel docs: Sanctum](https://laravel.com/docs/13.x/sanctum)

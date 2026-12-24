@@ -1,0 +1,10 @@
+{
+  "title": "Security and testing",
+  "description": "Who may do what, and proof that it works.",
+  "pages": [
+    "authentication",
+    "authorization",
+    "testing",
+    "..."
+  ]
+}
