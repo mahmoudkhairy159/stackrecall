@@ -1,0 +1,104 @@
+---
+title: Repositories
+description: A class that owns the queries for one kind of data, so the rest of the code asks for results by name.
+icon: Archive
+level: intermediate
+related:
+  - /laravel/architecture/service-layer
+  - /laravel/eloquent/scopes-and-casts
+  - /solid/dependency-inversion
+---
+
+## In one line
+
+A repository collects the queries for one kind of data behind methods with clear names.
+
+## Why it matters
+
+The list of active countries needs a join, a language and a sort order. Three controllers need that list. If each builds its own query, one of them will forget to skip inactive countries.
+
+A repository gives the query one home. But Eloquent is already a good way to reach the data, so a repository has to earn its place.
+
+## How it works
+
+- Each method answers one question: `activeInLanguage('ar')`, not `getAll()` with ten options.
+- Methods take plain arguments and return finished results. A method that returns a query builder lets every caller change the query again.
+- Business rules and transactions stay in the [service](/laravel/architecture/service-layer).
+
+Pick the lightest tool that works:
+
+| Need | Use |
+|---|---|
+| A condition you reuse | A [scope](/laravel/eloquent/scopes-and-casts) on the model |
+| A long query used in several places | A repository method |
+| Data that may come from an API instead of your database | A repository behind an interface |
+| `Country::find($id)` | Eloquent, directly |
+
+## Example
+
+Adapted from [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter), written without a repository package. Country names are stored per language in a second table.
+
+```php title="app/Repositories/CountryRepository.php"
+<?php
+
+namespace App\Repositories;
+
+use App\Models\Country;
+use Illuminate\Database\Eloquent\Collection;
+
+class CountryRepository
+{
+    /** @return Collection<int, Country> */
+    public function activeInLanguage(string $locale): Collection
+    {
+        return Country::query()
+            ->join('country_translations', 'country_translations.country_id', '=', 'countries.id')
+            ->where('country_translations.locale', $locale)
+            ->where('countries.is_active', true)
+            ->orderBy('country_translations.name')
+            ->get(['countries.id', 'countries.code', 'country_translations.name']);
+    }
+}
+```
+
+```php title="app/Http/Controllers/CountryController.php"
+public function index(CountryRepository $countries)
+{
+    return CountryResource::collection(
+        $countries->activeInLanguage(app()->getLocale()),
+    );
+}
+```
+
+The language comes in as an argument, so a command or a test can ask for any language.
+
+## Common mistakes
+
+- **Wrapping every Eloquent method.** `find()`, `create()` and `delete()` that only forward the call add code and no value.
+- **Reading `request()` inside the repository.** The result then depends on something the caller can't see. Pass the filters in.
+- **An interface for each repository, just in case.** Add it when there is a second implementation. Tests can use a real test database.
+
+## Quick recall
+
+<Recall q="When does a repository earn its place in a Laravel application?">
+
+When a complex query is used in several places, or the data may come from a source other than Eloquent.
+
+</Recall>
+
+<Recall q="Why return results and not a query builder?">
+
+A builder lets callers add conditions, so the query is spread over the code again. Finished results keep it in one place.
+
+</Recall>
+
+<Recall q="You only need to reuse where is_active is true. What is simpler than a repository?">
+
+A local scope on the model.
+
+</Recall>
+
+## Further reading
+
+- [Database: Query builder](https://laravel.com/docs/13.x/queries)
+- [Binding interfaces to implementations](https://laravel.com/docs/13.x/container#binding-interfaces-to-implementations)
