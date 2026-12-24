@@ -1,0 +1,91 @@
+---
+title: Eloquent models
+description: A class that stands for a database table, where each object is one row you can read, change and save.
+icon: Box
+level: beginner
+related:
+  - /laravel/eloquent/relationships
+  - /laravel/eloquent/scopes-and-casts
+  - /laravel/eloquent/migrations
+---
+
+## In one line
+
+An Eloquent model is a PHP class for one table, and each instance of it is one row.
+
+## Why it matters
+
+Without models, every query returns plain data and every place that touches a table repeats its column names, types and rules. A model keeps those in one class. It also protects you when a request sends fields you never meant to accept.
+
+## How it works
+
+- **Naming.** `Book` maps to the `books` table, with an `id` primary key and `created_at` and `updated_at` columns. Follow the convention and there is nothing to configure.
+- **Reading.** `Book::find(1)` returns a model or `null`. `Book::where(...)->get()` returns a collection. The class is a starting point for the query builder.
+- **Writing.** Change properties and call `save()`, or pass an array to `create()` or `update()`. Eloquent only updates the columns that changed.
+- **Mass assignment.** `create()` and `update()` fill many columns from one array. Eloquent only accepts the columns you list as fillable, so a visitor can't add `is_featured=1` to a form and have it saved.
+
+## Example
+
+A library lets staff add books. `is_featured` is left out of the fillable list on purpose.
+
+```php title="app/Models/Book.php"
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+
+#[Fillable(['title', 'isbn', 'copies'])]
+class Book extends Model
+{
+    protected function casts(): array
+    {
+        return [
+            'copies' => 'integer',
+            'is_featured' => 'boolean',
+        ];
+    }
+}
+```
+
+```php title="app/Http/Controllers/BookController.php"
+$book = Book::create($request->validated());
+
+$book->copies = 3;
+$book->save();
+
+$available = Book::where('copies', '>', 0)->orderBy('title')->get();
+```
+
+To feature a book, set the property yourself: `$book->is_featured = true`. Fillable only limits arrays.
+
+## Common mistakes
+
+- **Passing `$request->all()` to `create()`.** Pass `$request->validated()`, so only fields you checked get through.
+- **Wondering why a column isn't saved.** By default Eloquent drops non-fillable keys without an error. Call `Model::preventSilentlyDiscardingAttributes()` in development to get an exception instead.
+- **Using `find()` and forgetting `null`.** `findOrFail()` throws, and Laravel turns that into a 404 response.
+
+## Quick recall
+
+<Recall q="What does the fillable list protect you from?">
+
+A request that contains extra fields, such as `is_admin`. Only listed columns are accepted from an array.
+
+</Recall>
+
+<Recall q="A column is not fillable. Can your own code still change it?">
+
+Yes. Set the property and call `save()`. The list only applies to mass assignment.
+
+</Recall>
+
+<Recall q="A new field in the form is never saved and there is no error. What do you check first?">
+
+Whether the column is in the fillable list. Eloquent discards the others silently by default.
+
+</Recall>
+
+## Further reading
+
+- [Eloquent: Getting started](https://laravel.com/docs/13.x/eloquent)
