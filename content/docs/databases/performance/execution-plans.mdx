@@ -1,0 +1,114 @@
+---
+title: Execution Plans
+description: The steps the database chose to run your query, which tell you why it is slow.
+icon: Route
+level: intermediate
+related:
+  - /databases/performance/indexes
+  - /databases/performance/query-optimization
+  - /laravel-performance/finding-slow-code
+---
+
+## In one line
+
+An execution plan lists the steps the database will take for a query: which tables it reads, through which index and in what order.
+
+## Why it matters
+
+A search for a customer's parcels takes four seconds. You add an index and it still takes four seconds. Without the plan you are guessing: maybe the index doesn't fit the query, or maybe the slow part is another table.
+
+The plan shows which it is.
+
+## How it works
+
+SQL says what you want, not how to get it. The **planner** (MySQL calls it the optimizer) compares ways to run the query, using statistics about the tables, and picks the one it estimates to be cheapest. Put `EXPLAIN` in front of the query to see its choice:
+
+```sql
+EXPLAIN SELECT * FROM parcels WHERE customer_id = 42;
+```
+
+Look for these signs first:
+
+| Meaning | MySQL | PostgreSQL |
+|---|---|---|
+| Reads the whole table | `type: ALL` | `Seq Scan` |
+| Searches an index | `type: ref` or `range` | `Index Scan` |
+| Answers from the index alone | `Extra: Using index` | `Index Only Scan` |
+| Sorts the rows itself | `Extra: Using filesort` | `Sort` |
+
+Then look at the number of rows. Reading 500,000 rows to return 10 is the usual sign of a missing index.
+
+Plain `EXPLAIN` shows estimates. `EXPLAIN ANALYZE` runs the query and shows real row counts and times. If the estimate is far from the real number, the statistics may be out of date. Refresh them with `ANALYZE TABLE parcels` in MySQL or `ANALYZE parcels` in PostgreSQL.
+
+## Example
+
+SQLite has `EXPLAIN QUERY PLAN`. Its exact text changes between versions, so the program only reports whether it starts with `SEARCH` (uses an index or key) or `SCAN` (reads everything).
+
+```php title="plan.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec(<<<'SQL'
+    CREATE TABLE parcels (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        status TEXT NOT NULL
+    );
+    SQL);
+
+function plan(PDO $db, string $sql): string
+{
+    $step = $db->query("EXPLAIN QUERY PLAN {$sql}")->fetch(PDO::FETCH_ASSOC);
+
+    return str_starts_with($step['detail'], 'SEARCH') ? 'search' : 'full scan';
+}
+
+$byCustomer = 'SELECT * FROM parcels WHERE customer_id = 42';
+$byStatus = "SELECT * FROM parcels WHERE status = 'lost'";
+
+echo 'By customer, no index: ', plan($db, $byCustomer), "\n";
+$db->exec('CREATE INDEX parcels_customer ON parcels (customer_id)');
+echo 'By customer, with index: ', plan($db, $byCustomer), "\n";
+echo 'By status: ', plan($db, $byStatus), "\n";
+```
+
+```text title="Output"
+By customer, no index: full scan
+By customer, with index: search
+By status: full scan
+```
+
+The new index changed the plan for one query and did nothing for the other.
+
+## Trade-offs
+
+- `EXPLAIN` is quick and safe. `EXPLAIN ANALYZE` takes as long as the query itself.
+- A plan is only true for the data it was made with. The same query can get another plan on a table a thousand times larger.
+- A full scan is not always bad. For a small table, or when most rows match, it is the fastest way.
+
+## Common mistakes
+
+- **Testing on a tiny development table.** The planner may scan it even with a perfect index. Use a realistic amount of data.
+- **Running `EXPLAIN ANALYZE` on a write.** It really executes the statement. In PostgreSQL, wrap it in a transaction and roll back.
+
+## Quick recall
+
+<Recall q="What is the difference between EXPLAIN and EXPLAIN ANALYZE?">
+
+`EXPLAIN` shows the planned steps with estimates. `EXPLAIN ANALYZE` runs the query and adds the real numbers.
+
+</Recall>
+
+<Recall q="A plan reads 500,000 rows and returns 10. What do you suspect?">
+
+A missing index, or a condition that can't use the existing one.
+
+</Recall>
+
+<Recall q="Why can the planner choose a full scan although an index exists?">
+
+The table is small or most rows match, so reading everything costs less than jumping between index and table.
+
+</Recall>
