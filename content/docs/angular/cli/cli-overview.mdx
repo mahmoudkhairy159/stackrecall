@@ -53,7 +53,6 @@ Options worth knowing for `ng new`:
 - `--style`: `css`, `scss`, `sass`, `less` or `tailwind`.
 - `--ssr`: adds server-side rendering, where the first HTML comes from a server.
 - `--package-manager`: `npm`, `yarn`, `pnpm` or `bun`.
-- `--skip-git`: does not create a Git repository.
 - `--dry-run`: lists the files without writing them.
 
 If you leave out the style or SSR option, the CLI asks you.
@@ -61,7 +60,6 @@ If you leave out the style or SSR option, the CLI asks you.
 ## Common mistakes
 
 - **Running `ng new` inside a project.** The CLI refuses: "This command is not available when running the Angular CLI inside a workspace."
-- **Installing a library that supports `ng add` by hand.** You then miss the setup it would have done for you.
 - **Relying on a global `ng` in CI.** Install the project's dependencies and run the local copy with `bunx ng build` or `npx ng build`.
 
 ## Quick recall
