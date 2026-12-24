@@ -1,0 +1,102 @@
+---
+title: Service container
+description: The object that creates your classes and passes in the dependencies they ask for.
+icon: Container
+level: intermediate
+related:
+  - /laravel/core/service-providers
+  - /laravel/core/facades
+  - /design-patterns/creational/singleton
+---
+
+## In one line
+
+The service container builds objects for you: you type-hint what a class needs, and the container creates it and passes it in.
+
+## Why it matters
+
+Without it, a controller has to build its own dependencies: `new InvoiceSender(new SmtpMailer($host, $port))`. Every class that sends invoices then knows about SMTP. Changing the mailer means editing all of them, and a test can't replace it.
+
+With the container, the controller only says what it needs. One place decides which object it gets.
+
+## How it works
+
+The container reads the types in a constructor and creates each one, including the dependencies of those dependencies. For ordinary classes this needs no setup.
+
+It needs your help when it can't guess:
+
+- **An interface.** It can't be instantiated, so you bind it to a class.
+- **A plain value**, such as an API key. You bind a closure that builds the object.
+
+There are two main ways to bind:
+
+- `bind()` creates a new object each time one is requested.
+- `singleton()` creates it once and then returns the same object.
+
+Laravel uses the container to create controllers, middleware, listeners and more, so you can type-hint dependencies in their constructors. Controller methods and a job's `handle()` method get them too.
+
+## Example
+
+A shop converts prices with rates from an external service. The controller depends on an interface.
+
+```php title="app/Http/Controllers/PriceController.php"
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Contracts\ExchangeRates;
+use Illuminate\Http\JsonResponse;
+
+class PriceController extends Controller
+{
+    public function __construct(private ExchangeRates $rates) {}
+
+    public function show(string $currency): JsonResponse
+    {
+        return response()->json(['rate' => $this->rates->for($currency)]);
+    }
+}
+```
+
+The binding goes in the `register()` method of a service provider:
+
+```php title="app/Providers/AppServiceProvider.php"
+public function register(): void
+{
+    $this->app->singleton(ExchangeRates::class, fn () => new HttpExchangeRates(
+        apiKey: config('services.rates.key'),
+    ));
+}
+```
+
+A test can call `$this->app->instance(ExchangeRates::class, $fake)` and the controller stays the same.
+
+## Common mistakes
+
+- Binding every class. A class whose dependencies are concrete classes needs no binding.
+- Forgetting to bind an interface. The error is `Target [App\Contracts\ExchangeRates] is not instantiable while building [...]`.
+- Calling `app(Something::class)` inside your methods. It hides the dependency. Ask for it in the constructor instead.
+
+## Quick recall
+
+<Recall q="Why can the container build most classes with no binding, but not an interface?">
+
+It can read a constructor and create each concrete class. An interface has no code to instantiate, so you must say which class to use.
+
+</Recall>
+
+<Recall q="Two classes ask for the same type in one request. What do they get with bind, and what with singleton?">
+
+With `bind()`, each gets its own object. With `singleton()`, both get the same one.
+
+</Recall>
+
+<Recall q="What do you gain when a controller asks for an interface instead of creating the class itself?">
+
+You can swap the implementation in one place, including for a fake in tests, without editing the controller.
+
+</Recall>
+
+## Further reading
+
+- [Laravel docs: Service Container](https://laravel.com/docs/13.x/container)
