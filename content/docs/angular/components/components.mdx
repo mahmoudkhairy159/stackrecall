@@ -1,0 +1,105 @@
+---
+title: Components
+description: A component is a class with a template that controls one part of the page.
+icon: Component
+level: beginner
+related:
+  - /angular/components/templates-and-control-flow
+  - /angular/components/inputs-and-outputs
+  - /angular/components/signals
+---
+
+## In one line
+
+A component joins a TypeScript class, an HTML template and its styles into one tag you can place on a page.
+
+## Why it matters
+
+A page written as one large template is hard to read, test or reuse. If the same card appears in three places, you copy the markup three times and fix each bug three times.
+
+Components let you build the page from small parts, each with one job.
+
+## How it works
+
+The `@Component` decorator tells Angular how to use the class:
+
+- **`selector`** is the tag name, such as `app-stock-badge`. The prefix avoids clashes with HTML tags and other libraries.
+- **`template`** or **`templateUrl`** is the HTML.
+- **`styles`** or **`styleUrl`** is the CSS. By default it only affects this component's template.
+- **`imports`** lists the components, directives and pipes that the template uses.
+
+Components are **standalone** by default. Each one imports what it needs, with no `NgModule` in between. You will still see modules in older projects.
+
+Angular creates the instance when its tag is rendered and destroys it when the tag is removed. To run cleanup at that point, inject `DestroyRef` and call `onDestroy()`.
+
+## Example
+
+A small component, and a parent that uses it twice:
+
+```ts title="src/app/stock-badge.ts"
+import { Component, input } from '@angular/core';
+
+@Component({
+  selector: 'app-stock-badge',
+  template: `<span class="badge">{{ quantity() }} in stock</span>`,
+  styles: `
+    .badge {
+      font-weight: 600;
+    }
+  `,
+})
+export class StockBadge {
+  readonly quantity = input.required<number>();
+}
+```
+
+```ts title="src/app/product-page.ts"
+import { Component } from '@angular/core';
+import { StockBadge } from './stock-badge';
+
+@Component({
+  selector: 'app-product-page',
+  imports: [StockBadge],
+  template: `
+    <h1>Desk lamp</h1>
+    <p>Black <app-stock-badge [quantity]="4" /></p>
+    <p>White <app-stock-badge [quantity]="11" /></p>
+  `,
+})
+export class ProductPage {}
+```
+
+The `.badge` rule does not leak: another component can use the same class name with different styles.
+
+Split a component when a part has its own state or appears in several places. Don't split every `<div>`. A short template in one file is easier to follow than five tiny components.
+
+## Common mistakes
+
+- **Forgetting `imports`.** The build fails with "'app-stock-badge' is not a known element". Add the component's class to the parent's `imports`.
+- **Putting HTTP calls and business rules in the class.** Move them to a service. The component should deal with what is on screen.
+- **Styling a child from its parent.** The parent's CSS does not reach into the child's template. Give the child an input instead.
+
+## Quick recall
+
+<Recall q="A parent template uses a component's tag and the build says it is not a known element. Why?">
+
+The parent does not list that component in its `imports`.
+
+</Recall>
+
+<Recall q="Two components both define a .badge style. What happens?">
+
+Each style applies only to its own template, because Angular scopes component styles by default.
+
+</Recall>
+
+<Recall q="When is it worth extracting a new component?">
+
+When a part of the page has its own state or behaviour, or is used in more than one place.
+
+</Recall>
+
+## Further reading
+
+- [Anatomy of a component](https://angular.dev/guide/components)
+- [Styling components](https://angular.dev/guide/components/styling)

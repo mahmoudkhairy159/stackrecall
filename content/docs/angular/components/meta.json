@@ -1,0 +1,13 @@
+{
+  "title": "Components",
+  "description": "The parts that make up a page.",
+  "pages": [
+    "components",
+    "templates-and-control-flow",
+    "signals",
+    "inputs-and-outputs",
+    "directives",
+    "pipes",
+    "..."
+  ]
+}
