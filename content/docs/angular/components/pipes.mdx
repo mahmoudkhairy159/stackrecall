@@ -1,0 +1,114 @@
+---
+title: Pipes
+description: A pipe formats a value for display inside a template, without changing the value itself.
+icon: Funnel
+level: beginner
+related:
+  - /angular/components/templates-and-control-flow
+  - /angular/components/signals
+  - /angular/components/directives
+---
+
+## In one line
+
+A pipe takes a value in a template and returns it in a form that is ready to show, as in `{{ price | currency }}`.
+
+## Why it matters
+
+Your data holds `2026-03-09T08:30:00Z` and `1999.5`. Your users want "Mar 9, 2026" and "$1,999.50". If each component formats these itself, the same date looks different on every page.
+
+A pipe puts the rule in one place and leaves the original data alone.
+
+## How it works
+
+Write the value, a `|`, then the pipe's name. Options follow after colons: `{{ total | currency: 'EUR' }}`. You can chain pipes, and they run from left to right.
+
+Common ones from `@angular/common`:
+
+| Pipe | Use |
+|---|---|
+| `date` | Dates and times |
+| `currency`, `number`, `percent` | Numbers |
+| `uppercase`, `titlecase` | Text |
+| `json` | Printing an object while debugging |
+| `async` | The latest value of an Observable or Promise |
+
+Import each pipe's class in the component, for example `DatePipe` for `date`.
+
+To write your own, add `@Pipe` to a class with a `transform()` method.
+
+Pipes are **pure** by default. Angular calls `transform()` again only when the value or an option changes. For arrays and objects, that means a new reference.
+
+## Example
+
+A pipe that shows a file size in a readable unit:
+
+```ts title="src/app/file-size-pipe.ts"
+import { Pipe, PipeTransform } from '@angular/core';
+
+@Pipe({ name: 'fileSize' })
+export class FileSizePipe implements PipeTransform {
+  transform(bytes: number, decimals = 1): string {
+    if (bytes < 1000) return `${bytes} B`;
+    if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(decimals)} kB`;
+    return `${(bytes / 1_000_000).toFixed(decimals)} MB`;
+  }
+}
+```
+
+```ts title="src/app/attachment.ts"
+import { DatePipe } from '@angular/common';
+import { Component } from '@angular/core';
+import { FileSizePipe } from './file-size-pipe';
+
+@Component({
+  selector: 'app-attachment',
+  imports: [DatePipe, FileSizePipe],
+  template: `
+    <p>{{ file.name }}, {{ file.bytes | fileSize }}</p>
+    <p>Precise: {{ file.bytes | fileSize: 3 }}</p>
+    <p>Added {{ file.addedAt | date: 'mediumDate' }}</p>
+  `,
+})
+export class Attachment {
+  protected readonly file = {
+    name: 'report.pdf',
+    bytes: 2_480_000,
+    addedAt: '2026-03-09T08:30:00Z',
+  };
+}
+```
+
+The first line shows `report.pdf, 2.5 MB` and the second shows `Precise: 2.480 MB`.
+
+Use a pipe for display only. To filter or sort a list, use a `computed` signal, which you can also read in the class.
+
+## Common mistakes
+
+- **Forgetting to import the pipe.** The build fails with "No pipe found with name 'fileSize'".
+- **Changing an array in place and expecting the pipe to run.** The reference is the same, so a pure pipe is not called. Create a new array.
+- **Setting `pure: false` to fix that.** The pipe then runs on every check of the template, which can make the page slow.
+
+## Quick recall
+
+<Recall q="When does a pure pipe run again?">
+
+When its input value or one of its options changes. An array or object must be a new reference.
+
+</Recall>
+
+<Recall q="You need the filtered list in the template and in a method. Pipe or computed?">
+
+A `computed`. A pipe's result only exists in the template.
+
+</Recall>
+
+<Recall q="Does a pipe change the original value?">
+
+No. It returns a new value for display, and the data stays as it was.
+
+</Recall>
+
+## Further reading
+
+- [Pipes](https://angular.dev/guide/templates/pipes)
