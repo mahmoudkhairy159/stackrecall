@@ -1,0 +1,114 @@
+---
+title: Relationships
+description: How one-to-many, one-to-one and many-to-many connections are stored in tables.
+icon: Waypoints
+level: beginner
+related:
+  - /databases/design/keys
+  - /databases/design/entity-relationship-modelling
+  - /laravel/eloquent/relationships
+---
+
+## In one line
+
+Tables connect through foreign keys, and where you put the foreign key decides how many rows can be on each side.
+
+## Why it matters
+
+A recipe app stores ingredients as text in one column: `'flour, eggs, milk'`. Now try to list every recipe that uses eggs. A text search also finds "eggshell pasta". You can't store a quantity per ingredient, and renaming "eggs" means editing every recipe.
+
+The list in that column is really a relationship between two tables.
+
+## How it works
+
+| Relationship | Where the foreign key goes | Example |
+|---|---|---|
+| One-to-many | On the "many" side | `recipes.author_id` |
+| One-to-one | On either side, with a `UNIQUE` constraint | `profiles.author_id UNIQUE` |
+| Many-to-many | In a third table that holds both keys | `ingredient_recipe` |
+
+The third table is called a **pivot** or **junction table**. Each row is one link. Its primary key is usually the two foreign keys together, so the same link can't exist twice.
+
+A pivot can also hold facts about the link itself. "200 grams" belongs neither to flour nor to pancakes. It belongs to flour *in* pancakes.
+
+## Example
+
+Many recipes use many ingredients, and the pivot stores how many grams.
+
+```php title="recipes.php"
+<?php
+
+declare(strict_types=1);
+
+$db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec(<<<'SQL'
+    CREATE TABLE recipes (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE ingredients (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+    CREATE TABLE ingredient_recipe (
+        recipe_id INTEGER NOT NULL REFERENCES recipes (id) ON DELETE CASCADE,
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients (id),
+        grams INTEGER NOT NULL,
+        PRIMARY KEY (recipe_id, ingredient_id)
+    );
+    INSERT INTO recipes VALUES (1, 'Pancakes'), (2, 'Omelette');
+    INSERT INTO ingredients VALUES (1, 'flour'), (2, 'eggs');
+    INSERT INTO ingredient_recipe VALUES (1, 1, 200), (1, 2, 100), (2, 2, 150);
+    SQL);
+
+$uses = $db->prepare(<<<'SQL'
+    SELECT recipes.name, pivot.grams
+    FROM ingredient_recipe AS pivot
+    JOIN recipes ON recipes.id = pivot.recipe_id
+    JOIN ingredients ON ingredients.id = pivot.ingredient_id
+    WHERE ingredients.name = ?
+    ORDER BY recipes.name
+    SQL);
+$uses->execute(['eggs']);
+foreach ($uses as $row) {
+    echo "{$row['name']}: {$row['grams']} g of eggs\n";
+}
+
+$db->exec('DELETE FROM recipes WHERE id = 1');
+echo 'Links left: ', $db->query('SELECT COUNT(*) FROM ingredient_recipe')->fetchColumn(), "\n";
+```
+
+```text title="Output"
+Omelette: 150 g of eggs
+Pancakes: 100 g of eggs
+Links left: 1
+```
+
+Deleting the pancakes also deleted their two links, because of `ON DELETE CASCADE`. The ingredients stay.
+
+## Trade-offs
+
+- A pivot table costs an extra join, but it is the only clean way to store many-to-many.
+- One-to-one tables are often better merged into one. Split them when the second part is optional, large or rarely read.
+- `ON DELETE CASCADE` is convenient for links and parts. For data you must keep, such as invoices, let the database refuse the delete instead.
+
+## Common mistakes
+
+- **Storing a list of IDs in one column.** The database can't enforce or index `'1,2,7'` as foreign keys.
+- **Leaving out the key on the pivot.** Duplicate links then appear, and counts are wrong.
+- **Expecting one-to-one without `UNIQUE`.** A plain foreign key allows many rows, so it is one-to-many.
+
+## Quick recall
+
+<Recall q="Where does the foreign key go in a one-to-many relationship?">
+
+On the "many" side. Each of the many rows points at its one parent.
+
+</Recall>
+
+<Recall q="A student's grade for a course: which table does it belong in?">
+
+The pivot between students and courses. The grade describes the link, not the student or the course.
+
+</Recall>
+
+<Recall q="What turns a foreign key into a one-to-one relationship?">
+
+A `UNIQUE` constraint on it, so each parent can be referenced only once.
+
+</Recall>
