@@ -1,6 +1,6 @@
 ---
 title: Dependency Inversion
-description: Business code should define the abstraction it needs, and technical details such as databases and mail services should depend on it.
+description: Important code should depend on an interface, not on a specific tool such as one database or one mail service.
 icon: Plug
 level: intermediate
 related:
@@ -12,7 +12,7 @@ related:
 
 ## In one line
 
-Your business rules say **what they need** in an interface, and the technical code fits itself to that interface.
+Important code should depend on **an interface**, not on **a specific tool**, so you can change the tool without touching the important code.
 
 ## Why it matters
 
@@ -44,6 +44,10 @@ The **interface is the job description**. The business writes it, in its own wor
 | **High-level** code | The rules of your business | "Remind patients when 24 hours or less are left" |
 | **Low-level** code | The technical work | "Send a text through this vendor" |
 | **Abstraction** | The interface between them | "Can notify a patient" |
+
+Books say it like this: high-level code should not depend on low-level code, and both should depend on abstractions. The table above shows what those words mean.
+
+An interface does no work by itself. When the program runs, you still pass in a real object, here an `SmsNotifier`. The rule only knows that the object has a `notify()` method.
 
 ### What is inverted?
 
@@ -159,6 +163,12 @@ This interface fits any text message vendor. If the clinic might also send email
 - **Adding an interface to every class.** If there is one implementation and no outside detail behind it, the interface only adds noise.
 
 ## Quick recall
+
+<Recall q="What is the principle in one sentence?">
+
+Important code should depend on an interface, not on a specific tool, so you can change the tool without touching the important code.
+
+</Recall>
 
 <Recall q="What exactly is inverted?">
 

@@ -1,6 +1,6 @@
 ---
 title: Liskov Substitution
-description: Any subtype must be usable wherever its parent type is expected, without surprising the code that uses it.
+description: A child class should work everywhere its parent works, so you can swap one for the other.
 icon: Replace
 level: intermediate
 related:
@@ -12,7 +12,7 @@ related:
 
 ## In one line
 
-If code works with the parent, it must also work with **any child**, without knowing which one it got.
+A **child class** should work everywhere its **parent** works, so nothing breaks when you swap them.
 
 ## Why it matters
 
@@ -144,6 +144,12 @@ Old report
 - **Doing nothing instead of throwing.** An empty `write()` is worse: the report is lost and nobody notices.
 
 ## Quick recall
+
+<Recall q="What is the principle in one sentence?">
+
+A child class should work everywhere its parent works, so nothing breaks when you swap them.
+
+</Recall>
 
 <Recall q="PHP accepts your child class. Does that prove it can replace the parent?">
 
