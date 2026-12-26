@@ -25,27 +25,39 @@ A normal parent class needs some body for the price method, perhaps one that ret
 - An **abstract method** has no body. A child class must write it, unless the child is abstract too.
 - Other methods and properties work as in any parent class.
 
-It resembles an interface, but the purpose differs:
+### Interfaces vs. abstract classes
 
-| | Interface | Abstract class |
-|---|---|---|
-| Purpose | A promise about methods | A shared, partly built parent |
-| Method bodies | No | Yes |
-| Can store data | No | Yes |
-| Per class | Several | One, as the parent |
+Use an [interface](/oop/building-blocks/interfaces) to say what a caller can ask for. An invoice printer calls `invoiceLine()` on each item. A monthly plan and a one-time setup fee can both promise that method through `Billable`.
 
-Need only a promise? Use an interface. Need shared code for closely related classes? Use an abstract class.
+Use an **abstract class** when related classes share code or data. Both plans store a customer name and format the line the same way. Their parent `Plan` can do both and leave `monthlyPrice()` to each child.
+
+| Feature | Interface | Abstract class |
+| --- | --- | --- |
+| Purpose | Define a contract | Share code and data |
+| Syntax | `implements Billable` | `extends Plan` |
+| Per class | Several interfaces | One direct parent |
+| Method bodies | None | Can mix concrete and abstract methods |
+| Visibility | Public methods only | Public or protected methods, plus private helpers |
+| Data per object | No storage | Properties such as `$customer` |
+| Constructor | Can require one | Can initialize shared properties |
+
+Both can be parameter types. Neither can be created with `new`. You can use them together, too. Here, `Plan` implements `Billable`, so every child plan is billable.
 
 ## Example
 
-`invoiceLine()` is written once. It calls `monthlyPrice()`, which each child fills in.
+`SoloPlan` and `TeamPlan` inherit `invoiceLine()` from `Plan`. `SetupFee` writes its own version because it has no monthly price.
 
 ```php title="plans.php"
 <?php
 
 declare(strict_types=1);
 
-abstract class Plan
+interface Billable
+{
+    public function invoiceLine(): string;
+}
+
+abstract class Plan implements Billable
 {
     public function __construct(protected string $customer) {}
 
@@ -78,11 +90,22 @@ class TeamPlan extends Plan
     }
 }
 
-$solo = new SoloPlan('Mina');
-$team = new TeamPlan('Studio North', 5);
+class SetupFee implements Billable
+{
+    public function invoiceLine(): string
+    {
+        return 'Setup fee: 20 euros';
+    }
+}
 
-echo $solo->invoiceLine(), "\n";
-echo $team->invoiceLine(), "\n";
+function printLine(Billable $item): void
+{
+    echo $item->invoiceLine(), "\n";
+}
+
+printLine(new SoloPlan('Mina'));
+printLine(new TeamPlan('Studio North', 5));
+printLine(new SetupFee());
 
 try {
     new Plan('Nobody');
@@ -94,8 +117,11 @@ try {
 ```text title="Output"
 Mina: 9 euros
 Studio North: 35 euros
+Setup fee: 20 euros
 Cannot instantiate abstract class Plan
 ```
+
+If `printLine()` asked for a `Plan`, PHP would reject `SetupFee`. Asking for `Billable` lets it print all three items.
 
 ## Trade-offs
 
@@ -118,12 +144,24 @@ PHP refuses a child that forgets it. With a default of 0, the mistake would go u
 
 <Recall q="When do you choose an interface over an abstract class?">
 
-When you need a promise about methods and have no code or data to share, or when a class needs several such promises.
+When the caller needs a shared promise and the classes can fulfill it in different ways. They can even have different parent classes.
 
 </Recall>
 
 <Recall q="Can an abstract class have a constructor, even though you can't create it with new?">
 
 Yes. Its child classes use it, either directly or through `parent::__construct()`.
+
+</Recall>
+
+<Recall q="What would go wrong if Billable required monthlyPrice()?">
+
+`SetupFee` would have to supply a monthly price for a one-time charge. Only plans need that method, so it belongs in `Plan`.
+
+</Recall>
+
+<Recall q="Does TeamPlan need to declare implements Billable again?">
+
+No. Its parent `Plan` already implements `Billable`, so `TeamPlan` inherits that promise and the `invoiceLine()` method.
 
 </Recall>
