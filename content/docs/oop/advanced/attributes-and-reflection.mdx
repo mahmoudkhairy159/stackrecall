@@ -11,41 +11,69 @@ related:
 
 ## In one line
 
-An attribute is a label on a class, method or property, and reflection is how other code finds and reads it.
+An **attribute** is a label you put on code. **Reflection** is how a program reads that label.
 
 ## Why it matters
 
-A command-line tool keeps a list that maps command names to methods. You add a method and forget the list, so the command doesn't exist. You rename a method, and the list points to nothing.
+A command-line tool keeps a list of its commands:
 
-The name and the method belong together but live in two places. An attribute puts the name right on the method.
+```php title="Name and method live in two places"
+$commands = [
+    'cache:clear' => 'clear',
+    'cache:warm' => 'warm',
+];
+```
+
+You add a method and forget the list, so the new command doesn't exist. You rename a method, and the list points to nothing.
+
+With an attribute, the name sits right on the method, so there is no second place to forget.
 
 ## How it works
 
-An **attribute** is written as `#[Name(...)]` above a declaration. You define it as a normal class marked with `#[Attribute]`. It has no effect until some code reads it.
+Think of a parcel. The attribute is the label that says "fragile". Reflection is the person who reads the label. The label alone protects nothing: if nobody reads it, the parcel is thrown around like any other.
 
-**Reflection** is a set of built-in classes that describe your code, such as `ReflectionClass` and `ReflectionMethod`. Reading an attribute takes three steps:
+| | Attribute | Reflection |
+| --- | --- | --- |
+| What it is | A label on a class, method, property or parameter | Built-in classes that inspect your code |
+| Looks like | `#[Command('cache:clear')]` | `new ReflectionClass(...)` |
+| Job | Holds information | Reads information |
+| Works alone? | No, some code must read it | Yes, it can also read names, types and parameters |
 
-1. Create a `ReflectionClass` for the class.
-2. Call `getAttributes()` on it, or on one of its methods or properties.
-3. Call `newInstance()` on a result to get the attribute object.
+PHP itself reads a few built-in attributes, such as `#[\Override]`. Your own attributes do nothing until your code reads them.
 
-Reflection is useful without attributes too. A [service container](/laravel/core/service-container) uses it to read the types of a constructor's parameters and work out what to inject.
+There are three steps:
+
+1. **Define the label.** Write a normal class and put `#[Attribute]` on it.
+2. **Stick it on.** Write `#[Command(...)]` above a method.
+3. **Read it.** Create a `ReflectionClass`, get its methods, and call `getAttributes()` on each. Then `newInstance()` gives you the label as an object.
+
+Reflection is useful without attributes too. A [service container](/laravel/core/service-container) reads the types of a constructor's parameters to find out what to inject.
+
+### When to use them
+
+- **Use an existing attribute** when your framework or tool offers one, for example to mark a method as a test. This is the most common case, and the framework does the reading.
+- **Write your own** when many classes or methods need the same kind of extra information, and one piece of code will read it.
+- **Use neither** when a plain array or an [interface](/oop/building-blocks/interfaces) does the job. Both are easier to follow.
+
+**To remember it:** an attribute is the label, and reflection is the reader. No reader, no effect. For your own attributes, you write the reader.
 
 ## Example
 
-`listCommands()` finds every labeled method. Adding a command means adding one method.
+All three steps are here: `Command` is the label, `CacheCommands` wears it, and `listCommands()` reads it.
 
 ```php title="commands.php"
 <?php
 
 declare(strict_types=1);
 
+// Step 1: define the label. It is allowed on methods only.
 #[Attribute(Attribute::TARGET_METHOD)]
 final readonly class Command
 {
     public function __construct(public string $name) {}
 }
 
+// Step 2: stick it on.
 final class CacheCommands
 {
     #[Command('cache:clear')]
@@ -63,6 +91,7 @@ final class CacheCommands
     public function helper(): void {}
 }
 
+// Step 3: read it.
 /** @return array<string, string> command name => method name */
 function listCommands(string $class): array
 {
@@ -87,31 +116,36 @@ cache:clear -> Cache cleared
 cache:warm -> Cache warmed
 ```
 
-`helper()` has no attribute, so it is not a command.
+`helper()` has no label, so it isn't a command. To add a command, you add one method with a label.
 
 ## Trade-offs
 
-- The data sits next to the code it describes, so the two stay in step when you rename or delete something.
-- The link is indirect. A reader sees `#[Command]` and has to find the code that reads it.
-- Attributes pay off in frameworks and tools. In everyday application code, an interface or a plain array is often simpler.
+- The information sits next to the code it describes. When you rename or delete the method, the label moves with it.
+- The link is hard to see. Someone who reads `#[Command]` has to find the code that uses it.
 
 ## Common mistakes
 
 - **Expecting an attribute to do something.** Without code that reads it, `#[Command]` is only a note.
-- **Trusting PHP to catch a typo.** PHP checks that the attribute class exists only when you call `newInstance()`. A misspelled name that nobody reads causes no error.
-- **Scanning classes on every request.** With many classes that is wasted work. Do it once and cache the result.
+- **Trusting PHP to catch a typo.** PHP looks for the attribute's class only when you call `newInstance()`. If nobody reads a misspelled label, there is no error.
+- **Reading every class on every request.** With many classes that is wasted work. Do it once and cache the result.
 
 ## Quick recall
 
+<Recall q="What is the difference between an attribute and reflection?">
+
+An attribute is a label that holds information about code. Reflection is how a program reads it.
+
+</Recall>
+
 <Recall q="You add an attribute to a method and nothing happens. Why?">
 
-Attributes are only data. Some code has to find the attribute through reflection and act on it.
+An attribute is only a label. Some code has to read it through reflection and act on it.
 
 </Recall>
 
 <Recall q="When does PHP notice that an attribute class doesn't exist?">
 
-When something calls `newInstance()` on it. Until then, the misspelled name causes no error.
+When some code calls `newInstance()` on it. Until then, the misspelled name causes no error.
 
 </Recall>
 

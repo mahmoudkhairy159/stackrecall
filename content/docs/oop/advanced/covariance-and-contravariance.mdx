@@ -11,33 +11,65 @@ related:
 
 ## In one line
 
-An overriding method may promise more in what it returns and demand less in what it accepts, never the other way around.
+When a child overrides a method, it may **return** something more specific and **accept** something more general.
 
 ## Why it matters
 
-A `Shelter` interface has a method that accepts any `Animal`. You write `CatShelter` and narrow the parameter to `Cat`. PHP stops with a fatal error:
+A `Shelter` takes in any animal. You write a `CatShelter` that takes in only cats:
 
-`Declaration of CatShelter::admit(Cat $animal) must be compatible with Shelter::admit(Animal $animal)`
+```php title="PHP refuses this"
+interface Shelter
+{
+    public function admit(Animal $animal): void;
+}
 
-The reason is the caller. Code that holds a `Shelter` may pass a dog. If `CatShelter` could refuse it, the interface's promise would be worth nothing.
+class CatShelter implements Shelter
+{
+    public function admit(Cat $animal): void {} // Fatal error
+}
+```
+
+PHP stops with this error:
+
+`Declaration of CatShelter::admit(Cat $animal): void must be compatible with Shelter::admit(Animal $animal): void`
+
+Why so strict? Other code only knows that it has a `Shelter`, so it may bring a dog. The interface promised that any animal is welcome, and `CatShelter` would break that promise.
 
 ## How it works
 
-A method is a contract with its caller. A child may improve the contract, but can't make it worse.
+The long names describe two simple rules. Think of a new vet who replaces the old one:
 
-- **Covariance** applies to return types. A child may return something **more specific**. A caller that expects an `Animal` is happy with a `Cat`.
-- **Contravariance** applies to parameter types. A child may accept something **more general**. A caller that passes a `Cat` is fine with a method that takes any `Animal`.
+- **Accept the same or more.** The old vet treated cats. The new one treats all animals. Cat owners are still happy.
+- **Give back the same or better.** You were promised "an animal" to adopt. You get a cat, which is an animal. You are still happy.
 
-| | Parent has | Child may use | Child may not use |
-| --- | --- | --- | --- |
-| Return type | `Animal` | `Cat` | `object` |
-| Parameter type | `Cat` | `Animal` | `Kitten` |
+The other way round, someone is disappointed: a vet who now treats only kittens, or a shelter that hands you "something" that may not be an animal.
 
-Nullable types follow the same rule. A child may turn a `?Cat` return type into `Cat`, or a `Cat` parameter into `?Cat`.
+| | Covariance | Contravariance |
+| --- | --- | --- |
+| Applies to | Return types | Parameter types |
+| A child may be | More **specific** | More **general** |
+| The parent has | `: Animal` | `Cat $patient` |
+| Allowed in the child | `: Cat` | `Animal $patient` |
+| Not allowed | `: object` | `Kitten $patient` |
+
+The names tell you the direction. A child class is more specific than its parent.
+
+- **Co** means "together". The return type moves the same way as the class, to more specific.
+- **Contra** means "against". The parameter type moves the opposite way, to more general.
+
+`null` follows the same rules. A child may change the return type `?Cat` to `Cat`, because it gives a stronger promise. It may change the parameter `Cat` to `?Cat`, because it accepts more.
+
+### When to use each
+
+- **Covariant return type:** the child always returns one specific class, and callers want to use that class's methods. This is the one you will use most.
+- **Contravariant parameter:** the child can handle more than the parent asks for. This is rare.
+- **Neither:** the types are the same in parent and child. That is the normal case.
+
+**To remember it:** accept more, return better.
 
 ## Example
 
-`CatShelter` returns a narrower type than its interface, and `GeneralVet` accepts a wider one. Both are valid.
+`CatShelter` returns something more specific than its interface asks for. `GeneralVet` accepts something more general. PHP allows both.
 
 ```php title="shelter.php"
 <?php
@@ -96,29 +128,35 @@ Misha purrs
 Misha is treated
 ```
 
-Because `CatShelter::adopt()` promises a `Cat`, you can call `purr()` without checking the type first.
+`CatShelter::adopt()` promises a `Cat`, so you can call `purr()` without checking the type first.
 
 ## Trade-offs
 
-- Narrow return types save type checks and give editors better information.
-- They help only code that knows the concrete class. Code that holds a `Shelter` still sees an `Animal`.
+- A specific return type saves type checks and gives editors better information.
+- It helps only code that knows the concrete class. Code that holds a `Shelter` still sees an `Animal`.
 
 ## Common mistakes
 
-- **Narrowing a parameter in a child.** If only cats make sense, the interface is too broad. Define a separate one, such as `CatVet`.
-- **Working around the error with `instanceof`.** Accepting `Animal` and throwing for anything but a `Cat` satisfies PHP and still breaks callers. See [Liskov Substitution](/solid/liskov-substitution).
+- **Making a parameter more specific in a child.** If only cats make sense, the interface is too broad. Write a separate one, such as `CatVet`.
+- **Hiding the problem with `instanceof`.** If the child accepts `Animal` but throws for anything except a `Cat`, PHP is satisfied, but callers still break. See [Liskov Substitution](/solid/liskov-substitution).
 
 ## Quick recall
 
-<Recall q="Which may become more specific in a child class, the return type or the parameter type?">
+<Recall q="Which short phrase sums up both rules?">
 
-The return type. Parameter types may only become more general.
+Accept more, return better. Parameter types may become more general, and return types may become more specific.
 
 </Recall>
 
-<Recall q="Why would a narrower parameter be unsafe?">
+<Recall q="Which one is covariance, and which is contravariance?">
 
-A caller that only knows the parent type may pass anything the parent accepts. The child would then receive a value it can't handle.
+Covariance is about return types: they move the same way as the class, to more specific. Contravariance is about parameter types: they move the opposite way, to more general.
+
+</Recall>
+
+<Recall q="Why may a child not make a parameter more specific?">
+
+A caller that only knows the parent may pass anything the parent accepts. The child would then get a value it can't handle.
 
 </Recall>
 

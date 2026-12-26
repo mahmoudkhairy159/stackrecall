@@ -11,33 +11,52 @@ related:
 
 ## In one line
 
-A magic method has a name that starts with `__`, and PHP calls it when something specific happens to the object.
+A magic method is one that you write and **PHP calls for you** when something specific happens.
 
 ## Why it matters
 
-You read framework code such as `$user->email`, but the class has no `email` property, and your editor can't find a definition.
+You read `$user->email` in framework code, but the class has no `email` property. Your editor can't find it either. Where does the value come from?
 
-Knowing the magic methods tells you where to look. It also tells you what you give up when you add them to your own classes.
+It comes from a magic method called `__get()`. Once you know these methods, such code stops being a mystery. You also know what you lose when you add them to your own classes.
 
 ## How it works
 
-You write the method, and PHP decides when to call it. These are the common ones:
+Think of a door with a sensor. Nobody tells it to open. It opens when someone walks up to it. A magic method also waits for its event.
 
-| Method | PHP calls it when you |
+All of them start with two underscores. Each has one event:
+
+| When you do this | PHP calls |
 | --- | --- |
-| `__construct()` | create the object |
-| `__toString()` | use the object as a string |
-| `__invoke()` | call the object like a function |
-| `__get()`, `__set()` | read or write a property that is missing or not accessible |
-| `__isset()` | use `isset()` or `empty()` on such a property |
-| `__call()`, `__callStatic()` | call a method that is missing or not accessible |
-| `__clone()` | clone the object |
+| `new User()` | `__construct()` |
+| `echo $user` or `(string) $user` | `__toString()` |
+| `$user()` | `__invoke()` |
+| `clone $user` | `__clone()`, on the copy |
+| `$user->email`, not accessible | `__get()` |
+| `$user->email = 'x'`, not accessible | `__set()` |
+| `isset()` or `empty()` on `$user->email`, not accessible | `__isset()` |
+| `$user->save()`, not accessible | `__call()` |
+| `User::find()`, not accessible | `__callStatic()` |
 
-`__get()` and `__call()` are fallbacks. If the property or method exists and is accessible, PHP uses it and doesn't call them.
+"Not accessible" means that the property or method doesn't exist, or that it is private or protected and you are outside the class.
+
+That makes two groups:
+
+- **The first four react to an action.** They are clear and safe to use.
+- **The other five are a plan B.** PHP calls them only when it can't use a real property or method.
+
+### When to use them
+
+- **`__construct()`:** in almost every class.
+- **`__toString()`:** the object has one obvious text form, such as an email address.
+- **`__invoke()`:** the class does one job, and you want to call it like a function.
+- **`__clone()`:** a copy needs [its own inner objects](/oop/advanced/identity-and-cloning).
+- **`__get()`, `__call()` and the rest of plan B:** only when you can't know the names in advance, such as the columns of a database table.
+
+**To remember it:** two underscores mean "PHP calls this when something happens".
 
 ## Example
 
-`Settings` reads its values from an array. It throws for unknown names, so a typo doesn't pass unnoticed.
+`Settings` has no `theme` property, so PHP calls `__get()`, which looks in an array. An unknown name throws an exception, so a typo doesn't pass unnoticed.
 
 ```php title="settings.php"
 <?php
@@ -91,21 +110,27 @@ The `@property-read` lines tell editors and analysis tools which names exist.
 
 ## Trade-offs
 
-- They suit data whose names you can't know in advance, such as database columns.
-- Editors, refactoring tools and static analysis can't see names handled by `__get()` or `__call()` without extra comments.
-- If you know the names, write real properties and methods. They are typed and easier to find.
+- Plan B methods can handle names that you don't know while writing the class.
+- Editors and analysis tools can't see those names without extra comments, and neither can a colleague who searches for them.
+- If you know the names, write real properties and methods. They have types and are easy to find.
 
 ## Common mistakes
 
 - **Returning `null` for an unknown name.** A typo then looks like an empty value. Throw an exception.
-- **Defining `__get()` without `__isset()`.** `isset($settings->theme)` returns `false`, even though reading it works.
-- **Using `__get()` to expose private properties.** For values that others may read but not change, use `public readonly`.
+- **Writing `__get()` without `__isset()`.** `isset($settings->theme)` then returns `false`, even though reading it works.
+- **Using `__get()` to let others read private properties.** If they may read but not change a value, use `public readonly`. If the class itself must still change it, use `public private(set)`.
 
 ## Quick recall
 
+<Recall q="Who calls a magic method, and when?">
+
+PHP calls it, when its event happens. For example, `echo $user` makes PHP call `__toString()`.
+
+</Recall>
+
 <Recall q="A class has a public property and a __get method. Does reading that property call __get?">
 
-No. `__get()` runs only when the property is missing or not accessible from where you read it.
+No. `__get()` is a plan B. It runs only when the property doesn't exist or isn't accessible from where you read it.
 
 </Recall>
 
@@ -117,6 +142,6 @@ The `__isset()` method. Without it, PHP treats the property as not set.
 
 <Recall q="What do you lose when you replace real properties with __get?">
 
-Types and tool support. Editors and static analysis no longer know which names exist or what they hold.
+Types and tool support. Editors and analysis tools no longer know which names exist or what they hold.
 
 </Recall>

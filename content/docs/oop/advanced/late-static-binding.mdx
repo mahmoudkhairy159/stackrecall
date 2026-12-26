@@ -11,31 +11,66 @@ related:
 
 ## In one line
 
-`self` means the class that contains the code, and `static` means the class that was actually called.
+`self` means the class where the code is **written**. `static` means the class that was **called**.
 
 ## Why it matters
 
-A base class `Message` has a `create()` method that returns `new self()`. `SmsMessage` extends it.
+A parent class has a method that creates an object, and a child inherits it:
 
-You call `SmsMessage::create()` and get a plain `Message`. PHP raises no error. You only notice later, when a message goes out with the wrong settings.
+```php title="The wrong class comes back"
+class Message
+{
+    public static function create(): self
+    {
+        return new self();
+    }
+}
+
+class SmsMessage extends Message {}
+
+$sms = SmsMessage::create();
+echo $sms::class; // Message, not SmsMessage
+```
+
+You asked for an `SmsMessage` and got a plain `Message`. PHP raises no error, so you may notice much later. Write `new static()` instead, and you get an `SmsMessage`.
 
 ## How it works
 
-`self` depends on where the code is written. In a method of `Message` it is always `Message`, even when a child class inherits the method.
+Think of a handbook that the head office writes and every branch uses:
 
-`static` is decided when the code runs. It is the class named in the call, or the class of the object. The class is bound late, which gives the feature its name.
+- "Call **head office**" always means the same place, whoever reads it. That is `self`.
+- "Call **your branch**" depends on which branch is doing the work. That is `static`.
 
-You can use `static` in three ways:
+| | `self` | `static` |
+| --- | --- | --- |
+| Means | The class where the code is written | The class that was called |
+| Decided | Early, from where the code is | Late, when the code runs |
+| In code inherited by a child | Still the parent | The child |
+| Can a child change the result? | No | Yes |
+
+With an object, as in `$sms->send()`, `static` is the class of that object.
+
+The name now makes sense. **Binding** means deciding which class a word stands for. **Late** means that it happens when the code runs.
+
+You can write `static` in three places:
 
 - `new static()` creates an object of the called class.
-- `static::NAME` or `static::method()` uses the child's version if the child overrides it.
+- `static::NAME` or `static::method()` uses the child's version, if it has one.
 - `: static` as a return type promises an object of the called class.
 
-You rarely need it for ordinary methods, because `$this->method()` already picks the child's version.
+This is not the same as the `static` in `public static function`. That one marks a [static member](/oop/foundations/static-members), which belongs to the class and not to an object.
+
+### When to use each
+
+- **`static`:** a parent method creates an object or reads a constant, and each child should get its own version.
+- **`self`:** the answer must be the same for every child, or the class is `final` and has no children.
+- **`$this->method()`:** you have an object and call an ordinary method. This already picks the child's version.
+
+**To remember it:** in `SmsMessage::create()`, `static` is the name before the `::`. `self` is the class that contains the line you are reading.
 
 ## Example
 
-Both factory methods live in the parent. Only the one with `static` respects the child.
+Both methods are written in the parent. One uses `self` and the other uses `static`. Both are called on `SmsMessage`.
 
 ```php title="message.php"
 <?php
@@ -76,31 +111,38 @@ Message: Your parcel has arrived
 SmsMessage: Your parcel
 ```
 
+The first call returned the parent and used the parent's limit of 1000. The second returned the child and used its limit of 11.
+
 The constructor is `final` for a reason. `new static()` passes one string, so a child with a different constructor could break it.
 
 ## Trade-offs
 
-- One factory method in the parent serves every child.
+- One `create()` method in the parent serves every child.
 - The parent now depends on how its children are constructed. A `final` constructor makes that rule explicit.
-- In a `final` class, `self` and `static` mean the same. Use `self` there, because it is simpler to read.
 
 ## Common mistakes
 
 - **Returning `new self()` from a method that children inherit.** The caller gets the parent class.
 - **Using `static::` for a value that must not vary.** If children should not override a constant, use `self::` and mark the constant `final`.
-- **Swapping behavior through static methods.** Passing in an object is usually clearer and easier to test.
+- **Swapping behavior through static methods.** [Passing in an object](/oop/relationships/dependency-injection) is usually clearer and easier to test.
 
 ## Quick recall
 
+<Recall q="What do self and static each mean?">
+
+`self` is the class where the code is written. `static` is the class that was called.
+
+</Recall>
+
 <Recall q="A child calls an inherited method that returns new self(). Which class do you get?">
 
-The parent, because `self` refers to the class where the method is written.
+The parent, because the method is written there. With `new static()` you would get the child.
 
 </Recall>
 
 <Recall q="Why is it called late binding?">
 
-The class behind `static` is decided when the call runs, not from where the code is written.
+PHP decides which class `static` stands for late, when the code runs, and not from where the code is written.
 
 </Recall>
 
