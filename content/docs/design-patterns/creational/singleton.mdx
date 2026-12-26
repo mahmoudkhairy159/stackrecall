@@ -1,6 +1,6 @@
 ---
 title: Singleton
-description: Make sure a class has only one instance and give the whole program one way to reach it.
+description: A class has only one object, and the whole program uses that one.
 icon: FingerprintPattern
 level: beginner
 related:
@@ -11,11 +11,11 @@ related:
 
 ## Intent
 
-Singleton makes a class responsible for its own single instance. It blocks others from creating one and offers a global method to get it.
+A class has **only one object**, and the whole program uses that one.
 
 ## Problem
 
-An app uses feature flags to switch new functions on and off. Loading them is slow, and several places need them:
+An app uses feature flags to switch new functions on and off. Loading the flags is slow, and several places need them:
 
 ```php
 // In the menu
@@ -25,21 +25,32 @@ $flags = new FeatureFlags();
 $flags = new FeatureFlags();
 ```
 
-Each `new` loads the flags again. Worse, the copies can disagree. If an admin switches a flag halfway through, the menu shows the new checkout while the checkout page still uses the old one.
+Two things go wrong:
 
-You want one object that everybody shares, and nothing in the class says so.
+- **Slow:** each `new` loads the flags again.
+- **Different answers:** an admin may switch a flag on between the two loads. Then the menu still has the old value, while the checkout has the new one.
+
+You want one shared object, but the class doesn't make sure of that.
 
 ## Solution
 
-Let the class guard its own creation. Make the constructor private, so `new` fails outside the class. Add a static method that creates the instance on the first call, keeps it in a static property and returns that same instance from then on.
+Let the class control how its object is created.
 
-This solves two problems at once: there is one instance, and it can be reached from anywhere. The second part is why many teams avoid the pattern. Any code can call `FeatureFlags::instance()`, so a class can depend on it without showing that in its constructor.
+1. Make the constructor private, so `new` fails outside the class.
+2. Add a static method. On the first call, it creates the object and keeps it in a static property.
+3. Later calls return that same object.
 
-There is a common way to keep the first benefit without the second. Write a normal class, create it once where the application starts, and pass it to whoever needs it. A dependency injection container does this for you when you register the class as shared.
+This gives you two things: one object, and access to it from anywhere. The second is why many teams avoid the pattern. Any code can call `FeatureFlags::instance()`, so a class can depend on the flags without showing it in its constructor.
+
+You can have one shared object without the global access. Write a normal class, create it once where the application starts, and pass it to the code that needs it. A dependency injection container does this for you when you register the class as shared.
 
 ## Real-world analogy
 
-An office has one visitor log at the front desk. Everybody who asks for "the log" gets the same book, so the list of who is inside is always complete. A second book would make both of them wrong.
+An office has one visitor log at the front desk. Everybody who asks for the log gets the same book, so the list of visitors is always complete. With a second book, both lists would be wrong.
+
+The log is the `FeatureFlags` object, and asking for it is `instance()`.
+
+**To remember it:** one visitor log at the front desk.
 
 ## Structure
 
@@ -60,12 +71,12 @@ classDiagram
   CheckoutPage ..> FeatureFlags : instance()
 ```
 
-- **Singleton** (`FeatureFlags`) stores its only instance in a static property.
-- **The access method** (`instance()`) creates it on the first call and returns it on every call.
+- **Singleton** (`FeatureFlags`) keeps its only object in a static property.
+- **The access method** (`instance()`) creates the object on the first call and returns it on every call.
 - **The private constructor** blocks `new` from outside.
-- **Clients** (`Menu`, `CheckoutPage`) go through the access method.
+- **Clients** (`Menu`, `CheckoutPage`) are the classes that use the object. They get it from the access method.
 
-`clone` and `unserialize()` also create objects without calling the constructor, so both need blocking.
+`clone` and `unserialize()` also create objects, without calling the constructor. You have to block both.
 
 ## PHP example
 
@@ -167,22 +178,24 @@ The checkout page with injected flags can be tested with any set of flags. A pag
 
 ## When to use
 
-- Two instances would be a bug, not just a waste, and there is no container to manage the lifetime.
-- Code you can't inject into, such as an old codebase or a plugin hook, needs a shared object.
+- A second object would be a bug, not only a waste, and you have no container to share the object.
+- You can't pass a shared object into the code that needs it, as in an old codebase or a plugin hook.
 
-Skip it in most application code. If your framework has a container, register the class as shared there and inject it. "I need it in many places" is a reason to inject an object, not to make it global.
+Skip it in most application code. If your framework has a container, register the class as shared and inject it. "I need it in many places" is a reason to pass an object in, not to make it global.
 
 ## How to implement
 
-1. Check that you need exactly one instance, and not only easy access.
-2. Make the constructor private.
-3. Add a private static property for the instance.
-4. Add a public static method that creates the instance if it is missing and returns it.
-5. Make `__clone()` private, and throw from `__unserialize()`.
-6. Mark the class `final`, so a subclass can't open up creation again.
-7. Call the access method only at the edges of the application, and pass the object on from there.
+1. Check that you really need exactly one object, not only easy access.
+2. Make the class `final` and its constructor private.
+3. Add a private static property for the object.
+4. Add a public static method that creates the object if it is missing, then returns it.
+5. Make `__clone()` private, and throw an exception from `__unserialize()`.
+6. Call the static method only where the application starts, and pass the object on from there.
 
-"One instance" means one per PHP process. Under PHP-FPM, static properties are reset on every request, so each request creates its own. In a long-running worker, such as a queue worker or Laravel Octane, the instance lives on between jobs or requests. State from one user can then leak into the next.
+"One object" means one per PHP process. How long it lives depends on how PHP runs:
+
+- **PHP-FPM:** static properties are reset on every request, so each request creates its own object.
+- **Long-running worker**, such as a queue worker or Laravel Octane: the object stays between jobs or requests. Data from one user can then leak into the next request.
 
 ## Pros and cons
 
@@ -195,39 +208,37 @@ Skip it in most application code. If your framework has a container, register th
 
 ## Related patterns
 
-- [Facade](/design-patterns/structural/facade) objects are often shared, because one is enough. That doesn't make them singletons: nothing has to forbid a second one.
-- [Flyweight](/design-patterns/structural/flyweight) also shares instances, but one per distinct value, and they are immutable. A singleton is one per class and often has changing state.
-- [Abstract Factory](/design-patterns/creational/abstract-factory) implementations usually need only one instance. Create it at startup and pass it in.
-- [Single responsibility](/solid/single-responsibility) explains why a class that also manages its own lifetime gets criticism.
+| Pattern | How it differs |
+|---|---|
+| **Singleton** | The class itself makes sure that it has one object. |
+| [Facade](/design-patterns/structural/facade) | One object is often enough, but nothing has to forbid a second one. |
+| [Flyweight](/design-patterns/structural/flyweight) | Shares one immutable object for each distinct value, not one for the whole class. |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Usually needs one object per factory. Create it at startup and pass it in. |
+
+[Single responsibility](/solid/single-responsibility) explains why people criticise a class that also controls its own lifetime.
 
 ## Quick recall
 
-<Recall q="Which two things does Singleton combine?">
+<Recall q="What does Singleton do, in one sentence?">
 
-A guarantee of one instance, and global access to it. The global access causes most of the trouble.
-
-</Recall>
-
-<Recall q="How can you share one instance without the pattern?">
-
-Create an ordinary object once at startup, or register it as shared in a container, and inject it where it is needed.
+A class has only one object, and the whole program uses that one.
 
 </Recall>
 
 <Recall q="Why do singletons make tests harder?">
 
-The instance survives from one test to the next, so state leaks. The class under test also fetches it by itself, so you can't pass in a fake.
+The object stays from one test to the next, so its state leaks. The tested class also gets the object by itself, so you can't pass in a fake.
 
 </Recall>
 
 <Recall q="How long does a PHP singleton live under PHP-FPM, and in a queue worker?">
 
-Under PHP-FPM, for one request. In a queue worker, until the process stops, so its state carries over from job to job.
+Under PHP-FPM, for one request. In a queue worker, until the process stops, so its state stays from job to job.
 
 </Recall>
 
-<Recall q="Besides new, which operations can create a second instance in PHP?">
+<Recall q="Besides new, what can create a second object in PHP?">
 
-`clone` and `unserialize()`. Neither calls the constructor, so making it private doesn't stop them.
+`clone` and `unserialize()`. Neither calls the constructor, so a private constructor doesn't stop them.
 
 </Recall>

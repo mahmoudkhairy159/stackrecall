@@ -1,6 +1,6 @@
 ---
 title: Strategy
-description: Put each way of doing a job in its own class, so you can swap one for another without touching the code that uses it.
+description: Put each way of doing a job in its own class, so you can swap one for another.
 icon: Route
 level: beginner
 related:
@@ -11,7 +11,7 @@ related:
 
 ## Intent
 
-Strategy turns a family of interchangeable algorithms into separate classes behind one interface. The object that needs the work done holds one of them and delegates to it.
+Put each **way of doing a job** in its own class, so you can swap one for another.
 
 ## Problem
 
@@ -29,19 +29,27 @@ if ($method === 'flat') {
 }
 ```
 
-The method grows with every new rule. A change to one rule can break another, you can't test a rule alone, and two developers adding couriers edit the same lines.
+The method keeps growing:
+
+- A change to one rule can break another.
+- You can't test one rule alone.
+- Two developers who add couriers edit the same lines.
 
 ## Solution
 
-Notice what varies: only the calculation. Move each calculation into its own class, and give them all the same interface.
+Only the calculation changes from rule to rule. Move each calculation into its own class, and give all of them the same interface.
 
-The checkout keeps a reference to that interface. It doesn't know which rule it has, only that it can ask for a cost. Whoever creates the checkout picks the rule.
+The checkout holds one of them. It can ask for a cost, but doesn't know which rule it has. The code that creates the checkout picks the rule.
 
 A new courier is now a new class. The checkout and the existing rules stay as they are.
 
 ## Real-world analogy
 
-You need to get to the airport. You can take a bus, a taxi or your bike. Each gets you there, with a different price and time, and you choose by budget and hurry. The trip has the same goal whichever you pick.
+You need to get to the airport. You can take a bus, a taxi or your bike. Each gets you there, with a different price and time.
+
+In the code, the traveller is `Checkout`. The bus, the taxi and the bike are strategies, such as `FlatRate`.
+
+**To remember it:** bus, taxi or bike to the airport.
 
 ## Structure
 
@@ -65,14 +73,14 @@ classDiagram
   ShippingStrategy <|.. FreeOver
 ```
 
-- **Context** (`Checkout`) holds a strategy and delegates to it.
-- **Strategy** (`ShippingStrategy`) is the interface every algorithm shares.
-- **Concrete strategies** (`FlatRate` and the others) each implement one algorithm.
-- **The client** creates a strategy and hands it to the context.
+- **Context** (`Checkout`) needs the job done. It holds a strategy and calls it.
+- **Strategy** (`ShippingStrategy`) is the interface that every way of doing the job shares.
+- **Concrete strategies** (`FlatRate` and the others) each do the job in one way.
+- **The client** is the code that creates a strategy and gives it to the context.
 
 ## PHP example
 
-`FreeOver` wraps another strategy, so "free over 100, otherwise by weight" needs no new rule. Amounts are in cents.
+`FreeOver` wraps another strategy, so "free over 50, otherwise by weight" needs no new rule. It only knows the interface, not which strategy it wraps. Amounts are in cents.
 
 ```php title="shipping.php"
 <?php
@@ -159,21 +167,21 @@ Free over 5000: 8000
 
 ## When to use
 
-- You have several ways to do one job and choose between them at run time.
-- A class has a long conditional where every branch is a variant of the same step.
+- You have several ways to do one job and choose between them while the program runs.
+- A class has a long `if` or `match` where every branch does the same step in a different way.
 - Several classes are identical except for one piece of behaviour.
-- You want to test an algorithm without building the object that uses it.
+- You want to test a calculation without building the object that uses it.
 
 Skip it when there are two variants that rarely change. A plain `if`, or passing a closure, is easier to read.
 
 ## How to implement
 
-1. Find the step that varies, and write down what it needs and what it returns.
-2. Declare an interface with that one method.
+1. Find the step that varies. Write down what it needs and what it returns.
+2. Write an interface with that one method.
 3. Move each branch into a class that implements the interface.
 4. Give the context a property for the interface, set through the constructor.
-5. Replace the conditional with a call to the strategy.
-6. Move the choice of strategy out to the client, a factory or your container.
+5. Replace the `if` or `match` with a call to the strategy.
+6. Let the client, a factory or your container choose the strategy.
 
 ## Pros and cons
 
@@ -185,33 +193,32 @@ Skip it when there are two variants that rarely change. A plain `if`, or passing
 
 ## Related patterns
 
-- [State](/design-patterns/behavioral/state) has almost the same structure. State objects may switch the context to another state. Strategies don't know about each other, and the client chooses.
-- [Template Method](/design-patterns/behavioral/template-method) varies steps through inheritance, fixed when the class is written. Strategy uses composition, so the choice can change at run time.
-- [Decorator](/design-patterns/structural/decorator) adds behaviour around an object. Strategy replaces the behaviour inside it.
-- [Command](/design-patterns/behavioral/command) also puts behaviour in an object, but to queue, log or undo a request rather than to choose how a job is done.
+| Pattern | How it differs |
+|---|---|
+| **Strategy** | The choice comes from outside, and strategies don't know each other |
+| [State](/design-patterns/behavioral/state) | The states can move the object to another state |
+| [Template Method](/design-patterns/behavioral/template-method) | Child classes change some steps, fixed when the class is written |
+| [Decorator](/design-patterns/structural/decorator) | Adds behaviour around an object instead of replacing the behaviour inside it |
+| [Command](/design-patterns/behavioral/command) | Puts an action in an object to queue, log or undo it, not to choose how a job is done |
+
+Strategy and State have almost the same structure. To tell them apart, ask who makes the switch. If the code outside picks the object, it is Strategy. If the states can move the object to another state, it is State.
 
 ## Quick recall
 
-<Recall q="Which code smell most often points to Strategy?">
+<Recall q="What does Strategy do, in one sentence?">
 
-A conditional that picks between variants of the same operation and grows each time a variant is added.
-
-</Recall>
-
-<Recall q="Who chooses the concrete strategy?">
-
-The client, or a factory or container acting for it. The context only knows the interface.
+Put each way of doing a job in its own class, so you can swap one for another.
 
 </Recall>
 
-<Recall q="Strategy and State look the same in a class diagram. What is the difference?">
+<Recall q="What in the code tells you that Strategy may help?">
 
-States know about transitions and can move the context to another state. Strategies are independent of each other, and the choice comes from outside.
+A long `if` or `match` that grows with each new way of doing the same job.
 
 </Recall>
 
-<Recall q="When is Strategy more than you need?">
+<Recall q="How does Strategy differ from State?">
 
-When there are only a couple of variants that rarely change. A simple condition or a closure does the job with less code.
+With Strategy, the choice comes from outside and strategies don't know each other. With State, the states can move the object to another state.
 
 </Recall>

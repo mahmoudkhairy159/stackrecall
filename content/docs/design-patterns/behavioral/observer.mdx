@@ -1,6 +1,6 @@
 ---
 title: Observer
-description: Let one object announce that something happened, and let any number of others react without it knowing who they are.
+description: When something happens to one object, every object that signed up is told automatically.
 icon: Rss
 level: beginner
 related:
@@ -11,11 +11,11 @@ related:
 
 ## Intent
 
-Observer sets up a one-to-many link between objects. When one object changes or does something, every object registered with it is told.
+When something happens to one object, **every object that signed up is told** automatically.
 
 ## Problem
 
-A billing service marks an invoice as paid. At first that is all it does. Then the customer needs a receipt, a suspended account must be unlocked, and finance wants a running total.
+A billing service marks an invoice as paid. Then the customer needs a receipt, a suspended account must be unlocked, and finance wants a running total.
 
 Each reaction lands in the same method:
 
@@ -29,19 +29,30 @@ public function settle(Invoice $invoice): void
 }
 ```
 
-Billing now depends on mail, accounts and reports. Every new reaction edits the payment code, and you can't test a payment without faking all the rest.
+The result:
+
+- Billing now depends on mail, accounts and reports.
+- Every new reaction means editing the payment code.
+- You can't test a payment without faking all the rest.
 
 ## Solution
 
-Separate the event from the reactions. The billing service keeps a list of observers and offers methods to add and remove them. After settling an invoice, it loops over the list and calls the same method on each one.
+Separate the event from the reactions.
 
-The service only knows the observer interface. It doesn't know that one sends mail and another adds up money.
+1. The billing service keeps a list of **observers**: objects that want to be told. It has methods to add and remove them.
+2. After settling an invoice, it goes through the list and calls the same method on each observer.
 
-A new reaction is now a new class plus one line that registers it. The payment code stays as it is.
+The service only knows the observer interface. It doesn't know that one observer sends mail and another adds up money.
+
+A new reaction is now a new class, plus one line that registers it. The payment code stays as it is.
 
 ## Real-world analogy
 
-A smoke detector goes off in an office. The doors unlock, the lifts return to the ground floor and the front desk gets a call. The detector does none of this itself. It raises the alarm, and whatever is wired to it responds in its own way.
+A smoke detector goes off in an office. The doors unlock, the lifts return to the ground floor and the front desk gets a call. The detector only raises the alarm.
+
+In the code, the detector is `InvoicePayments`. The doors, the lifts and the front desk are observers, such as `EmailReceipt`.
+
+**To remember it:** the smoke detector raises the alarm, and everything connected to it reacts.
 
 ## Structure
 
@@ -67,10 +78,10 @@ classDiagram
   PaymentObserver <|.. RevenueTotal
 ```
 
-- **Subject** (`InvoicePayments`) keeps the list of observers and notifies them. It is also called the publisher.
-- **Observer** (`PaymentObserver`) is the interface the subject calls.
-- **Concrete observers** (`EmailReceipt` and the others) each react in one way.
-- **The client** creates the observers and attaches them to the subject.
+- **Subject** (`InvoicePayments`) keeps the list of observers and tells them. It is also called the publisher.
+- **Observer** (`PaymentObserver`) is the interface with the method that the subject calls.
+- **Concrete observers** (`EmailReceipt` and the others) are the classes that react, each in one way.
+- **The client** is the code that creates the observers and attaches them to the subject.
 
 ## PHP example
 
@@ -201,22 +212,21 @@ Frameworks usually go one step further with an event dispatcher. The billing ser
 
 ## When to use
 
-- One action has several side effects, and the list keeps growing.
+- One action causes several others, and the list keeps growing.
 - The object that acts shouldn't depend on the objects that react.
-- Reactions need to be added or removed at run time.
-- A package must let applications hook into it without editing its code.
+- Reactions must be added or removed while the program runs.
+- A package must let applications react to it without editing its code.
 
-Skip it when there is one reaction that must always happen. A direct call is easier to follow. Avoid it too when the reactions must run in a set order, because observers shouldn't depend on each other.
+Skip it when there is one reaction that must always happen. A direct call is easier to follow. Avoid it too when the reactions need a set order, because observers shouldn't depend on each other.
 
 ## How to implement
 
-1. Split the code into the main action and the reactions to it.
-2. Declare an observer interface with one method, and decide what data it receives.
-3. Give the subject a list of observers, with methods to attach and detach.
-4. Notify the observers after the main action has succeeded.
-5. Move each reaction into a class that implements the interface.
-6. Decide what happens when an observer throws. By default the exception stops the loop, and later observers hear nothing.
-7. Attach the observers where the application is wired together.
+1. Separate the main action from the reactions to it.
+2. Write an observer interface with one method, and decide what data it receives.
+3. Give the subject a list of observers, with methods to attach and detach. Notify them after the main action has succeeded.
+4. Move each reaction into its own class that implements the interface.
+5. Decide what happens when an observer throws. By default the exception stops the loop, and later observers are not told.
+6. Attach the observers in the place where you set up the application.
 
 ## Pros and cons
 
@@ -228,12 +238,23 @@ Skip it when there is one reaction that must always happen. A direct call is eas
 
 ## Related patterns
 
-- [Mediator](/design-patterns/behavioral/mediator) also reduces direct links between objects. A mediator knows its participants and coordinates them. A subject only announces, and doesn't care who listens.
-- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) passes a request along until a handler deals with it or the chain ends. Observer tells every registered object.
-- [Command](/design-patterns/behavioral/command) describes something that should be done, usually by one receiver. An event describes something that has already happened, for any number of listeners.
-- [Singleton](/design-patterns/creational/singleton) is sometimes used for a global event dispatcher. Injecting a shared dispatcher keeps the dependency visible.
+| Pattern | How it differs |
+|---|---|
+| **Observer** | One object announces an event, and every registered object is told |
+| [Mediator](/design-patterns/behavioral/mediator) | The central object knows its participants and coordinates them |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | A request goes from handler to handler until one deals with it or the chain ends |
+| [Command](/design-patterns/behavioral/command) | An object describes something to do, usually for one receiver |
+| [Singleton](/design-patterns/creational/singleton) | Sometimes used for a global event dispatcher, but injecting one keeps the dependency visible |
+
+To tell Observer and Mediator apart: a subject only announces, and a mediator coordinates.
 
 ## Quick recall
+
+<Recall q="What does Observer do, in one sentence?">
+
+When something happens to one object, every object that signed up is told automatically.
+
+</Recall>
 
 <Recall q="What does the subject know about its observers?">
 
@@ -241,20 +262,14 @@ Only that they implement the observer interface. It doesn't know their classes o
 
 </Recall>
 
-<Recall q="What is the drawback of SplSubject and SplObserver?">
-
-`update()` receives the whole subject typed as `SplSubject`. Each observer has to check the real class and pull out the data itself.
-
-</Recall>
-
 <Recall q="How does an event dispatcher differ from the classic pattern?">
 
-The dispatcher sits between the two sides and holds the listener list. The sender dispatches an event object and doesn't manage observers itself.
+The dispatcher stands between the two sides and finds the listeners. The sender dispatches an event object and doesn't manage observers itself.
 
 </Recall>
 
 <Recall q="What happens by default when one observer throws an exception?">
 
-The notification loop stops, later observers are not called, and the exception reaches the code that triggered the event.
+The loop stops, and later observers are not called. The exception reaches the code that triggered the event.
 
 </Recall>

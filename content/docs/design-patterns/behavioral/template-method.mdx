@@ -1,6 +1,6 @@
 ---
 title: Template Method
-description: Fix the order of the steps in a base class, and let subclasses fill in the steps that differ.
+description: The parent class fixes the order of the steps, and the child classes fill in some of the steps.
 icon: ListOrdered
 level: beginner
 related:
@@ -10,11 +10,11 @@ related:
 
 ## Intent
 
-Template Method defines the outline of an algorithm in a base class. Subclasses supply some of the steps, but can't change their order.
+The parent class fixes **the order of the steps**, and the child classes fill in some of the steps.
 
 ## Problem
 
-A finance team pays suppliers by uploading a payment file to the bank. The first bank wants comma-separated lines. A second bank wants fixed-width records and a closing line with totals.
+A finance team pays suppliers by uploading a payment file to the bank. The first bank wants values separated by commas. A second bank wants values with a fixed width, and a closing line with totals.
 
 The second exporter starts as a copy of the first:
 
@@ -31,19 +31,27 @@ final class HarbourFile
 }
 ```
 
-The copies drift apart. Someone adds a check for negative amounts to one exporter and forgets the other. With a third bank, there are three places to fix each bug.
+Someone adds a check for negative amounts to one exporter and forgets the other. With a third bank, there are three places to fix each bug.
 
 ## Solution
 
 The process is the same for every bank: check the batch, write a header, write the lines, write a closing line, join it all. Only the format of some steps varies.
 
-Put the process in one method of an abstract class, and let it call a method for each step. Shared steps are written once, in the base class. Steps that differ are abstract, so each subclass has to provide them. Optional steps get a default that a subclass may override. These are called hooks.
+Put the process in one method of an abstract class, the **template method**. It calls one method for each step:
 
-Mark the main method `final`. A new bank can then change how a line looks, but can't skip the checks.
+- **Shared steps** are written once, in the parent.
+- **Abstract steps** differ for each bank, so each child must write them.
+- **Hooks** are optional steps, with a default that a child class may override.
+
+Mark the template method `final`. A new bank can then change how a line looks, but it can't skip the checks.
 
 ## Real-world analogy
 
 Every driving test follows the same plan: check the papers, test the eyesight, drive a route, give the result. Each test centre picks its own route. No centre may give the result before the drive.
+
+In the code, the plan is `build()` in `PaymentFile`. The test centres are the child classes, and the route is a step such as `line()`.
+
+**To remember it:** every driving test has the same plan, with a different route.
 
 ## Structure
 
@@ -70,11 +78,11 @@ classDiagram
   PaymentFile <|-- HarbourFile
 ```
 
-- **Abstract class** (`PaymentFile`) holds the template method and the shared steps.
+- **Abstract class** (`PaymentFile`) is the parent, with the template method and the shared steps.
 - **Template method** (`build`) calls the steps in a fixed order.
-- **Abstract steps** (`header`, `line`) must be written by every subclass.
-- **Hook** (`trailer`) has a default, and a subclass may override it.
-- **Concrete classes** (`NorthbankFile`, `HarbourFile`) fill in the steps for one bank.
+- **Abstract steps** (`header`, `line`) must be written by every child class.
+- **Hook** (`trailer`) has a default, so overriding it is optional.
+- **Concrete classes** (`NorthbankFile`, `HarbourFile`) are the children, one for each bank.
 
 ## PHP example
 
@@ -209,57 +217,61 @@ Rejected: INV-73 has no valid amount
 ## When to use
 
 - Several classes run the same process and differ only in some steps.
-- The order of the steps matters and must not be changed.
+- The order of the steps matters and must not change.
 - Checks, logging or clean-up must always run around a step that varies.
-- A framework or package wants to offer fixed points where users add their own code.
+- A framework or package wants to offer fixed places where users add their own code.
 
-Skip it when the steps need to be combined freely or chosen at run time. Inheritance gives you one fixed combination per class. Pass the varying parts in as objects instead.
+Skip it when the steps must be combined freely or chosen while the program runs. Each child class is one fixed combination. Pass the varying parts in as objects instead.
 
 ## How to implement
 
-1. Compare the similar classes and write down the steps they share, in order.
-2. Create an abstract class with one public method that calls those steps. Make it `final`.
-3. Move the steps that are identical into the base class. Make them private if nobody should change them.
-4. Declare the steps that differ as abstract protected methods.
-5. Add hooks with a default for optional steps. Keep them few.
-6. Write a subclass for each variant.
+1. Compare the similar classes and write down their steps, in order.
+2. Create an abstract class with one public `final` method that calls those steps.
+3. Move the identical steps into the parent, as private methods if nobody should change them.
+4. Declare the steps that differ as abstract protected methods. Add a few hooks for optional steps.
+5. Write a child class for each variant.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
 | The process is written once | Each variant is tied to the base class |
-| Subclasses can't break the order of the steps | A variant can't be swapped inside a living object |
+| Subclasses can't break the order of the steps | An existing object can't switch to another variant |
 | It is clear which steps a new variant must supply | Many steps and hooks make the flow hard to follow |
 
 ## Related patterns
 
-- [Strategy](/design-patterns/behavioral/strategy) solves a similar problem with composition. A strategy replaces a whole algorithm and can be changed at run time. Template Method varies steps through inheritance, fixed when the class is written.
-- [Factory Method](/design-patterns/creational/factory-method) is often one of the steps: a method that subclasses override to decide which object to create.
-- [Builder](/design-patterns/creational/builder) also works in steps, but to put an object together. The steps are called from outside, not from a base class.
+| Pattern | How it differs |
+|---|---|
+| **Template Method** | Child classes change some steps of a fixed process |
+| [Strategy](/design-patterns/behavioral/strategy) | A separate object does the whole job, and you can swap it while the program runs |
+| [Factory Method](/design-patterns/creational/factory-method) | Often one of the steps: child classes override it to choose which object to create |
+| [Builder](/design-patterns/creational/builder) | The steps put an object together, and are called from outside |
+
+To tell Template Method and Strategy apart: the first varies through a child class, the second through an object you pass in.
 
 ## Quick recall
 
+<Recall q="What does Template Method do, in one sentence?">
+
+The parent class fixes the order of the steps, and the child classes fill in some of the steps.
+
+</Recall>
+
 <Recall q="Why is the template method usually final?">
 
-So subclasses can change the steps but not their order, and can't skip shared steps such as checks.
+So child classes can change the steps but not their order, and can't skip shared steps such as checks.
 
 </Recall>
 
 <Recall q="What is the difference between an abstract step and a hook?">
 
-A subclass must implement an abstract step. A hook already has a default, often one that does nothing, and overriding it is optional.
+A child class must write an abstract step. A hook already has a default, so overriding it is optional.
 
 </Recall>
 
 <Recall q="How does Template Method differ from Strategy?">
 
-Template Method uses inheritance and varies some steps of a fixed process. Strategy uses composition and swaps a whole algorithm, also at run time.
-
-</Recall>
-
-<Recall q="Who calls whom in this pattern?">
-
-The base class calls the methods of the subclass. The subclass fills in steps and doesn't control the flow.
+Template Method uses child classes to change some steps. Strategy uses a separate object for the whole job, and you can swap it.
 
 </Recall>

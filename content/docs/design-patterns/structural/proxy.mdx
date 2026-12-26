@@ -1,6 +1,6 @@
 ---
 title: Proxy
-description: Put a stand-in with the same interface in front of an object, to control when and how callers reach it.
+description: Put a stand-in with the same interface in front of an object, to control access to it.
 icon: ShieldCheck
 level: intermediate
 related:
@@ -11,7 +11,7 @@ related:
 
 ## Intent
 
-Proxy is a stand-in for another object. It has the same interface, and it decides whether, when and how a call reaches the real one.
+Put a **stand-in** with the same interface in front of an object, to control access to it.
 
 ## Problem
 
@@ -25,24 +25,30 @@ if ($viewer->isHr || $viewer->name === $employee) {
 }
 ```
 
-One forgotten check leaks private data. You could put the rule inside the records class, but that class is about storage. The nightly payroll run also uses it, and has no user to check.
+- One forgotten check leaks private data.
+- You could put the rule inside the records class, but that class is about storage.
+- The nightly payroll run also uses that class, and it has no user to check.
 
 ## Solution
 
-Write a second class with the same interface as the records. It holds the real records and the current viewer. When it is asked for a salary, it checks the rule first and passes the call on only if the viewer is allowed.
+Write a second class with the same interface as the records. It holds the real records and the current viewer. When you ask it for a salary, it checks the rule first. It passes the call on only if the viewer is allowed.
 
-The pages get the guarded version. They can't tell it apart from the real one, and they can't forget the check. The payroll run gets the real one.
+The pages get the guarded version, so they can't forget the check. They don't see a difference. The payroll run gets the real one.
 
 The same shape solves other access problems:
 
 - A **protection proxy** checks permissions, as here.
-- A **virtual proxy** delays creating an expensive object until the first call.
-- A **caching proxy** keeps results and answers repeat calls itself.
+- A **virtual proxy** waits to create an expensive object until the first call.
+- A **caching proxy** keeps results and answers repeated calls itself.
 - A **remote proxy** stands for an object in another process and hides the network call.
 
 ## Real-world analogy
 
 A director's assistant answers the director's phone. You call the same number and ask the same questions. The assistant answers some of them, puts some calls through and turns others away.
+
+You are `SalaryPage`, the assistant is `GuardedSalaryRecords` and the director is `StoredSalaryRecords`. The phone number is the interface, `SalaryRecords`.
+
+**To remember it:** the director's assistant answers the director's phone.
 
 ## Structure
 
@@ -68,8 +74,8 @@ classDiagram
 ```
 
 - **Subject** (`SalaryRecords`) is the interface shared by the proxy and the real object.
-- **Real subject** (`StoredSalaryRecords`) does the actual work.
-- **Proxy** (`GuardedSalaryRecords`) holds the real subject and controls the calls to it.
+- **Real subject** (`StoredSalaryRecords`) is the real object. It does the work.
+- **Proxy** (`GuardedSalaryRecords`) is the stand-in. It holds the real object and controls the calls to it.
 - **The client** (`SalaryPage`) uses the interface and doesn't know which one it has.
 
 ## PHP example
@@ -166,7 +172,7 @@ The denied call never reached the stored records.
 
 - Access to an object depends on who is asking.
 - An object is expensive to create and often not used at all.
-- Repeated calls return the same result, and you want to cache them without changing the class or its callers.
+- Repeated calls return the same result, and you want to cache it without changing the class or its callers.
 - The real object lives in another process or on another server.
 
 Skip it when a single caller needs the check. A condition in that caller is easier to find. For lazy creation, look at your tools first: PHP 8.4 has native lazy objects, and Doctrine and Symfony can generate lazy proxies.
@@ -175,11 +181,11 @@ Skip it when a single caller needs the check. A condition in that caller is easi
 
 1. Make sure the real class has an interface, and that clients depend on it.
 2. Create the proxy class and implement the same interface.
-3. Give it the real object, or a way to create it if creation should wait.
-4. In each method, do the check, lookup or creation, then pass the call on when it is needed.
-5. Hand clients the proxy where you wire objects together.
+3. Give it the real object, or a way to create it later.
+4. In each method, do the check, the cache lookup or the creation. Then pass the call on if it is needed.
+5. Give clients the proxy where you create the objects.
 
-Guard every method of the interface. A method that forwards without a check is a hole.
+Guard every method of the interface. A method without a check leaves the data open.
 
 ## Pros and cons
 
@@ -191,32 +197,37 @@ Guard every method of the interface. A method that forwards without a check is a
 
 ## Related patterns
 
-- [Decorator](/design-patterns/structural/decorator) has almost the same structure. It adds features, and clients stack several. A proxy controls access, and often manages the life of the real object itself.
-- [Adapter](/design-patterns/structural/adapter) gives an object a different interface. A proxy keeps the same one.
-- [Facade](/design-patterns/structural/facade) puts a new, simpler interface in front of many classes. A proxy stands for one object.
+| Pattern | How it differs |
+|---|---|
+| **Proxy** | Keeps the interface and controls access to one object. |
+| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour. |
+| [Adapter](/design-patterns/structural/adapter) | Changes the interface, so an existing class fits your code. |
+| [Facade](/design-patterns/structural/facade) | Gives a new, simple interface to many classes. |
+
+Proxy and Decorator have the same shape, so look at the purpose. A proxy decides whether and when the call goes through, and it may create the real object itself. A decorator adds a feature to a call that normally goes through.
 
 ## Quick recall
 
-<Recall q="Why does a proxy share the interface of the real object?">
+<Recall q="What does Proxy do, in one sentence?">
 
-So it can take the real object's place without any change to the client.
+It puts a stand-in with the same interface in front of an object, to control access to it.
 
 </Recall>
 
 <Recall q="Name four common kinds of proxy.">
 
-Protection (checks permissions), virtual (delays creation), caching (keeps results) and remote (stands for an object in another process).
+Protection (checks permissions), virtual (waits to create the object), caching (keeps results) and remote (stands for an object in another process).
 
 </Recall>
 
-<Recall q="Proxy and Decorator look alike. What separates them?">
+<Recall q="Proxy and Decorator look alike. How do you tell them apart?">
 
-Their purpose. A decorator adds behaviour to calls that normally go through. A proxy decides whether and when the call reaches the object, and may create that object itself.
+By purpose. A decorator adds behaviour to calls that normally go through. A proxy decides whether and when a call reaches the object.
 
 </Recall>
 
 <Recall q="What can go wrong with a remote proxy?">
 
-It makes a network call look like a local one. Callers may ignore that it can be slow or fail.
+It hides a network call behind a simple method, so callers may forget that the call can be slow or fail.
 
 </Recall>

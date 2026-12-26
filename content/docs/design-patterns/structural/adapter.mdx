@@ -1,6 +1,6 @@
 ---
 title: Adapter
-description: Wrap a class whose interface doesn't fit in one that does, so your code can use it without changing either side.
+description: Wrap a class that doesn't fit your code in one that does, so neither side has to change.
 icon: Plug
 level: beginner
 related:
@@ -11,13 +11,13 @@ related:
 
 ## Intent
 
-Adapter converts the interface of an existing class into the one your code expects. The two can then work together, and neither has to change.
+Wrap a class that **doesn't fit** your code in one that does, so neither side has to change.
 
 ## Problem
 
-A shop shows stock on every product page. The code asks one question: how many units of this SKU can we sell? Then the company moves its goods to an outside depot, and the depot ships its own PHP client.
+A shop shows stock on every product page. The code asks one question: how many units of this SKU (product code) can we sell? Then the company moves its goods to an outside depot. The depot gives you its own PHP client, `DepotClient`.
 
-The client answers a different question. It wants article numbers without dashes, counts in cases, and returns an error code for unknown articles:
+That class doesn't fit. It wants article numbers without dashes, it counts in cases, and it returns an error code for unknown articles:
 
 ```php
 $row = $depot->queryArticle(str_replace('-', '', $sku));
@@ -29,19 +29,29 @@ if (isset($row['error'])) {
 $units = $row['cases'] * $row['per_case'] + $row['loose'];
 ```
 
-You can't edit the client, because the next update would overwrite your changes. If you call it directly, this translation gets copied into the product page, the cart and the reorder report. Change depots and you must find every copy.
+You can't edit the class, because the next update would overwrite your changes. If you call it directly:
+
+- The same translation is copied into the product page, the cart and the reorder report.
+- When you change depots, you must find and fix every copy.
 
 ## Solution
 
-Keep the interface your code already wants, and write one class that implements it by calling the depot client. That class is the adapter.
+Keep the interface your code already wants. Write one class that implements it and calls the depot client. That class is the adapter.
 
-The adapter translates in both directions. It turns a SKU into an article number on the way in, and cases into units on the way out. It also turns error codes into the exceptions your code handles.
+It translates in both directions:
 
-The rest of the shop only sees its own interface. A new depot means one new adapter.
+- **On the way in:** a SKU becomes an article number.
+- **On the way out:** cases become units, and error codes become exceptions your code handles.
+
+The rest of the shop sees only its own interface. For a new depot, you write one new adapter.
 
 ## Real-world analogy
 
-You take a laptop to another country and the plug doesn't fit the wall socket. You don't rewire the hotel or cut the cable. You put a travel adapter between them, with one shape on each side.
+You take a laptop to another country, and the plug doesn't fit the wall socket. You don't change the socket or cut the cable. You put a travel adapter between them, with one shape on each side.
+
+The laptop is `StockLabel`, its plug shape is `StockLevels`, the socket is `DepotClient` and the travel adapter is `DepotStockAdapter`.
+
+**To remember it:** a travel adapter for a plug.
 
 ## Structure
 
@@ -67,12 +77,12 @@ classDiagram
   DepotStockAdapter --> DepotClient
 ```
 
-- **Client** (`StockLabel`) works with the target interface only.
+- **Client** (`StockLabel`) is the code that needs the stock. It uses only the target interface.
 - **Target** (`StockLevels`) is the interface your code expects.
-- **Adaptee** (`DepotClient`) is the existing class with the wrong interface.
-- **Adapter** (`DepotStockAdapter`) implements the target and forwards to the adaptee.
+- **Adaptee** (`DepotClient`) is the existing class that doesn't fit.
+- **Adapter** (`DepotStockAdapter`) implements the target and calls the adaptee.
 
-This is an object adapter: it holds the adaptee. A class adapter extends the adaptee and implements the target instead. It ties you to one concrete class and exposes the adaptee's public methods, so prefer the object version.
+This is an **object adapter**: it holds the adaptee. A **class adapter** extends the adaptee instead. That ties you to one concrete class and exposes its public methods, so prefer the object version.
 
 ## PHP example
 
@@ -154,7 +164,7 @@ No stock record for HAT-900
 ## When to use
 
 - You want to use an existing class, but its methods, units or errors don't match your code.
-- You depend on a vendor package and want its details kept in one place.
+- You use a vendor package and want its details in one place.
 - You are replacing an old service and need both versions behind one interface for a while.
 - You want to test your code with a simple fake instead of the vendor's client.
 
@@ -162,13 +172,13 @@ Skip it when you own both classes and can change one. Fixing the interface is be
 
 ## How to implement
 
-1. Write down what your code needs, in its own terms, and declare that as an interface.
-2. Create a class that implements the interface and takes the existing object in its constructor.
+1. Write an interface with what your code needs, in your own words.
+2. Create a class that implements it and takes the existing object in its constructor.
 3. In each method, convert the arguments, call the existing object and convert the result.
-4. Translate the vendor's errors into your own exceptions.
-5. Make client code depend on the interface, and choose the adapter where you wire objects together.
+4. Turn the vendor's errors into your own exceptions.
+5. Make client code depend on the interface, and choose the adapter where you create the objects.
 
-Keep business rules out of the adapter. It should only translate.
+Keep business rules out of the adapter.
 
 ## Pros and cons
 
@@ -180,33 +190,38 @@ Keep business rules out of the adapter. It should only translate.
 
 ## Related patterns
 
-- [Facade](/design-patterns/structural/facade) also wraps existing code, but it defines a new, simpler interface over several classes. Adapter makes one thing fit an interface that already exists.
-- [Decorator](/design-patterns/structural/decorator) keeps the interface and adds behaviour. Adapter changes the interface and aims to keep the behaviour.
-- [Proxy](/design-patterns/structural/proxy) keeps the interface and controls access to the object behind it.
-- [Bridge](/design-patterns/structural/bridge) separates two sides on purpose, early in the design. Adapter joins two sides that were built apart.
+| Pattern | How it differs |
+|---|---|
+| **Adapter** | Changes the interface, so an existing class fits your code. |
+| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour. |
+| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access to one object. |
+| [Facade](/design-patterns/structural/facade) | Gives a new, simple interface to many classes. |
+| [Bridge](/design-patterns/structural/bridge) | Separates two sides on purpose, early in the design. Adapter joins two sides that were built apart. |
+
+To tell Adapter and Facade apart, ask where the interface comes from. Adapter fits one your code already expects. Facade invents a simpler one.
 
 ## Quick recall
 
-<Recall q="What does an adapter change, and what does it leave alone?">
+<Recall q="What does Adapter do, in one sentence?">
 
-It changes the interface that callers see. The behaviour of the wrapped class stays the same.
+It wraps a class that doesn't fit your code in one that does, so neither side has to change.
+
+</Recall>
+
+<Recall q="What does an adapter change, and what stays the same?">
+
+It changes the interface that callers see. The wrapped class still does the same work.
 
 </Recall>
 
 <Recall q="What is the difference between an object adapter and a class adapter?">
 
-An object adapter holds the adaptee and forwards calls to it. A class adapter inherits from the adaptee. The object version is more flexible, because it also works with subclasses of the adaptee.
+An object adapter holds the adaptee and calls it. A class adapter extends the adaptee, so it is tied to one concrete class and exposes its public methods.
 
 </Recall>
 
 <Recall q="How do Adapter and Facade differ?">
 
-Adapter fits existing code to an interface that the client already expects. Facade invents a simpler interface for a group of classes.
-
-</Recall>
-
-<Recall q="When should you not write an adapter?">
-
-When you control the class and can give it the right interface directly.
+Adapter fits a class to an interface your code already expects. Facade invents a simpler interface for many classes.
 
 </Recall>

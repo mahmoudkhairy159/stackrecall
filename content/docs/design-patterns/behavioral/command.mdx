@@ -1,6 +1,6 @@
 ---
 title: Command
-description: Turn an action into an object, so you can store it, queue it, log it or undo it later.
+description: Turn an action into an object, so you can store it, queue it, log it or undo it.
 icon: SquareTerminal
 level: intermediate
 related:
@@ -11,7 +11,7 @@ related:
 
 ## Intent
 
-Command wraps a request in an object that holds everything needed to carry it out. The code that triggers the action no longer needs to know what the action does.
+Turn an **action into an object**, so you can store it, queue it, log it or undo it.
 
 ## Problem
 
@@ -24,19 +24,29 @@ $stock->remove('A1', 5);
 $stock->add('B2', 5);
 ```
 
-Then the warehouse asks for an undo function and a list of who did what. A method call leaves nothing behind. Once it returns, you can't list it, repeat it or reverse it, so every place that changes stock needs its own logging and undo code.
+Then the warehouse asks for an undo function and a list of who did what. A method call leaves nothing behind. Once it returns:
+
+- you can't list it, repeat it or reverse it
+- every place that changes stock needs its own logging and undo code
 
 ## Solution
 
-Make each action an object. "Move 5 from A1 to B2" becomes a `MoveStock` object that stores the shelves and the quantity. It has one method to run the action and one to reverse it.
+Make each action an object, called a **command**. "Move 5 from A1 to B2" becomes a `MoveStock` object. It stores the shelves and the quantity. It has one method to run the action and one to reverse it.
 
-The scanner, the page and the import now create commands and hand them to one object, the invoker. The invoker runs each command and keeps it in a list. To undo, it takes the last command and asks it to reverse itself.
+1. The scanner, the page and the import create commands.
+2. They give each command to one object, the **invoker**.
+3. The invoker runs the command and keeps it in a list.
+4. To undo, the invoker takes the last command and asks it to reverse itself.
 
-The invoker works with any command, because it only knows the interface. A new action is a new class.
+The invoker knows only the interface, so it works with any command. A new action is a new class.
 
 ## Real-world analogy
 
-A tenant fills in a repair form: which flat, what is broken, when someone can come in. The office doesn't fix anything. It files the form, puts it in order of urgency and gives it to a plumber. Because the request is on paper, it can wait, be passed on and be looked up later.
+A tenant fills in a repair form: which flat, what is broken, when someone can come in. The office files the form and gives it to a plumber. Because the request is on paper, it can wait, be passed on and be looked up later.
+
+The form is the command (`MoveStock`), the office is the invoker (`StockDesk`) and the plumber is the receiver (`Stock`).
+
+**To remember it:** a repair request on paper.
 
 ## Structure
 
@@ -75,11 +85,11 @@ classDiagram
   WriteOff --> Stock
 ```
 
-- **Command** (`StockCommand`) is the interface for running and reversing an action.
+- **Command** (`StockCommand`) is the interface. It says that every action can be run and reversed.
 - **Concrete commands** (`MoveStock`, `WriteOff`) store the details of one action and call the receiver.
 - **Receiver** (`Stock`) does the real work.
 - **Invoker** (`StockDesk`) runs commands and keeps the history.
-- **The client** creates commands and gives them their receiver.
+- **Client** is the code that creates commands and gives them their receiver.
 
 ## PHP example
 
@@ -238,7 +248,7 @@ Queued jobs in PHP frameworks use the same idea. A command that leaves the proce
 
 ## When to use
 
-- You need undo, a history or an audit log of actions.
+- You need undo, a history or a log of who did what.
 - Actions must run later, on a queue, on a schedule or in another process.
 - The same action starts from several places, such as a page, a console command and an import.
 - You want to group several actions and run them as one.
@@ -247,12 +257,12 @@ Skip it when an action runs at once and nobody needs to store, delay or undo it.
 
 ## How to implement
 
-1. Declare an interface with one `execute()` method. Add `undo()` only if you need it.
-2. Create a class for each action. Store its details in the constructor and don't change them afterwards.
+1. Declare an interface with an `execute()` method. Add `undo()` only if you need it.
+2. Create one class for each action. Set its details in the constructor and don't change them afterwards.
 3. Let the command call the receiver. Keep the business rules in the receiver.
-4. Write the invoker. It accepts any command, runs it and stores it if you need a history.
+4. Write the invoker. It runs any command, and stores it if you need a history.
 5. For undo, make each command reverse its own effect. If it can't work out the old state, save that state before it runs.
-6. Change the places that start the action so they create a command and pass it to the invoker.
+6. Change the places that start the action. They now create a command and pass it to the invoker.
 
 ## Pros and cons
 
@@ -265,33 +275,32 @@ Skip it when an action runs at once and nobody needs to store, delay or undo it.
 
 ## Related patterns
 
-- [Memento](/design-patterns/behavioral/memento) stores the state before a command runs. Use it for undo when a command can't calculate the reverse.
-- [Strategy](/design-patterns/behavioral/strategy) also puts behaviour in an object. A strategy is one way to do a job. A command is a specific request to do something.
-- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) can carry a command along a line of handlers until one runs it.
-- [Composite](/design-patterns/structural/composite) lets you build one command out of several.
+| Pattern | How it differs |
+|---|---|
+| **Command** | Turns one action into an object that you can store and run later. |
+| [Memento](/design-patterns/behavioral/memento) | Stores the state before a change. Use it for undo when a command can't calculate the reverse. |
+| [Strategy](/design-patterns/behavioral/strategy) | Is one way to do a job, not a request to do something. |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line of handlers. The request can be a command. |
+| [Composite](/design-patterns/structural/composite) | Treats a group as one item, so several commands can act as one. |
+
+Command and Strategy both put behaviour in an object. A command says **what** to do, and a strategy says **how** to do it.
 
 ## Quick recall
 
-<Recall q="What does a command object contain?">
+<Recall q="What does Command do, in one sentence?">
 
-The details of one request, and a method that carries it out by calling the receiver.
-
-</Recall>
-
-<Recall q="What are the roles of the invoker and the receiver?">
-
-The invoker starts the command and may store it. The receiver does the real work. Neither knows the other.
+It turns an action into an object, so you can store it, queue it, log it or undo it.
 
 </Recall>
 
-<Recall q="Name three things you can do with a command that you can't do with a plain method call.">
+<Recall q="What do the invoker and the receiver do?">
 
-Any three of: queue it, log it, undo it, repeat it, send it to another process, or combine it with others.
+The invoker runs the command and may store it. The receiver does the real work. Neither knows the other.
 
 </Recall>
 
 <Recall q="How do you undo a command that can't calculate its own reverse?">
 
-Save the state before it runs, often as a memento, and restore that state on undo.
+Save the state before it runs, often as a memento. Restore that state on undo.
 
 </Recall>

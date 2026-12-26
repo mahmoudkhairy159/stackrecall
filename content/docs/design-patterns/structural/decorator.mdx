@@ -1,6 +1,6 @@
 ---
 title: Decorator
-description: Wrap an object in another with the same interface to add behaviour, without editing the object or subclassing it.
+description: Add behaviour to an object by wrapping it in another object, without changing its class.
 icon: Layers
 level: intermediate
 related:
@@ -11,13 +11,13 @@ related:
 
 ## Intent
 
-Decorator adds behaviour to an object by wrapping it in another object with the same interface. You can stack wrappers and choose them at run time.
+Add behaviour to an object by **wrapping it** in another object, without changing its class.
 
 ## Problem
 
-An application runs background jobs. One of them syncs payroll with an outside service. The service is sometimes busy, so you add retries to the job. Then operations wants a log entry for each run, and you add that too.
+An application runs background jobs. One of them syncs payroll with an outside service. The service is sometimes busy, so you add retries to the job. Then the operations team wants a log entry for each run, so you add that too.
 
-Other jobs need some of this. You try subclasses:
+Other jobs need some of these extras. You try subclasses:
 
 ```php
 class RetriedPayrollSync extends PayrollSync { /* ... */ }
@@ -25,19 +25,25 @@ class LoggedPayrollSync extends PayrollSync { /* ... */ }
 class LoggedRetriedPayrollSync extends RetriedPayrollSync { /* ... */ }
 ```
 
-Every job needs its own set. A new feature such as timing doubles the number of combinations. Putting it all in a base class is no better, because then every job carries every feature and a flag to turn it off.
+- Every job needs its own set of subclasses.
+- Each new extra, such as timing, doubles the number of combinations.
+- A base class with everything in it is no better. Every job then carries every extra, and a flag to turn it off.
 
 ## Solution
 
-Put retrying in its own class. It implements the same interface as a job, and it holds a job. When it is asked to run, it runs the job inside it and tries again if that fails.
+Put retrying in its own class. This class implements the same interface as a job, and it also holds a job. When you run it, it runs the job inside and tries again if that fails.
 
-Do the same for logging. Each wrapper does one thing before or after it passes the call on.
+Do the same for logging. Each wrapper adds one thing before or after it calls the job inside.
 
-A wrapped job is still a job. The queue can't tell the difference, and you can wrap a wrapper. You build the combination you need from small parts.
+A wrapped job is still a job. The code that runs it doesn't see a difference, and you can wrap a wrapper. You choose the wrappers when you create the object.
 
 ## Real-world analogy
 
-You dress for the weather. A jumper adds warmth and a raincoat over it keeps you dry. You are the same person underneath, you pick the layers each morning, and the order matters: the raincoat goes on the outside.
+You dress for the weather. A jumper keeps you warm, and a raincoat over it keeps you dry. You are the same person underneath. You pick the layers each morning, and the order matters: the raincoat goes on the outside.
+
+You are `PayrollSync`. The jumper and the raincoat are `Retried` and `Logged`.
+
+**To remember it:** same person, extra layers of clothes.
 
 ## Structure
 
@@ -68,9 +74,9 @@ classDiagram
 ```
 
 - **Component** (`Job`) is the interface shared by the object and its wrappers.
-- **Concrete component** (`PayrollSync`) does the basic work.
+- **Concrete component** (`PayrollSync`) is the object you wrap. It does the basic work.
 - **Base decorator** (`JobDecorator`) holds the wrapped object. It is optional and only saves repetition.
-- **Concrete decorators** (`Retried`, `Logged`) add one behaviour each and pass the call on.
+- **Concrete decorators** (`Retried`, `Logged`) are the wrappers. Each adds one behaviour and calls the object inside.
 
 ## PHP example
 
@@ -173,21 +179,21 @@ The outer wrapper sees the call first. With `Logged` on the inside, it runs once
 
 ## When to use
 
-- You want to add behaviour such as logging, retries, timing or validation to some objects of a type.
-- You need different combinations of extras, chosen when the objects are wired together.
-- You can't extend the class, because it is `final` or comes from a package.
+- Some objects of a type need extras such as logging, retries, timing or validation.
+- You need different combinations of extras.
+- You can't extend the class because it is `final`, or can't edit it because it comes from a package.
 - One class is collecting side tasks that don't belong to its main job.
 
-Skip it when every object always needs the extra behaviour. Put it in the class itself. Decorators also get awkward when the interface has many methods, because each wrapper has to forward them all.
+Skip it when every object always needs the extra behaviour. Put it in the class itself. Decorators are also awkward when the interface has many methods, because each wrapper has to pass on every one.
 
 ## How to implement
 
-1. Find the core behaviour and the optional extras around it.
-2. Make sure there is a small interface for the core, and that clients depend on it.
-3. Write a decorator for each extra. It implements the interface and takes the wrapped object in its constructor.
+1. Separate the main work from the optional extras.
+2. Give the main work a small interface, and make clients (the code that uses it) depend on that.
+3. Write one decorator for each extra. It implements the interface and takes the wrapped object in its constructor.
 4. In each method, add the behaviour before or after the call to the wrapped object.
-5. Return the wrapped object's result, and rethrow its exceptions unless handling them is the point.
-6. Stack the decorators where you wire objects together, and write down why the order is what it is.
+5. Return the wrapped object's result. Rethrow its exceptions, unless the decorator's job is to handle them.
+6. Stack the decorators where you create the objects, and write down the reason for the order.
 
 ## Pros and cons
 
@@ -199,15 +205,26 @@ Skip it when every object always needs the extra behaviour. Put it in the class 
 
 ## Related patterns
 
-- [Strategy](/design-patterns/behavioral/strategy) replaces the behaviour inside an object. Decorator adds behaviour around it.
-- [Proxy](/design-patterns/structural/proxy) has the same shape but controls access to the object, and often creates it. Decorators are stacked by the client to add features.
-- [Adapter](/design-patterns/structural/adapter) gives an object a different interface. Decorator keeps the interface.
-- [Composite](/design-patterns/structural/composite) also nests objects of one type, but it holds many children and combines their results.
-- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) passes a request along similar links, and any link may stop it. A decorator normally passes the call on.
+| Pattern | How it differs |
+|---|---|
+| **Decorator** | Keeps the interface and adds behaviour. |
+| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access to one object. |
+| [Adapter](/design-patterns/structural/adapter) | Changes the interface, so an existing class fits your code. |
+| [Strategy](/design-patterns/behavioral/strategy) | Replaces the behaviour inside an object. Decorator adds behaviour around it. |
+| [Composite](/design-patterns/structural/composite) | Holds many children and combines their results. |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line, and any handler may stop it. A decorator normally passes the call on. |
+
+Decorator and Proxy have the same shape, so look at the purpose. A decorator adds a feature to a call that normally goes through. A proxy decides whether and when the call goes through.
 
 ## Quick recall
 
-<Recall q="Why must a decorator implement the same interface as the object it wraps?">
+<Recall q="What does Decorator do, in one sentence?">
+
+It adds behaviour to an object by wrapping it in another object, without changing its class.
+
+</Recall>
+
+<Recall q="Why must a decorator have the same interface as the object it wraps?">
 
 So clients can use it in place of the original, and so one decorator can wrap another.
 
@@ -215,18 +232,12 @@ So clients can use it in place of the original, and so one decorator can wrap an
 
 <Recall q="Why does the order of decorators matter?">
 
-The outermost one runs first and sees only what the inner ones let through. Logging inside a retry records every attempt. Logging outside it records one run.
+The outer one gets the call first and sees only what the inner ones let through. Logging inside a retry records every attempt. Logging outside it records one run.
 
 </Recall>
 
-<Recall q="Decorator or Strategy: which changes the inside of an object?">
+<Recall q="How do you tell Decorator and Proxy apart?">
 
-Strategy. It swaps an algorithm that the object uses. Decorator leaves the object alone and adds behaviour around it.
-
-</Recall>
-
-<Recall q="What problem with subclassing does Decorator avoid?">
-
-A subclass for every combination of features. Decorators are separate classes that you combine when you build the object.
+By purpose. A decorator adds behaviour. A proxy controls access.
 
 </Recall>

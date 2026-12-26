@@ -1,6 +1,6 @@
 ---
 title: State
-description: Give each state of an object its own class, so the object behaves differently as its state changes.
+description: An object behaves differently depending on its state, and each state has its own class.
 icon: ToggleLeft
 level: intermediate
 related:
@@ -11,7 +11,7 @@ related:
 
 ## Intent
 
-State lets an object change its behaviour when its internal state changes. Each state becomes a class, and the object delegates to the one it is currently in.
+An object **behaves differently depending on its state**, and each state has its own class.
 
 ## Problem
 
@@ -30,19 +30,32 @@ public function customerReplies(): void
 }
 ```
 
-`agentReplies()`, `resolve()` and `close()` repeat the check with other branches. Adding an "escalated" status means editing all of them, and nothing warns you when you miss one. To learn what a closed ticket allows, you have to read every method.
+`agentReplies()`, `resolve()` and `close()` repeat the check with other branches.
+
+- A new "escalated" status means editing all of them, and nothing warns you when you miss one.
+- To learn what a closed ticket allows, you have to read every method.
 
 ## Solution
 
-Turn the checks around. Instead of asking about the status in each method, collect everything that belongs to one status in one class.
+Put everything that belongs to one status in one class.
 
-All state classes share an interface with a method for each action. The ticket holds its current state object and passes every action to it. The state does the work, and moves the ticket to another state when needed.
+1. All state classes share the same methods, one for each action.
+2. The ticket holds its current state object and passes every action to it.
+3. The state does the work. When needed, it moves the ticket to another state.
 
-The conditionals disappear, because the current object already is the answer. A new state is a new class, plus changes to the states that lead to it.
+The status checks disappear, because each class already knows which state it is. A new state is a new class, plus changes to the states that lead to it.
 
 ## Real-world analogy
 
-A washing machine has one door handle. Pull it when the machine is idle and the door opens. Pull it during a wash and it stays locked. Pull it just after the wash and you wait for the lock to release. You do the same thing each time, and the machine's state decides the result.
+You pull the door handle of a washing machine:
+
+- When the machine is idle, the door opens.
+- During a wash, it stays locked.
+- Shortly after the wash, you wait for the lock to release.
+
+In the code, the machine is `Ticket`, and pulling the handle is a call such as `customerReplies()`. Idle, washing and finished are the states, like `OpenState` for a ticket.
+
+**To remember it:** the washing machine door.
 
 ## Structure
 
@@ -74,11 +87,11 @@ classDiagram
   TicketState <|-- ClosedState
 ```
 
-- **Context** (`Ticket`) holds the current state and delegates to it.
-- **State** (`TicketState`) declares the actions. Here it is an abstract class that refuses each action by default.
+- **Context** (`Ticket`) holds the current state and passes each action to it.
+- **State** (`TicketState`) lists the actions. Here it is an abstract class that refuses each action by default.
 - **Concrete states** (`OpenState` and the others) override the actions they allow and choose the next state.
 
-The transitions form a small state machine:
+A **transition** is a move from one state to another. A ticket has these:
 
 ```mermaid
 stateDiagram-v2
@@ -274,17 +287,16 @@ To store a ticket, save the state's name and map it back to a class when you loa
 - The rules for moving between statuses matter and need tests.
 - You expect new statuses, or new rules for the existing ones.
 
-Skip it when there are two or three states and little behaviour attached to them. An enum with a method that lists the allowed transitions is shorter and shows the rules in one place.
+Skip it when there are two or three states with little behaviour. An enum with a method that lists the allowed transitions is shorter and shows the rules in one place.
 
 ## How to implement
 
 1. List the states, the actions and the allowed transitions. A diagram or a table helps.
-2. Declare a state interface, or an abstract class with safe defaults, with one method for each action.
+2. Write a state interface, or an abstract class with safe defaults, with one method for each action.
 3. Create a class for each state and move the matching branches into it.
-4. Give the context a property for the current state and set the first state in the constructor.
-5. Replace each conditional in the context with a call to the state.
-6. Decide who triggers transitions. States can do it, as here, or the context can do it when the rules are simple.
-7. Map states to stored values if the object is saved.
+4. Give the context a property for the current state. Set the first state in the constructor, and replace each status check with a call to the state.
+5. Decide who changes the state. The states can do it, as here, or the context can do it when the rules are simple.
+6. If you save the object, decide which stored value belongs to which state class.
 
 ## Pros and cons
 
@@ -296,20 +308,31 @@ Skip it when there are two or three states and little behaviour attached to them
 
 ## Related patterns
 
-- [Strategy](/design-patterns/behavioral/strategy) has almost the same structure. Strategies don't know about each other, and the client chooses one. States may switch the context to another state, and the client usually doesn't see it happen.
-- [Singleton](/design-patterns/creational/singleton) or [Flyweight](/design-patterns/structural/flyweight) can share state objects, as long as they keep no data about a single context.
-- [Bridge](/design-patterns/structural/bridge) also delegates to an object behind an interface. It separates two hierarchies so they can grow apart, and isn't about changes over time.
-- [Memento](/design-patterns/behavioral/memento) saves an object's data so you can restore it later. State decides how the object behaves now.
+| Pattern | How it differs |
+|---|---|
+| **State** | The states can move the object to another state |
+| [Strategy](/design-patterns/behavioral/strategy) | The choice comes from outside, and strategies don't know each other |
+| [Singleton](/design-patterns/creational/singleton) or [Flyweight](/design-patterns/structural/flyweight) | Can share state objects, as long as these keep no data about a single context |
+| [Bridge](/design-patterns/structural/bridge) | Splits two groups of classes so each can grow alone |
+| [Memento](/design-patterns/behavioral/memento) | Saves an object's data so you can restore it later |
+
+State and Strategy have almost the same structure. To tell them apart, ask who makes the switch. If the code outside picks the object, it is Strategy. If the states can move the object to another state, it is State.
 
 ## Quick recall
 
-<Recall q="Which code smell most often points to State?">
+<Recall q="What does State do, in one sentence?">
 
-The same check on a status field repeated across many methods, with different behaviour in each branch.
+An object behaves differently depending on its state, and each state has its own class.
 
 </Recall>
 
-<Recall q="Who triggers the move to another state?">
+<Recall q="What in the code tells you that State may help?">
+
+The same check on a status field appears in many methods, with different behaviour in each branch.
+
+</Recall>
+
+<Recall q="Who moves the object to another state?">
 
 Usually the current state object, by calling a method on the context. The context can also do it when the rules are simple.
 
@@ -317,12 +340,6 @@ Usually the current state object, by calling a method on the context. The contex
 
 <Recall q="How does State differ from Strategy?">
 
-States can know about each other and move the context from one to the next. Strategies are independent, and the choice comes from outside.
-
-</Recall>
-
-<Recall q="When is an enum a better choice?">
-
-When there are few states and little behaviour in each. An enum with a list of allowed transitions keeps the rules in one place.
+With State, the states can move the object to another state. With Strategy, the choice comes from outside and strategies don't know each other.
 
 </Recall>

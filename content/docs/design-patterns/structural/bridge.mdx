@@ -1,6 +1,6 @@
 ---
 title: Bridge
-description: Split a class that varies in two independent ways into two hierarchies joined by a reference, so each can grow alone.
+description: When a class varies in two separate ways, split it into two groups of classes and connect them, so each can grow alone.
 icon: Cable
 level: advanced
 related:
@@ -11,13 +11,16 @@ related:
 
 ## Intent
 
-Bridge separates an abstraction from its implementation so the two can vary independently. The abstraction holds a reference to an implementation object instead of inheriting from it.
+When a class varies in **two separate ways**, split it into two groups of classes and connect them, so each can grow alone.
 
 ## Problem
 
-A subscription product bills its customers. There are two kinds of plan: a fixed monthly price, and a metered plan charged by usage. There are also two ways to collect the money: card and direct debit.
+A subscription product bills its customers. Two things can vary:
 
-Inheritance gives you a class for each pair:
+- **The plan:** a fixed monthly price, or a metered plan charged by usage.
+- **The payment:** by card, or by direct debit.
+
+With inheritance, you need a class for each pair:
 
 ```php
 class FixedPlanByCard extends FixedPlan { /* ... */ }
@@ -26,21 +29,26 @@ class MeteredPlanByCard extends MeteredPlan { /* ... */ }
 class MeteredPlanByDirectDebit extends MeteredPlan { /* ... */ }
 ```
 
-Two plans and two providers need four classes. Add a per-seat plan and a wallet, and you need nine. The card code is repeated in every `ByCard` class, so one change to it means several edits.
+Two plans and two providers need four classes. Add a per-seat plan and a wallet, and you need nine. The card code is also repeated in every `ByCard` class, so one change to it means several edits.
 
 ## Solution
 
-The class varies along two dimensions: what the customer owes, and how the money is collected. Give each dimension its own hierarchy.
+Make two groups of classes, one for each question:
 
-The plan becomes the abstraction. It works out the amount and holds a payment provider. The provider becomes the implementation. It knows how to collect an amount, and nothing about plans.
+- **Plans** answer "what does the customer owe?" A plan works out the amount and holds a payment provider.
+- **Providers** answer "how is the money collected?" A provider collects an amount and knows nothing about plans.
 
-The reference from plan to provider is the bridge. Three plans and three providers are now six classes instead of nine, and any plan works with any provider.
+The reference from plan to provider is the bridge. Three plans and three providers need six classes instead of nine, plus a base class and an interface. Any plan works with any provider.
 
-"Abstraction" and "implementation" don't mean an interface and the class that implements it here. They are two separate layers: the high-level one makes decisions, and the low-level one does the basic work.
+Books call the two groups **abstraction** and **implementation**. The abstraction makes the decisions (plans), and the implementation does the basic work (providers). Here the words don't mean an interface and the class that implements it.
 
 ## Real-world analogy
 
-A coffee machine takes capsules. The company can design a new machine without changing the capsules, and a new flavour without changing the machines. The capsule's shape is the only thing the two teams agree on.
+A coffee machine takes capsules. The company can design a new machine without changing the capsules, and a new flavour without changing the machines. The two teams only agree on the capsule's shape.
+
+The machine is `Plan`, the capsule's shape is `PaymentProvider`, and each flavour is a class such as `CardProvider`.
+
+**To remember it:** new coffee machine, same capsules.
 
 ## Structure
 
@@ -67,11 +75,11 @@ classDiagram
   PaymentProvider <|.. DirectDebitProvider
 ```
 
-- **Abstraction** (`Plan`) holds the high-level logic and a reference to an implementation.
-- **Refined abstractions** (`FixedPlan`, `MeteredPlan`) are variants of the high-level logic.
-- **Implementation** (`PaymentProvider`) is the interface for the low-level work.
+- **Abstraction** (`Plan`) makes the decisions and holds a reference to an implementation.
+- **Refined abstractions** (`FixedPlan`, `MeteredPlan`) are the different kinds of plan.
+- **Implementation** (`PaymentProvider`) is the interface for the basic work.
 - **Concrete implementations** (`CardProvider`, `DirectDebitProvider`) do that work.
-- **The client** pairs an abstraction with an implementation.
+- **The client** is the code that pairs a plan with a provider.
 
 ## PHP example
 
@@ -169,21 +177,21 @@ Nothing to bill for Oak Studio
 
 ## When to use
 
-- A class varies in two or more independent ways, and subclasses are starting to cover every combination.
-- Two teams, or two release schedules, own the high-level logic and the low-level work.
-- You support several platforms, drivers or providers under the same set of features.
-- You want to choose the implementation at run time.
+- A class varies in two or more separate ways, and you are writing a subclass for every combination.
+- Different teams, or different release dates, own the decisions and the basic work.
+- The same features must work with several platforms, drivers or providers.
+- You want to choose the implementation while the program runs.
 
-Skip it when only one side really varies. One interface with a few implementations is enough, and a second hierarchy adds nothing.
+Skip it when only one side really varies. One interface with a few implementations is enough.
 
 ## How to implement
 
-1. Name the two dimensions, and check that each can change without the other.
-2. Decide which one is the high-level logic. That is the abstraction.
-3. Declare an interface for the basic operations the abstraction needs from the other side.
-4. Move the low-level code into classes that implement the interface.
-5. Give the abstraction a reference to the interface, set through the constructor.
-6. Turn the remaining subclasses into variants of the abstraction only.
+1. Name the two things that vary, and check that each can change without the other.
+2. Decide which one makes the decisions. That is the abstraction.
+3. Write an interface for the basic work it needs from the other side.
+4. Move the code for that work into classes that implement the interface.
+5. Pass one of these objects to the abstraction through its constructor.
+6. Keep subclasses only for the kinds of abstraction.
 
 ## Pros and cons
 
@@ -195,33 +203,38 @@ Skip it when only one side really varies. One interface with a few implementatio
 
 ## Related patterns
 
-- [Adapter](/design-patterns/structural/adapter) makes existing, mismatched classes work together. Bridge is planned, so both sides are designed to fit.
-- [Strategy](/design-patterns/behavioral/strategy) also delegates to an object behind an interface. It swaps one algorithm, while Bridge splits a whole class into two hierarchies that both grow.
-- [Abstract Factory](/design-patterns/creational/abstract-factory) can create matching pairs when only some abstractions work with some implementations.
-- [Template Method](/design-patterns/behavioral/template-method) often appears inside the abstraction. Here `bill()` is fixed, and subclasses fill in `amountDue()`.
+| Pattern | How it differs |
+|---|---|
+| **Bridge** | Splits one class into two groups that both grow. |
+| [Adapter](/design-patterns/structural/adapter) | Makes existing classes that don't match work together. |
+| [Strategy](/design-patterns/behavioral/strategy) | Swaps one algorithm behind an interface. |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Can create matching pairs when only some abstractions work with some implementations. |
+| [Template Method](/design-patterns/behavioral/template-method) | Often appears inside the abstraction. Here `bill()` is fixed, and subclasses fill in `amountDue()`. |
+
+To tell Bridge and Adapter apart, ask when it was added. Bridge is planned, so both sides are designed to fit. Adapter comes later, to join classes that already exist.
 
 ## Quick recall
 
-<Recall q="Which symptom suggests Bridge?">
+<Recall q="What does Bridge do, in one sentence?">
 
-Subclasses that cover every combination of two independent choices, so each new option on one side needs several new classes.
+When a class varies in two separate ways, it splits the class into two groups of classes and connects them, so each can grow alone.
+
+</Recall>
+
+<Recall q="What is the sign that you need Bridge?">
+
+You are writing a subclass for every combination of two separate choices.
 
 </Recall>
 
 <Recall q="What do abstraction and implementation mean in this pattern?">
 
-The abstraction is the high-level logic that clients call. The implementation is the low-level work it delegates to. They are separate hierarchies, not an interface and the class that implements it.
-
-</Recall>
-
-<Recall q="How is Bridge different from Adapter?">
-
-Bridge is designed up front to let two sides vary. Adapter is added afterwards to make existing classes fit.
+The abstraction is the group of classes that makes the decisions. The implementation is the group that does the basic work. They are not an interface and the class that implements it.
 
 </Recall>
 
 <Recall q="With four plans and three providers, how many classes do inheritance and Bridge need?">
 
-One class per combination needs twelve. Bridge needs seven, plus the base abstraction and the implementation interface.
+One class per combination needs twelve. Bridge needs seven, plus the base class and the interface.
 
 </Recall>

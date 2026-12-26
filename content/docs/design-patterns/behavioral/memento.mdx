@@ -1,6 +1,6 @@
 ---
 title: Memento
-description: Save an object's state so you can restore it later, without exposing its internals to the code that keeps the copy.
+description: Save the state of an object so you can go back to it later, without exposing what is inside.
 icon: FileClock
 level: intermediate
 related:
@@ -11,11 +11,11 @@ related:
 
 ## Intent
 
-Memento captures an object's state in a separate object, so the state can be restored later. The code that stores the copy doesn't look inside it.
+**Save the state** of an object so you can go back to it later, without exposing what is inside.
 
 ## Problem
 
-A sales team prepares quotes. During a negotiation, a salesperson adds a discount, then a training day, then wants to go back to the version from this morning.
+A sales team prepares quotes. During a negotiation, a salesperson adds a discount, then a training day. Then they want to go back to this morning's version.
 
 The first attempt copies the fields from outside:
 
@@ -26,19 +26,28 @@ $saved = [
 ];
 ```
 
-For this to work, every field must be public, so any code can now change a quote. When someone adds a delivery date to the quote and forgets this array, restoring silently loses the date.
+This causes two problems:
+
+- To save and restore from outside, the fields must be public. Now any code can change a quote.
+- Someone adds a delivery date to the quote and forgets this array. Restoring then loses the date, with no error.
 
 ## Solution
 
-Let the quote make its own copy. Only the quote knows all of its fields, so it creates a snapshot object and later reads that snapshot to restore itself.
+Let the quote make its own copy. Only the quote knows all of its fields.
 
-Another object, the history, keeps the snapshots in order. It knows when to save and when to go back. It sees only a label, not the prices or the discount.
+1. The quote creates a **snapshot**, an object that holds its state at that moment.
+2. Another object, the **history**, keeps the snapshots in order. It decides when to save and when to go back.
+3. To go back, the history gives a snapshot to the quote, and the quote restores itself.
 
-When the quote gets a new field, you change the quote and its snapshot. The history and the rest of the app stay the same.
+The history sees only a label, not the prices or the discount. When the quote gets a new field, you change only the quote and its snapshot.
 
 ## Real-world analogy
 
-Before you take a bookcase apart to move house, you photograph it. You don't need to describe each shelf. If you forget how it goes together, the photo shows you. The friend who keeps the photo on their phone doesn't need to know anything about bookcases.
+Before you take a bookcase apart to move house, you photograph it. If you forget how it goes together, the photo shows you. A friend can keep the photo without knowing anything about bookcases.
+
+The bookcase is the `Quote`, the photo is the `QuoteSnapshot` and the friend is the `QuoteHistory`.
+
+**To remember it:** a photo of the bookcase before you take it apart.
 
 ## Structure
 
@@ -69,10 +78,10 @@ classDiagram
   QuoteHistory --> Quote
 ```
 
-- **Originator** (`Quote`) creates snapshots of itself and restores itself from them.
-- **Memento** (`QuoteSnapshot`) holds the saved state and never changes.
+- **Originator** (`Quote`) is the object whose state you save. It creates snapshots and restores itself from them.
+- **Memento** (`QuoteSnapshot`) is the snapshot. It holds the saved state and never changes.
 - **Narrow interface** (`Snapshot`) shows only what the history may see, here a label.
-- **Caretaker** (`QuoteHistory`) decides when to save and restore, and stores the mementos.
+- **Caretaker** (`QuoteHistory`) stores the mementos and decides when to save and restore.
 
 ## PHP example
 
@@ -209,19 +218,19 @@ Two details matter in PHP:
 ## When to use
 
 - Users need to undo changes or go back to an earlier version.
-- You want to try a change and roll back if a later step fails.
-- Reading the state from outside would force you to make private fields public.
+- You want to try a change and go back if a later step fails.
+- Saving the state from outside would force you to make private fields public.
 
-Skip it when the object is immutable. Keep the old instance, since it can't change. For data that lives in a database, a transaction or a table of versions often fits better.
+Skip it when the object is immutable (it can't change after it is created). Keep the old instance instead. For data in a database, a transaction or a table of versions often fits better.
 
 ## How to implement
 
-1. Decide which fields make up the state. Leave out values you can calculate and services such as a mailer.
+1. Decide which fields make up the state. Leave out values you can calculate, and services such as a mailer.
 2. Create a read-only memento class with those fields.
-3. Add a method to the originator that returns a new memento, and one that restores from it.
-4. Copy any mutable objects in the state, so later changes don't reach the memento.
+3. Add two methods to the originator: one returns a new memento, and one restores from it.
+4. Copy any objects in the state that can change, so later changes don't reach the memento.
 5. Give the caretaker a narrow interface with only what it needs, such as a label or a date.
-6. Let the caretaker save before each change, and set a limit on how many mementos it keeps.
+6. Let the caretaker save before each change. Limit how many mementos it keeps.
 
 ## Pros and cons
 
@@ -234,39 +243,38 @@ Skip it when the object is immutable. Keep the old instance, since it can't chan
 
 ## Related patterns
 
-- [Command](/design-patterns/behavioral/command) often works with Memento for undo. The command performs the change, and the memento holds the state from before it.
-- [Prototype](/design-patterns/creational/prototype) can replace a memento for simple objects: keep a clone and go back to it. The clone is a full working object, though, so whoever stores it can also change it.
-- [State](/design-patterns/behavioral/state) has a similar name but another goal. It changes how an object behaves. Memento stores the object's data.
-- [Iterator](/design-patterns/behavioral/iterator) can use a memento to save its position and continue later.
+| Pattern | How it differs |
+|---|---|
+| **Memento** | Stores an object's data, so the object can go back to it. |
+| [Command](/design-patterns/behavioral/command) | Performs the change. A memento can hold the state from before it, for undo. |
+| [Prototype](/design-patterns/creational/prototype) | Copies the whole object. Whoever stores the clone can also change it. |
+| [State](/design-patterns/behavioral/state) | Changes how an object behaves. It doesn't save anything. |
+| [Iterator](/design-patterns/behavioral/iterator) | Goes through items one by one. A memento can save its position. |
+
+Memento and State are easy to mix up because of the word "state". Memento **saves** the state, and State **changes behaviour** with it.
 
 ## Quick recall
 
-<Recall q="What are the three roles in Memento?">
+<Recall q="What does Memento do, in one sentence?">
 
-The originator creates and restores snapshots. The memento holds the saved state. The caretaker stores mementos and decides when to use them.
-
-</Recall>
-
-<Recall q="Why does the originator create the snapshot, instead of the code that needs the undo?">
-
-Only the originator knows all of its state. Its fields can stay private, and a new field is handled in one place.
+It saves the state of an object so you can go back to it later, without exposing what is inside.
 
 </Recall>
 
-<Recall q="What can go wrong if the state contains mutable objects?">
+<Recall q="Why does the object create its own snapshot?">
 
-The snapshot shares them with the originator, so later changes alter the saved version too. Clone them, or make them read-only.
+Only the object knows all of its state. Its fields can stay private, and a new field is handled in one place.
+
+</Recall>
+
+<Recall q="What can go wrong if the state contains objects that can change?">
+
+The snapshot shares them with the original, so later changes alter the saved version too. Clone them, or make them read-only.
 
 </Recall>
 
 <Recall q="How do Command and Memento work together for undo?">
 
 The command takes a memento before it makes its change. On undo, it gives the memento back to the originator.
-
-</Recall>
-
-<Recall q="When do you not need Memento?">
-
-When the object is immutable. The old instance can't change, so you can just keep it.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Abstract Factory
-description: Create a set of objects that must work together through one factory, so parts from different sets never get mixed.
+description: One factory creates a whole set of objects that fit together, so you never mix parts from different sets.
 icon: Boxes
 level: intermediate
 related:
@@ -11,13 +11,13 @@ related:
 
 ## Intent
 
-Abstract Factory gives you one interface for creating a family of related objects. Each implementation of that interface creates one complete, matching family.
+One factory creates **a whole set of objects that fit together**, so you never mix parts from different sets.
 
 ## Problem
 
-A webshop takes payments through a provider called Nova. Two objects do the work: one starts a payment, the other reads the notification the provider sends back. Then the shop adds a second provider, Orbit, which formats both sides differently.
+A webshop takes payments through a provider called Nova. One object starts a payment. Another reads the notification that the provider sends back.
 
-Every place that needs one of these objects now has to choose:
+Then the shop adds a second provider, Orbit. Orbit uses a different format for both. Every place that needs one of these objects now has to choose:
 
 ```php
 $starter = $provider === 'nova' ? new NovaStarter() : new OrbitStarter();
@@ -26,19 +26,25 @@ $starter = $provider === 'nova' ? new NovaStarter() : new OrbitStarter();
 $reader = $provider === 'nova' ? new NovaReader() : new OrbitReader();
 ```
 
-The two choices must always agree, but nothing enforces that. If one file uses the wrong setting, the shop starts payments with Nova and tries to read the answers as Orbit's. PHP won't complain, because each object is valid by itself.
+The two choices must always match, but nothing checks that. If one file uses the wrong setting, the shop starts a payment with Nova and reads the answer as if it came from Orbit. PHP doesn't complain about the choice, because each object is valid by itself.
 
 ## Solution
 
-Treat the objects as a family and make the choice once.
+Treat the objects as one set, also called a family, and choose the set once.
 
-First give each kind of object an interface: `PaymentStarter` and `NotificationReader`. Then declare a factory interface with one creation method per kind. Each provider gets a factory that returns only its own versions.
+1. Give each kind of object an interface: `PaymentStarter` and `NotificationReader`.
+2. Declare a factory interface with one creation method for each kind.
+3. Write one factory for each provider. It returns only its own objects.
 
-The shop receives one factory and asks it for everything it needs. All parts come from the same factory, so they match. Switching provider means passing a different factory.
+The shop gets all parts from one factory, so they match. To switch provider, you pass in a different factory.
 
 ## Real-world analogy
 
-A camera brand sells bodies, lenses and flashes that fit each other. Choose the brand first, and anything from its catalogue works together. Buy each part from whichever shop is nearest, and the lens may not fit the body.
+A camera brand sells bodies, lenses and flashes that fit each other. Choose the brand first, and everything in its catalogue works together. If you buy each part from a different brand, the lens may not fit the body.
+
+The brand is the factory (`Nova` or `Orbit`), and the body and the lens are the starter and the reader.
+
+**To remember it:** choose the camera brand once, and every part fits.
 
 ## Structure
 
@@ -84,11 +90,11 @@ classDiagram
   Orbit ..> OrbitReader : creates
 ```
 
-- **Abstract factory** (`PaymentProvider`) declares one creation method per kind of product.
-- **Concrete factories** (`Nova`, `Orbit`) each create one matching family.
-- **Abstract products** (`PaymentStarter`, `NotificationReader`) are the interfaces the client uses.
-- **Concrete products** (`NovaStarter` and the others) belong to exactly one family.
-- **Client** (`Checkout`) knows only the interfaces.
+- **Abstract factory** (`PaymentProvider`) has one creation method for each kind of object.
+- **Concrete factories** (`Nova`, `Orbit`) each create one matching set.
+- **Abstract products** (`PaymentStarter`, `NotificationReader`) are the interfaces of the created objects.
+- **Concrete products** (`NovaStarter` and the others) are the real classes. Each belongs to one set.
+- **Client** (`Checkout`) is the code that uses the objects. It knows only the interfaces.
 
 ## PHP example
 
@@ -229,20 +235,20 @@ Orbit result: A-17 paid 4995 cents
 
 ## When to use
 
-- Several objects must come from the same family to work together.
-- You support more than one family, such as payment providers, storage vendors or export formats.
-- You want to swap the whole family in one place, for example for a fake one in tests.
+- Several objects only work together if they come from the same set.
+- You support more than one set, such as payment providers, storage vendors or export formats.
+- You want to replace the whole set in one place, for example with a fake one in tests.
 
-Skip it when there is one kind of product, where a [Factory Method](/design-patterns/creational/factory-method) or plain injection is enough. Skip it too when there is only one family and no second one in sight.
+Skip it when there is only one kind of product. A [Factory Method](/design-patterns/creational/factory-method) or passing the object in is enough. Skip it too when there is only one set and you don't expect a second.
 
 ## How to implement
 
-1. Draw a table with the kinds of product as rows and the families as columns.
+1. Draw a table with the kinds of product as rows and the sets as columns.
 2. Declare an interface for each row.
-3. Declare the factory interface with one creation method per row, returning those interfaces.
-4. Write one factory class per column, and the products it creates.
-5. Replace every direct `new` of a product in client code with a call to the factory.
-6. Pick the factory once, at startup or in your container, and pass it in.
+3. Declare the factory interface, with one creation method for each row.
+4. Write one factory class for each column, and the products it creates.
+5. In the client, replace every `new` of a product with a call to the factory.
+6. Choose the factory once, at startup or in your container, and pass it in.
 
 ## Pros and cons
 
@@ -254,33 +260,32 @@ Skip it when there is one kind of product, where a [Factory Method](/design-patt
 
 ## Related patterns
 
-- [Factory Method](/design-patterns/creational/factory-method) creates one product and varies it by subclassing. An abstract factory groups several creation methods in an object you pass around.
-- [Builder](/design-patterns/creational/builder) puts together one complex object in steps. Abstract Factory returns each product at once and cares about which ones belong together.
-- [Bridge](/design-patterns/structural/bridge) splits an abstraction from its implementation. An abstract factory can create the pairs that fit.
-- [Facade](/design-patterns/structural/facade) also hides concrete classes from the client, but to simplify calling a subsystem, not to choose between families.
+| Pattern | How it differs |
+|---|---|
+| **Abstract Factory** | One factory object creates several objects that must match. |
+| [Factory Method](/design-patterns/creational/factory-method) | One method creates one object, and a child class overrides it. |
+| [Builder](/design-patterns/creational/builder) | Builds one complex object in several steps, not several objects that match. |
+| [Bridge](/design-patterns/structural/bridge) | Splits one class into two connected groups. An abstract factory can create the pairs that fit. |
+| [Facade](/design-patterns/structural/facade) | Also hides classes from the client, but to make a group of classes easier to call. |
+
+To tell the two factories apart: you pass an abstract factory in as an object, but you override a factory method in a child class.
 
 ## Quick recall
 
-<Recall q="What problem does Abstract Factory solve that separate factories do not?">
+<Recall q="What does Abstract Factory do, in one sentence?">
 
-It keeps related objects consistent. All of them come from one factory, so you can't combine parts of different families by accident.
+One factory creates a whole set of objects that fit together, so you never mix parts from different sets.
 
 </Recall>
 
 <Recall q="Which change is easy with Abstract Factory, and which is hard?">
 
-Adding a family is easy: one new factory and its products. Adding a new kind of product is hard, because the factory interface and every factory must change.
+Adding a set is easy: write one new factory and its products. Adding a new kind of product is hard, because the factory interface and every factory must change.
 
 </Recall>
 
-<Recall q="How does it differ from Factory Method?">
+<Recall q="Where should you choose the concrete factory?">
 
-Factory Method is one overridable method that creates one product. Abstract Factory is an object with several creation methods for products that belong together.
-
-</Recall>
-
-<Recall q="Where should the concrete factory be chosen?">
-
-In one place, at startup or in the container. The rest of the code receives it as the factory interface.
+In one place, at startup or in the container.
 
 </Recall>

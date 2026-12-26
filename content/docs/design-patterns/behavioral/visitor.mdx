@@ -1,6 +1,6 @@
 ---
 title: Visitor
-description: Add new operations to a fixed set of classes by putting each operation in a class of its own.
+description: Add a new operation to a group of classes without changing those classes.
 icon: Footprints
 level: advanced
 related:
@@ -11,13 +11,13 @@ related:
 
 ## Intent
 
-Visitor moves an operation that works on several classes into a separate object. You can then add operations without changing those classes.
+Add a **new operation** to a group of classes **without changing those classes**.
 
 ## Problem
 
 An expense claim holds different kinds of items: mileage, meals and hotel stays. Each has its own data. Finance needs the amount to pay back. Then it wants a policy check, then an export for the accounting package, then a tax report.
 
-You could add a method for each to every item class. `Meal` then knows about payment, policy, accounting and tax, and each new report edits all the classes.
+You could add a method for each of these to every item class. `Meal` then knows about payment, policy, accounting and tax. Each new report edits all the classes.
 
 Or you keep the operation outside and check types:
 
@@ -33,24 +33,30 @@ foreach ($claim as $item) {
 }
 ```
 
-Every operation repeats this chain. Add a fourth kind of expense and nothing tells you which chains you forgot.
+Every operation repeats this list of checks. When you add a fourth kind of expense, nothing tells you which lists you forgot.
 
 ## Solution
 
-Give each operation its own class, a visitor, with one method for each kind of item: `visitMileage`, `visitMeal`, `visitHotelStay`. All code for the policy check now sits together in `PolicyCheck`.
+Give each operation its own class, called a **visitor**. It has one method for each kind of item: `visitMileage`, `visitMeal`, `visitHotelStay`. All code for the policy check is now together in `PolicyCheck`.
 
-The items get one small method, `accept`. It takes a visitor and calls the method that matches the item's own class. The item knows what it is, so nobody has to check.
+Each item gets one small method, `accept`. It calls the visitor's method for its own class. The item knows what it is, so nobody has to check.
 
-This is called **double dispatch**. A normal method call picks the code to run from one object, the one before the arrow. Here the result depends on two: the kind of item and the kind of visitor. Two calls settle it:
+Two calls choose the code that runs:
 
 1. `$item->accept($visitor)` runs the `accept` of the item's class, for example `Meal`.
 2. Inside it, `$visitor->visitMeal($this)` runs the `visitMeal` of the visitor's class, for example `PolicyCheck`.
 
-A new operation is a new visitor. The items never change again for it.
+This is called **double dispatch**: the code that runs depends on two objects, the item and the visitor. A normal method call depends on only one, the object before the arrow.
+
+Once the items have `accept`, a new operation is a new visitor. The items don't change for it.
 
 ## Real-world analogy
 
-A vet, a photographer and a stock inspector visit a farm. The farmer leads each of them to the horses, the cows and the hens. The animals stay the same. What happens at each stable depends on who came and on which animal lives there.
+A vet, a photographer and a stock inspector visit a farm. The farmer leads each of them to the horses, the cows and the hens. The animals stay the same. What happens depends on who came and on which animal is there.
+
+In the code, the animals are the expenses, such as `Meal`. The vet, the photographer and the inspector are visitors, such as `PolicyCheck`. The farmer is the client.
+
+**To remember it:** the vet, the photographer and the inspector visit the same animals.
 
 ## Structure
 
@@ -84,10 +90,10 @@ classDiagram
 ```
 
 - **Element** (`Expense`) is the interface with the `accept` method.
-- **Concrete elements** (`Mileage` and the others) call the visitor method for their own class.
-- **Visitor** (`ExpenseVisitor`) declares one method for each concrete element.
-- **Concrete visitors** (`Reimbursement`, `PolicyCheck`) each hold one operation, and collect its result.
-- **The client** loops over the elements and passes the visitor to each.
+- **Concrete elements** (`Mileage` and the others) each call the visitor's method for their own class.
+- **Visitor** (`ExpenseVisitor`) is the interface with one method for each concrete element.
+- **Concrete visitors** (`Reimbursement`, `PolicyCheck`) each hold one operation and collect its result.
+- **The client** goes through the elements and passes the visitor to each.
 
 ## PHP example
 
@@ -239,21 +245,20 @@ Add a `Parking` expense and its `visitParking` method to the interface, and PHP 
 ## When to use
 
 - The set of classes is stable, but you keep adding operations on them.
-- You need to run several unrelated operations over a structure of mixed objects, such as a tree.
-- An operation needs different code for each class, and doesn't belong to the job of those classes.
-- An operation collects a result while it moves through the structure.
+- You need to run several unrelated operations over a group of mixed objects, such as a tree.
+- An operation needs different code for each class, and it isn't the job of those classes.
+- An operation collects a result while it goes from object to object.
 
 Skip it when new classes appear often, because each one changes every visitor. For one or two operations, a `match (true)` with `instanceof` checks, or a plain method on the classes, is easier to read.
 
 ## How to implement
 
 1. Check that the set of element classes rarely changes.
-2. Declare a visitor interface with one method for each concrete element.
-3. Add `accept` to the element interface.
-4. Implement `accept` in every concrete class, with a call to its own visit method. Don't inherit it from a shared parent, or the wrong method may be called.
-5. Create a visitor class for each operation and move the code into it.
-6. Give the elements the public read access that visitors need.
-7. Create a visitor in the client, pass it to every element and read the result.
+2. Write a visitor interface with one method for each concrete element.
+3. Add `accept` to the element interface, and write it in every concrete class with a call to its own visit method. Don't inherit it from a shared parent, or the wrong method may be called.
+4. Create a visitor class for each operation and move the code into it.
+5. Let visitors read the data they need from the elements.
+6. In the client, create a visitor, pass it to every element and read the result.
 
 ## Pros and cons
 
@@ -265,16 +270,25 @@ Skip it when new classes appear often, because each one changes every visitor. F
 
 ## Related patterns
 
-- [Composite](/design-patterns/structural/composite) builds trees of objects. A visitor can run an operation over the whole tree.
-- [Iterator](/design-patterns/behavioral/iterator) decides how you move through a collection. Visitor decides what happens at each element. They work well together.
-- [Strategy](/design-patterns/behavioral/strategy) also puts an operation in its own class. A strategy is one algorithm behind one method. A visitor has a method for each class it handles.
-- [Command](/design-patterns/behavioral/command) wraps a single request as an object. A visitor applies one operation to many kinds of objects.
+| Pattern | How it differs |
+|---|---|
+| **Visitor** | Adds one operation that works on many kinds of objects |
+| [Composite](/design-patterns/structural/composite) | Builds a tree of objects, and a visitor can run an operation over it |
+| [Iterator](/design-patterns/behavioral/iterator) | Decides how you go through a collection, not what happens at each element. They work well together |
+| [Strategy](/design-patterns/behavioral/strategy) | One way of doing a job behind one method, not one method for each class |
+| [Command](/design-patterns/behavioral/command) | Turns a single request into an object |
 
 ## Quick recall
 
+<Recall q="What does Visitor do, in one sentence?">
+
+Add a new operation to a group of classes without changing those classes.
+
+</Recall>
+
 <Recall q="What does double dispatch mean?">
 
-The code that runs depends on two objects. `accept` is chosen by the element's class, and the visit method inside it is chosen by the visitor's class.
+The code that runs depends on two objects. The element's class chooses the `accept` method, and the visitor's class chooses the visit method inside it.
 
 </Recall>
 
@@ -286,12 +300,6 @@ A new operation is easy: write one new visitor. A new element class is hard: eve
 
 <Recall q="Why does each element need its own accept method?">
 
-Each one has to call the visit method for its own class. An inherited `accept` would call the same visit method for every subclass.
-
-</Recall>
-
-<Recall q="When should you avoid Visitor?">
-
-When the set of classes changes often, or when there are only one or two operations. A `match` or a plain method is simpler.
+Each one has to call the visit method for its own class. An inherited `accept` would call the same visit method for every child class.
 
 </Recall>

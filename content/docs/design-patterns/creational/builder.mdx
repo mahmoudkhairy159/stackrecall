@@ -1,6 +1,6 @@
 ---
 title: Builder
-description: Collect the parts of a complex object step by step, then check them and create the finished object in one go.
+description: Build a complex object step by step, then check it and get the finished object at the end.
 icon: Hammer
 level: beginner
 related:
@@ -11,11 +11,11 @@ related:
 
 ## Intent
 
-Builder moves the construction of a complex object into a separate object with one method per step. The same steps can then produce different results.
+Build a complex object **step by step**, then check it and get the finished object at the end.
 
 ## Problem
 
-A sales tool lets users define reports. A report has a title and columns, and may have filters, a grouping, a sort order and a row limit.
+A sales tool lets users define reports. A report has a title and columns. It may also have filters, a grouping, a sort order and a row limit.
 
 With everything in the constructor, a call looks like this:
 
@@ -23,21 +23,29 @@ With everything in the constructor, a call looks like this:
 new Report('Revenue', ['region', 'revenue'], [], 'region', null, false, 100);
 ```
 
-You can't tell what `null` and `false` mean without opening the class. Named arguments help with that, but not with the rest. Some parts are collected in a loop or only under a condition, so the caller has to gather them in loose variables first. Some rules span several parts: you can only group by a column that is in the report. And every screen that makes a monthly report repeats the same list of arguments.
+You can't tell what `null` and `false` mean without opening the class. Named arguments solve that, but other problems remain:
 
-Setters on the report itself are no better. The report would be half finished between calls, and anyone could change it later.
+- Some parts come from a loop or depend on a condition. The caller has to collect them in separate variables first.
+- Some rules involve several parts. For example, you can only group by a column that is in the report.
+- Every screen that makes a monthly report repeats the same list of arguments.
+
+Setters on the report don't solve it either. The report would be unfinished between calls, and any code could change it later.
 
 ## Solution
 
-Put the collecting in a separate class, the builder. It has a method for each part, and holds the values until you ask for the result.
+Collect the parts in a separate class, the builder. It has one method for each part and keeps the values until you ask for the result.
 
-`build()` is the last step. It checks the rules that involve several parts, then creates the report. The report itself can be immutable, because it is complete from the start.
+`build()` is the last step. It checks the rules that involve several parts, then creates the report. The report is complete from the start, so it can be immutable: nobody can change it afterwards.
 
-If certain combinations come back often, put those calls in a class of their own. That class is called a director. It knows which steps to run, and the builder knows how to run them.
+If you often need the same combination, put those calls in their own class, called a director.
 
 ## Real-world analogy
 
-You book a trip on a travel site. You pick a flight, maybe add a hotel, maybe a rental car, in any order. The site keeps your choices in a draft. Only when you press confirm does it check that the dates fit and issue one finished booking.
+You book a trip on a travel site. You pick a flight, and maybe a hotel or a rental car, in any order. The site keeps your choices in a draft. When you press confirm, it checks that the dates fit and gives you one finished booking.
+
+The draft is `ReportBuilder`, the confirm button is `build()`, and the finished booking is `Report`.
+
+**To remember it:** a travel booking is a draft until you press confirm.
 
 ## Structure
 
@@ -66,12 +74,12 @@ classDiagram
   ReportBuilder ..> Report : creates
 ```
 
-- **Builder** (`ReportBuilder`) has a method per part and a `build()` that returns the result.
+- **Builder** (`ReportBuilder`) collects the parts, one method for each. Its `build()` returns the result.
 - **Product** (`Report`) is the finished object.
-- **Director** (`ReportPresets`) runs a known series of steps. It is optional.
-- **The client** creates the builder and either calls the steps or hands it to the director.
+- **Director** (`ReportPresets`) runs a fixed list of steps for a common case. It is optional.
+- **Client** is the code that needs the report. It calls the steps itself or uses the director.
 
-In the classic form there is a builder interface with several builders behind it. One could create the report and another its documentation, from the same steps. With a single product, one concrete builder is enough.
+The classic form has an interface with several builders. From the same steps, one could create the report and another its documentation. For a single product, one builder is enough.
 
 ## PHP example
 
@@ -200,21 +208,20 @@ Cannot group by region: it is not a column.
 
 - An object has many optional parts, and callers use different combinations.
 - The parts arrive one at a time, from a loop, a form or a parser.
-- Rules span several parts and must hold before the object exists.
-- The same construction steps should produce different representations.
-- Tests need many slightly different objects with sensible defaults.
+- Some rules involve several parts and must be checked before the object exists.
+- The same steps should produce different kinds of result.
+- Tests need many slightly different objects with good defaults.
 
-Skip it when the constructor has a handful of parameters. PHP's named arguments and default values already make such a call readable, and you keep the engine's check for missing arguments.
+Skip it when the constructor has only a few parameters. PHP's named arguments and default values already make such a call readable, and PHP still reports a missing argument.
 
 ## How to implement
 
-1. List the parts of the object and mark which ones are required.
-2. Create the builder. Take the required parts in its constructor and give the others a default.
-3. Add one method per optional part, and return `$this` from each.
-4. Add `build()`. Check the rules that span parts there, then create the product.
-5. Make the product immutable, so the builder is the only place where it is unfinished.
-6. Decide what a second `build()` does. Use a new builder per product unless you need reuse.
-7. Move combinations that repeat into a director.
+1. List the parts of the object and mark the required ones.
+2. Create the builder. Its constructor takes the required parts, and the other parts get a default.
+3. Add one method for each optional part, and return `$this` from each.
+4. Add `build()`. Check the rules that involve several parts, then create an immutable product.
+5. Use a new builder for each product. If you want to reuse one, decide what a second `build()` does.
+6. Move combinations that repeat into a director.
 
 ## Pros and cons
 
@@ -226,33 +233,36 @@ Skip it when the constructor has a handful of parameters. PHP's named arguments 
 
 ## Related patterns
 
-- [Abstract Factory](/design-patterns/creational/abstract-factory) returns a product from a single call and guards which products go together. Builder takes several calls to make one product.
-- [Prototype](/design-patterns/creational/prototype) starts from a finished example and changes it. That is shorter when most objects are near copies of each other.
-- [Composite](/design-patterns/structural/composite) trees are awkward to put together by hand. A builder can hide the nesting.
-- [Decorator](/design-patterns/structural/decorator) also adds things in steps, but wraps a working object. A builder's object doesn't exist until the end.
+| Pattern | How it differs |
+|---|---|
+| **Builder** | Takes several calls to make one object, which exists only at the end. |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Returns each object from a single call and makes sure the objects match. |
+| [Prototype](/design-patterns/creational/prototype) | Starts from a finished object, copies it and changes a few parts. |
+| [Composite](/design-patterns/structural/composite) | Is a tree of objects. A builder can help you put the tree together. |
+| [Decorator](/design-patterns/structural/decorator) | Also adds things in steps, but wraps an object that already works. |
 
 ## Quick recall
 
-<Recall q="Why validate in build() instead of in each step?">
+<Recall q="What does Builder do, in one sentence?">
 
-Rules that span several parts can only be checked when all parts are known. Checking earlier would force callers into a fixed order of steps.
+Build a complex object step by step, then check it and get the finished object at the end.
+
+</Recall>
+
+<Recall q="Why check the rules in build() and not in each step?">
+
+Some rules involve several parts, so you can only check them when all parts are known. Checking earlier would force callers to use a fixed order.
 
 </Recall>
 
 <Recall q="What does the director do, and do you always need one?">
 
-It runs a fixed series of steps on a builder to make a common configuration. It is optional: the client can call the steps itself.
-
-</Recall>
-
-<Recall q="Is every fluent interface a builder?">
-
-No. Chained calls are a style. A builder collects parts and creates a separate object at the end.
+It runs a fixed list of steps on a builder for a common case. It is optional, because the client can call the steps itself.
 
 </Recall>
 
 <Recall q="Which PHP feature often makes a builder unnecessary?">
 
-Named arguments with default values. They make a constructor with optional parameters readable without an extra class.
+Named arguments with default values.
 
 </Recall>

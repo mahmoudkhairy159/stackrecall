@@ -1,6 +1,6 @@
 ---
 title: Facade
-description: Offer one simple entry point to a group of classes, so callers don't need to know the parts or the order to call them in.
+description: Give a complicated group of classes one simple entry point.
 icon: ConciergeBell
 level: beginner
 related:
@@ -11,11 +11,11 @@ related:
 
 ## Intent
 
-Facade gives a simple interface to a complex set of classes. Callers use it for the common tasks and don't deal with the parts behind it.
+Give a complicated group of classes **one simple entry point**.
 
 ## Problem
 
-A company hires someone. The HR system has to create an account, add the person to payroll and reserve a laptop. Each step belongs to a different class, and the later steps need the result of the first.
+A company hires someone. The HR system has to create an account, add the person to payroll and reserve a laptop. Each step belongs to a different class, and the later steps need the email address from the first.
 
 The controller for the hiring form does it all:
 
@@ -26,19 +26,27 @@ $payroll->enrol($email, $salary, $startDate);
 $equipment->reserve($email, 'laptop');
 ```
 
-Then the CSV import needs the same steps, and so does the API. Each copy has to get the order right. When payroll adds a required step, one copy gets missed. Every caller also depends on three classes that it doesn't care about.
+Then the CSV import needs the same steps, and so does the API. Now there are three copies:
+
+- Each copy has to get the order right.
+- When payroll adds a required step, one copy is easily missed.
+- Every caller depends on three classes that it doesn't care about.
 
 ## Solution
 
-Write one class with a method for the task: `hire()`. It holds the directory, payroll and equipment objects, and calls them in the right order.
+Write one class with a method for the whole task: `hire()`. It holds the directory, payroll and equipment objects, and calls them in the right order.
 
-The controller, the import and the API now depend on that one class. The steps are in one place, so a change to them is one edit.
+The controller, the import and the API now depend on that one class. The steps are in one place, so you change them once.
 
-The parts stay public. Code that needs something unusual, such as moving a person to another group, can still call the directory. The facade is a shortcut, not a wall.
+The parts stay available. Code that needs something unusual, such as moving a person to another group, can still call the directory.
 
 ## Real-world analogy
 
-You plan a wedding and hire a planner. You give them a date and a guest count, and they talk to the venue, the caterer and the florist. You can still ring the florist yourself, but most of the time you don't need to.
+You press the start button of a car. The battery, the fuel pump and the starter motor work in the right order. You don't need to know them, and a mechanic can still reach each part.
+
+The driver is `HiringController`, and the button is `Onboarding`. The parts are `StaffDirectory`, `Payroll` and `EquipmentDesk`.
+
+**To remember it:** one start button in a car.
 
 ## Structure
 
@@ -67,9 +75,9 @@ classDiagram
   Onboarding --> EquipmentDesk
 ```
 
-- **Client** (`HiringController`) calls the facade.
+- **Client** (`HiringController`) is the code that needs the task done. It calls the facade.
 - **Facade** (`Onboarding`) knows which parts to use and in what order.
-- **Subsystem classes** (`StaffDirectory`, `Payroll`, `EquipmentDesk`) do the work. They don't know that the facade exists.
+- **Subsystem classes** (`StaffDirectory`, `Payroll`, `EquipmentDesk`) are the parts that do the work. They don't know that the facade exists.
 
 A facade doesn't need an interface. Add one if clients should be able to swap it or fake it in tests.
 
@@ -161,22 +169,22 @@ Directory: added mara.lind@example.com to fire-wardens
 
 ## When to use
 
-- Several callers repeat the same sequence of calls to the same group of classes.
-- A library is powerful but you need only a small part of it.
-- You want a clear entry point to a module, so other modules don't depend on its internals.
+- Several callers repeat the same calls to the same group of classes.
+- A library is large, and you need only a small part of it.
+- You want one clear entry point to a module, so other modules don't depend on its internals.
 
-Skip it when there is one caller and a couple of simple calls. A facade that only forwards single calls adds a layer and hides nothing.
+Skip it when there is one caller and a couple of simple calls. A facade that only passes on single calls adds a layer and hides nothing.
 
 Laravel's facades share the name but are something else. They are static-looking shortcuts to objects in the service container, and they don't have to simplify a group of classes.
 
 ## How to implement
 
-1. List the tasks that callers perform, not the methods of the subsystem.
+1. List the tasks that callers need, not the methods of the parts.
 2. Create a class with one method for each task.
-3. Pass the subsystem objects in through the constructor.
-4. Move the sequence of calls into the method, and return only what callers need.
-5. Switch the callers to the facade.
-6. When it starts to cover unrelated tasks, split it into several facades.
+3. Pass the parts in through the constructor.
+4. Move the calls into the method, and return only what callers need.
+5. Make the callers use the facade.
+6. If it starts to cover unrelated tasks, split it into several facades.
 
 ## Pros and cons
 
@@ -188,33 +196,38 @@ Laravel's facades share the name but are something else. They are static-looking
 
 ## Related patterns
 
-- [Adapter](/design-patterns/structural/adapter) makes an object fit an interface that already exists. Facade creates a new interface to make a group of objects easier to use.
-- [Mediator](/design-patterns/behavioral/mediator) also sits between several objects, but those objects know it and talk through it. Subsystem classes don't know about a facade.
-- [Proxy](/design-patterns/structural/proxy) has the same interface as the object it stands for. A facade has its own.
-- [Abstract Factory](/design-patterns/creational/abstract-factory) can hide how subsystem objects are created. Facade hides how they are used.
+| Pattern | How it differs |
+|---|---|
+| **Facade** | Gives a new, simple interface to many classes. |
+| [Adapter](/design-patterns/structural/adapter) | Changes the interface, so an existing class fits your code. |
+| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access to one object. |
+| [Mediator](/design-patterns/behavioral/mediator) | Also sits between objects, but they know it and talk to each other through it. |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Can hide how the parts are created. Facade hides how they are used. |
+
+To tell Facade and Mediator apart, ask whether the parts know about it. The parts behind a facade don't. The objects around a mediator do.
 
 ## Quick recall
 
-<Recall q="What does a facade hide from its callers?">
+<Recall q="What does Facade do, in one sentence?">
 
-Which classes are involved, and the order in which they must be called.
+It gives a complicated group of classes one simple entry point.
 
 </Recall>
 
-<Recall q="Can clients still use the subsystem classes directly?">
+<Recall q="Can callers still use the classes behind it directly?">
 
-Yes. The facade covers the common tasks and doesn't block access to the parts for unusual ones.
+Yes. The facade covers the common tasks and doesn't block access to the parts.
 
 </Recall>
 
 <Recall q="How is Facade different from Mediator?">
 
-Communication through a facade goes one way: it calls the subsystem, which doesn't know about it. With a mediator, the objects know it and use it to talk to each other.
+A facade calls the parts, and they don't know about it. With a mediator, the objects know it and use it to talk to each other.
 
 </Recall>
 
 <Recall q="What is the main risk as a facade grows?">
 
-It becomes a class that knows about everything. Split it by task before that happens.
+It can become a class that does everything. Split it by task before that happens.
 
 </Recall>

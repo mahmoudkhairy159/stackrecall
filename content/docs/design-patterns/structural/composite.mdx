@@ -1,6 +1,6 @@
 ---
 title: Composite
-description: Build objects into a tree and give single items and groups the same interface, so callers can treat both alike.
+description: Put objects in a tree and treat one item and a group of items the same way.
 icon: ListTree
 level: intermediate
 related:
@@ -11,13 +11,13 @@ related:
 
 ## Intent
 
-Composite arranges objects into a tree that represents part and whole. A single object and a group of objects share one interface, so client code handles them the same way.
+Put objects in a tree and treat **one item and a group of items** the same way.
 
 ## Problem
 
-A finance team plans a yearly budget. A department has budget lines such as rent and licences. It also has teams, each with its own lines, and a team can have sub-teams.
+A finance team plans a yearly budget. A department has budget lines, such as rent and licences. It also has teams with their own lines, and a team can have sub-teams.
 
-The code that adds it all up has to check what it is looking at:
+The code that adds it all up has to check what each item is:
 
 ```php
 foreach ($department->items as $item) {
@@ -31,19 +31,25 @@ foreach ($department->items as $item) {
 }
 ```
 
-The loop knows the exact shape of the company. Add a level and it breaks. The export, the approval screen and the forecast each need the same checks.
+- The loop knows the exact shape of the company. Add a level and it breaks.
+- The export, the approval screen and the forecast each need the same checks.
 
 ## Solution
 
-Ask every item the same question: what is your total? Put that in an interface which both a line and a department implement.
+Ask every item the same question: what is your total? Put that question in an interface that both a line and a department implement.
 
-A line returns its own amount. A department asks each of its children for a total and adds the answers. It doesn't check whether a child is a line or another department, because both can answer.
+- A line returns its own amount.
+- A department asks each of its children for a total and adds the answers.
 
-The recursion now lives in the tree. The client makes one call on any node, however deep the tree goes.
+The department doesn't check whether a child is a line or another department, because both can answer. The client (the code that uses the tree) makes one call on any item, however deep the tree goes.
 
 ## Real-world analogy
 
-A head office asks its regional managers how many people they employ. Each manager asks the branches, each branch counts its own staff, and the numbers are added up on the way back. Head office never needs to know how many branches there are.
+A head office asks its regional managers how many people they employ. Each manager asks the branches, and each branch counts its own staff. Head office gets one number and never needs to know how many branches there are.
+
+A manager is a `Department`, a branch is a `BudgetLine`, and the question is `total()`.
+
+**To remember it:** ask a manager for a number, and the manager asks everyone below.
 
 ## Structure
 
@@ -72,11 +78,11 @@ classDiagram
 ```
 
 - **Component** (`Budget`) is the interface shared by single items and groups.
-- **Leaf** (`BudgetLine`) has no children and does the real work.
-- **Composite** (`Department`) holds children and combines their results.
-- **The client** calls the component interface and ignores which kind it has.
+- **Leaf** (`BudgetLine`) is a single item. It has no children and answers from its own data.
+- **Composite** (`Department`) is a group. It holds children and combines their answers.
+- **The client** calls the interface and doesn't check which kind it has.
 
-`add()` is on the composite only, so nobody can add a child to a line. The other option is to declare `add()` on the component. Clients then never need to know the type, but a leaf has to reject the call.
+Here `add()` is only on the composite, so nobody can add a child to a line. You can also declare `add()` on the component. Clients then never need to know the type, but a leaf has to reject the call.
 
 ## PHP example
 
@@ -177,22 +183,22 @@ Largest item in Operations: Support
 
 ## When to use
 
-- Your data is a tree: departments, menus, categories, bills of materials, nested rules.
-- Clients should run the same operation on one item or on a whole group.
+- Your data is a tree: departments, menus, categories, nested rules, or products made of parts.
+- You want to run the same operation on one item or on a whole group.
 - Groups can contain other groups, to any depth.
 
-Skip it when the nesting is fixed at one level. An invoice with a list of lines is fine as a plain collection. Skip it too when leaves and groups have little in common, because the shared interface would be forced.
+Skip it when there is only one level. An invoice with a list of lines is fine as a plain collection. Skip it too when single items and groups have little in common, because the shared interface would be forced.
 
 ## How to implement
 
-1. Check that the model really is a tree, and name the leaves and the groups.
-2. Declare an interface with the operations that make sense for both.
+1. Check that your data really is a tree, and name the single items and the groups.
+2. Write an interface with the operations that make sense for both.
 3. Write the leaf classes, which answer from their own data.
 4. Write the composite, with a list of children typed as the interface.
-5. Implement each operation in the composite by calling the children and combining the results.
-6. Decide where `add()` and `remove()` belong: on the composite for type safety, or on the component for uniformity.
+5. In each composite method, call the children and combine the results.
+6. Decide where `add()` and `remove()` belong: on the composite for type safety, or on the component so that every item looks the same.
 
-Prevent cycles if users can move nodes. A department placed inside its own sub-team makes the recursion endless.
+If users can move items, prevent cycles. A department placed inside its own sub-team makes the calls endless.
 
 ## Pros and cons
 
@@ -204,33 +210,38 @@ Prevent cycles if users can move nodes. A department placed inside its own sub-t
 
 ## Related patterns
 
-- [Decorator](/design-patterns/structural/decorator) is also recursive, but it wraps exactly one object and adds behaviour. Composite holds many children and combines their results.
-- [Iterator](/design-patterns/behavioral/iterator) walks the tree without exposing how it is stored.
-- [Visitor](/design-patterns/behavioral/visitor) adds new operations to a tree without changing its node classes.
-- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) can use the tree by passing a request from a node up to its parents.
+| Pattern | How it differs |
+|---|---|
+| **Composite** | Holds many children and combines their results. |
+| [Decorator](/design-patterns/structural/decorator) | Wraps exactly one object and adds behaviour. |
+| [Iterator](/design-patterns/behavioral/iterator) | Goes through the tree without showing how it is stored. |
+| [Visitor](/design-patterns/behavioral/visitor) | Adds new operations to a tree without changing its classes. |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Can use the tree to pass a request from an item up to its parents. |
+
+To tell Composite and Decorator apart, count the objects inside. A composite can hold many, and a decorator holds one.
 
 ## Quick recall
 
-<Recall q="What lets a client treat a leaf and a group the same way?">
+<Recall q="What does Composite do, in one sentence?">
 
-Both implement the same component interface. The client calls it without checking the type.
-
-</Recall>
-
-<Recall q="How does a composite answer a call such as total()?">
-
-It calls the same method on each child and combines the results. Children that are composites do the same, down to the leaves.
+It puts objects in a tree and treats one item and a group of items the same way.
 
 </Recall>
 
-<Recall q="What do you trade when you declare add() on the component interface?">
+<Recall q="Why can a client treat a single item and a group the same way?">
 
-Clients can treat every node the same way, but leaves get a method that makes no sense for them. You lose type safety to gain uniformity.
+Both implement the same interface. The client calls it without checking the type.
 
 </Recall>
 
-<Recall q="How does Composite differ from Decorator?">
+<Recall q="How does a group answer a call such as total()?">
 
-A composite has any number of children and combines their results. A decorator wraps one object and adds behaviour to it.
+It calls the same method on each child and combines the results. Children that are groups do the same.
+
+</Recall>
+
+<Recall q="What do you gain and lose when add() is on the shared interface?">
+
+You gain one way to treat every item. You lose type safety, because single items get a method that makes no sense for them.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Iterator
-description: Walk through a collection one item at a time without knowing how the items are stored or loaded.
+description: Go through the items of a collection one by one, without knowing how they are stored.
 icon: StepForward
 level: beginner
 related:
@@ -11,7 +11,7 @@ related:
 
 ## Intent
 
-Iterator gives you a standard way to visit the items of a collection one by one. The collection keeps its internal structure to itself.
+Go through the items of a collection **one by one**, without knowing how they are stored.
 
 ## Problem
 
@@ -29,22 +29,28 @@ do {
 } while (count($invoices) === 100);
 ```
 
-The paging rules are now in three places. If the service changes how it pages, you edit all three. Loading every invoice into one array first would be simpler, but it wastes memory and time when the search only needs the first few.
+The paging rules are now in three places. If the service changes how it pages, you edit all three.
+
+You could load every invoice into one array first. That is simpler, but it wastes memory and time when the search needs only the first few.
 
 ## Solution
 
-Move the walking into its own object, an iterator. It remembers the current position and knows how to reach the next item. Here it also fetches a new page when the current one runs out.
+Move the loop's work into its own object, an **iterator**. It remembers the current position and knows how to reach the next item. Here it also fetches a new page when the current one ends.
 
-The collection hands out a new iterator on request. The features just loop. They see invoices, not pages.
+The collection gives out a new iterator when asked. The features use a normal loop. They see invoices, not pages.
 
-PHP has this pattern built in. A class that implements `Iterator` or `IteratorAggregate` works directly in `foreach`:
+PHP has this pattern built in. Two interfaces work directly in `foreach`:
 
-- `Iterator` is the walker. It has five methods: `rewind()`, `valid()`, `current()`, `key()` and `next()`.
-- `IteratorAggregate` is the collection. Its one method, `getIterator()`, returns a walker.
+- `Iterator` goes through the items. It has five methods: `rewind()`, `valid()`, `current()`, `key()` and `next()`.
+- `IteratorAggregate` is the collection. Its one method, `getIterator()`, returns an iterator.
 
 ## Real-world analogy
 
-A guide leads you through an archive. You say "next" and the guide brings the next folder. You don't know if the folders are sorted by shelf, by room or kept in another building. A second visitor can have their own guide and be at a different folder.
+A guide helps you in an archive. You say "next", and the guide brings the next folder. You don't know if the folders are sorted by shelf, by room or kept in another building. A second visitor can have their own guide and be at a different folder.
+
+The archive is `InvoiceArchive`, the guide is `InvoiceIterator` and each folder is an `Invoice`.
+
+**To remember it:** the guide who brings the next folder.
 
 ## Structure
 
@@ -79,11 +85,11 @@ classDiagram
   InvoiceIterator --> InvoiceSource
 ```
 
-- **Iterator** (PHP's `Iterator`) declares the steps of a walk.
+- **Iterator** (PHP's `Iterator`) lists the methods needed to go through the items.
 - **Concrete iterator** (`InvoiceIterator`) keeps the position and finds the next item.
-- **Aggregate** (PHP's `IteratorAggregate`) declares how to get an iterator.
-- **Concrete aggregate** (`InvoiceArchive`) returns a new iterator for each loop.
-- **The client** uses `foreach` and sees only the items.
+- **Aggregate** (PHP's `IteratorAggregate`) says that a collection can give you an iterator.
+- **Concrete aggregate** (`InvoiceArchive`) is the collection. It returns a new iterator for each loop.
+- **Client** is the code that uses `foreach`. It sees only the items.
 
 ## PHP example
 
@@ -256,20 +262,20 @@ In most PHP code this is the version to write. Two things to know:
 
 ## When to use
 
-- The items come from somewhere awkward, such as pages, a tree, a file or a database cursor.
-- The full set is too large to hold in memory, or callers often stop early.
-- You want a collection class to work in `foreach` without exposing its internal array.
-- You need several ways to walk the same data, such as by date or by amount.
+- The items come from pages, a tree, a file or a database cursor.
+- The full set is too large for memory, or callers often stop early.
+- You want a collection class to work in `foreach` without showing its internal array.
+- You need several ways to go through the same data, such as by date or by amount.
 
 Skip it when a plain array fits in memory and has nothing to hide. `foreach` already handles arrays.
 
 ## How to implement
 
 1. Make the collection implement `IteratorAggregate`.
-2. Write `getIterator()` as a generator first. If an array is all you have, return `new ArrayIterator($items)`.
+2. Write `getIterator()` as a generator first. If you already have an array, return `new ArrayIterator($items)`.
 3. Return a new iterator on every call, so two loops don't share a position.
 4. Write a full `Iterator` class only when you need more control, such as going back to the start without repeating the work.
-5. Add a named method for each extra way to walk the data. It can return a generator too.
+5. Add a named method for each extra way to go through the data. It can return a generator too.
 6. Replace the loops that know about the storage with a plain `foreach`.
 
 ## Pros and cons
@@ -283,39 +289,36 @@ Skip it when a plain array fits in memory and has nothing to hide. `foreach` alr
 
 ## Related patterns
 
-- [Composite](/design-patterns/structural/composite) builds trees. An iterator can walk the tree and present it as a flat list.
-- [Visitor](/design-patterns/behavioral/visitor) runs an operation on each item. The iterator decides the order, the visitor decides what to do.
-- [Factory Method](/design-patterns/creational/factory-method) describes `getIterator()`: each collection decides which iterator to create.
-- [Memento](/design-patterns/behavioral/memento) can save an iterator's position, so a long walk can continue later.
+| Pattern | How it differs |
+|---|---|
+| **Iterator** | Gives you the items one by one. |
+| [Composite](/design-patterns/structural/composite) | Builds a tree. An iterator can go through that tree as a flat list. |
+| [Visitor](/design-patterns/behavioral/visitor) | Runs an operation on each item. The iterator only decides the order. |
+| [Factory Method](/design-patterns/creational/factory-method) | Chooses which object to create. `getIterator()` is an example, because each collection chooses its iterator. |
+| [Memento](/design-patterns/behavioral/memento) | Saves a state. It can save an iterator's position, so a long loop can continue later. |
 
 ## Quick recall
 
-<Recall q="What is the difference between Iterator and IteratorAggregate in PHP?">
+<Recall q="What does Iterator do, in one sentence?">
 
-`Iterator` does the walking and keeps the position. `IteratorAggregate` is the collection, and its `getIterator()` returns something that can walk it.
+It goes through the items of a collection one by one, without the caller knowing how they are stored.
 
 </Recall>
 
-<Recall q="In what order does foreach call the Iterator methods?">
+<Recall q="What is the difference between Iterator and IteratorAggregate in PHP?">
 
-`rewind()` once, then `valid()`, `current()` and `key()` for each item. `key()` is only called if the loop asks for the key. After the loop body it calls `next()`, then `valid()` again.
+`Iterator` goes through the items and keeps the position. `IteratorAggregate` is the collection, and its `getIterator()` returns an iterator.
 
 </Recall>
 
 <Recall q="Why should getIterator() return a new iterator each time?">
 
-So each loop has its own position. Nested loops over the same collection then don't disturb each other.
+So each loop has its own position. Two loops over the same collection then don't disturb each other.
 
 </Recall>
 
-<Recall q="What limit does a generator have compared with your own Iterator class?">
+<Recall q="What can't a generator do that your own Iterator class can?">
 
-It runs once. After it moves past the first `yield`, you can't rewind it and need a new generator.
-
-</Recall>
-
-<Recall q="Why is an iterator useful for paged or very large data?">
-
-It loads items only when the loop reaches them. Memory use stays low, and stopping early skips the remaining work.
+Start again. A generator runs once. After it moves past the first `yield`, you need a new one.
 
 </Recall>

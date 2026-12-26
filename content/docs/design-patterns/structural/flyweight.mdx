@@ -1,6 +1,6 @@
 ---
 title: Flyweight
-description: Share the data that many objects have in common, so you can keep a very large number of them in memory.
+description: Let many objects share the data that is the same, so they use less memory.
 icon: Feather
 level: advanced
 related:
@@ -11,7 +11,7 @@ related:
 
 ## Intent
 
-Flyweight saves memory by sharing the parts of objects that are the same. Each object keeps only what is unique to it, and refers to a shared object for the rest.
+Let many objects **share the data that is the same**, so they use less memory.
 
 ## Problem
 
@@ -32,19 +32,28 @@ final class Shift
 }
 ```
 
-Only the employee and the date differ from one shift to the next. The other five values repeat, because there are only a few kinds of shift. The planner stores the same details a million times and runs out of memory.
+Only the employee and the date belong to one shift. The other five values repeat, because there are only a few kinds of shift. The planner stores the same details a million times and runs out of memory.
 
 ## Solution
 
-Split the data in two. **Intrinsic state** is the same wherever it appears: the label, the hours, the break and the skills. **Extrinsic state** depends on the context: who works and when.
+Split the data in two:
+
+- **Intrinsic state** is the same wherever it appears: the label, the hours, the break and the skills.
+- **Extrinsic state** depends on the situation: who works, and when.
 
 Move the intrinsic state into its own class, and create one object for each kind of shift. That object is the flyweight. Every night shift points to the same one.
 
-A factory hands them out. Ask for "night" twice and you get the same object twice. Because so many shifts share it, it must be immutable. When a flyweight needs extrinsic data to do its work, you pass it in as an argument.
+A factory hands them out. Ask for "night" twice, and you get the same object twice.
+
+Many shifts share a flyweight, so it must be immutable (it never changes after it is created). If it needs extrinsic data to do its work, you pass that in as an argument.
 
 ## Real-world analogy
 
-A printed timetable marks trains with small symbols: a bicycle, a cup, a bed. A key at the bottom explains each one once. The timetable has hundreds of symbols, and nobody prints the full explanation next to every train.
+A printed timetable marks trains with small symbols: a bicycle, a cup, a bed. A key at the bottom explains each one once. Nobody prints the full explanation next to every train.
+
+Each train is a `Shift`. The symbol is its reference to a `ShiftType`, and the explanation in the key is the `ShiftType` itself.
+
+**To remember it:** small symbols on a timetable, explained once in the key.
 
 ## Structure
 
@@ -74,9 +83,9 @@ classDiagram
   Rota ..> ShiftTypes : asks for types
 ```
 
-- **Flyweight** (`ShiftType`) holds the intrinsic state. It is immutable and shared.
+- **Flyweight** (`ShiftType`) holds the intrinsic state. It is shared and never changes.
 - **Context** (`Shift`) holds the extrinsic state and a reference to a flyweight.
-- **Flyweight factory** (`ShiftTypes`) creates each flyweight once and returns it on every later request.
+- **Flyweight factory** (`ShiftTypes`) creates each flyweight once and returns the same one on every later request.
 - **The client** (`Rota`) gets flyweights from the factory and never creates them itself.
 
 ## PHP example
@@ -194,18 +203,18 @@ PHP gives you some of this for free. Assigning an object to a variable copies a 
 
 - You hold a very large number of similar objects in memory at once.
 - You have measured the memory use, and these objects are the cause.
-- Most of their data repeats, and it can be moved into a few shared objects.
-- Nothing relies on each object having its own identity for the shared part.
+- Most of their data repeats, and a few shared objects could hold it.
+- No code needs each object to have its own copy of the shared part.
 
-Skip it in a typical web request that loads a page of records. Loading fewer rows, or reading them one at a time with a generator, is simpler. It pays off more in imports, planners and long-running workers.
+Skip it in a typical web request that loads a page of records. It is simpler to load fewer rows, or to read them one at a time with a generator. Flyweight helps more in imports, planners and long-running workers.
 
 ## How to implement
 
 1. Measure first, and confirm that repeated data is the problem.
-2. Sort the fields into intrinsic (same everywhere) and extrinsic (depends on the context).
+2. Sort the fields into intrinsic (same everywhere) and extrinsic (depends on the situation).
 3. Move the intrinsic fields into a `readonly` class.
-4. Write a factory that keeps a pool, keyed by whatever identifies a flyweight.
-5. Replace the repeated fields in the original class with a reference to the flyweight.
+4. Write a factory that keeps a pool of flyweights, with a key for each one.
+5. In the original class, replace the repeated fields with a reference to the flyweight.
 6. Pass extrinsic values as arguments to any flyweight method that needs them.
 
 In a long-running worker, make sure the pool can't grow without limit.
@@ -220,28 +229,34 @@ In a long-running worker, make sure the pool can't grow without limit.
 
 ## Related patterns
 
-- [Factory Method](/design-patterns/creational/factory-method) also hides creation, but it usually returns a new object. A flyweight factory returns an existing one when it can.
-- [Singleton](/design-patterns/creational/singleton) allows one instance of a class. Flyweight allows one instance for each distinct value, and those instances are immutable.
-- [Composite](/design-patterns/structural/composite) trees with many identical leaves can share those leaves as flyweights.
-- [State](/design-patterns/behavioral/state) and [Strategy](/design-patterns/behavioral/strategy) objects without data of their own can be shared in the same way.
+| Pattern | How it differs |
+|---|---|
+| **Flyweight** | Keeps one shared, immutable object for each distinct value. |
+| [Singleton](/design-patterns/creational/singleton) | Allows only one object of a class. |
+| [Factory Method](/design-patterns/creational/factory-method) | Usually returns a new object. A flyweight factory returns an existing one when it can. |
+| [Composite](/design-patterns/structural/composite) | Builds a tree. Identical leaves in it can be shared as flyweights. |
+| [State](/design-patterns/behavioral/state) | Gives each state its own class. State objects without data of their own can be shared too. |
+| [Strategy](/design-patterns/behavioral/strategy) | Gives each way of doing a job its own class. Strategy objects without data can be shared too. |
+
+To tell Flyweight and Singleton apart, count the objects. A singleton class has one. A flyweight class has one for each kind, such as early, late and night.
 
 ## Quick recall
 
+<Recall q="What does Flyweight do, in one sentence?">
+
+It lets many objects share the data that is the same, so they use less memory.
+
+</Recall>
+
 <Recall q="What is the difference between intrinsic and extrinsic state?">
 
-Intrinsic state is the same in every context, so it can be shared. Extrinsic state depends on the context, so it stays outside the flyweight.
+Intrinsic state is the same everywhere, so it can be shared. Extrinsic state depends on the situation, so it stays outside the flyweight.
 
 </Recall>
 
-<Recall q="Why must a flyweight be immutable?">
+<Recall q="Why must a flyweight never change?">
 
-Many objects refer to the same instance. A change made for one of them would change all of them.
-
-</Recall>
-
-<Recall q="What does the flyweight factory do?">
-
-It keeps a pool of flyweights. It returns the existing one for a key, and creates one only the first time that key is asked for.
+Many objects point to it. A change made for one of them would change all of them.
 
 </Recall>
 

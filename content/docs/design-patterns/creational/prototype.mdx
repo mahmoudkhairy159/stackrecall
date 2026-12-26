@@ -1,6 +1,6 @@
 ---
 title: Prototype
-description: Make a new object by copying an existing one, and let the object itself decide what the copy keeps.
+description: Create a new object by copying an existing one, instead of building it from zero.
 icon: Copy
 level: intermediate
 related:
@@ -11,13 +11,13 @@ related:
 
 ## Intent
 
-Prototype creates new objects by copying an existing one. The object does the copying, so the caller doesn't need to know its class or its private parts.
+Create a new object by **copying an existing one**, instead of building it from zero.
 
 ## Problem
 
 An agency sends quotes. Most new quotes look like an earlier one, so users want a "duplicate" button.
 
-The first version copies from the outside:
+The first version copies the quote from the outside:
 
 ```php
 $copy = new Quote($original->customer());
@@ -26,21 +26,29 @@ foreach ($original->lines() as $line) {
 }
 ```
 
-This has three faults. The quote needs a getter for everything worth copying, and any field added later is silently left out. Both quotes now hold the same line objects, so a price change in the copy also changes the quote the client already accepted. And the code only works for `Quote`. A list that also holds service agreements needs a type check for every kind of document.
+This has three problems:
+
+- **Parts get lost.** The quote needs a getter for everything you copy. A field added later is left out without any error.
+- **The two quotes share their lines.** A price change in the copy also changes the quote that the client already accepted.
+- **It only works for `Quote`.** If a list also holds service agreements, you need a type check for every kind of document.
 
 ## Solution
 
-Give the object a method that returns a copy of itself. It can see its own private fields, so nothing has to be exposed.
+Give the object a method that returns a copy of itself. It can see its own private fields, so it needs no extra getters.
 
-The method also decides what copying means. A duplicated quote keeps the lines and terms, but starts as a draft for a new customer. It gets its own copies of the line objects, so the two quotes can change separately.
+The method also decides what the copy keeps. A duplicated quote keeps the lines and terms, but it is a draft for a new customer. It gets its own copies of the line objects.
 
-Callers use an interface with that method. They can duplicate any document without knowing its class. You can also keep a set of prepared objects, look one up by name and copy it. That set is a prototype registry.
+Callers use an interface with that method, so they can duplicate any document without knowing its class. You can also store prepared objects by name and copy the one you need. This is a prototype registry.
 
-PHP has this built in. `clone $object` copies all properties, then calls `__clone()` on the new object, where you fix what must not be shared.
+PHP has copying built in. `clone $object` copies all properties, then calls `__clone()` on the new object. In `__clone()` you replace the objects that the two must not share.
 
 ## Real-world analogy
 
-You fill in the same order form every month. You photocopy last month's form, change the date and the quantities, and send it. You don't need to know how the form was designed. You do have to remove last month's signature.
+You fill in the same order form every month. You photocopy last month's form, then change the date and the quantities. You don't need to know how the form was designed. You do have to remove last month's signature.
+
+Last month's form is the existing `Quote`, the photocopier is `copyFor()`, and the signature is the status that goes back to draft.
+
+**To remember it:** photocopy last month's form, then change the date.
 
 ## Structure
 
@@ -71,10 +79,10 @@ classDiagram
   Document <|.. ServiceAgreement
 ```
 
-- **Prototype** (`Document`) declares the copy method.
-- **Concrete prototypes** (`Quote`, `ServiceAgreement`) copy themselves and reset what shouldn't carry over.
-- **Registry** (`TemplateLibrary`) stores prepared prototypes by name. It is optional.
-- **The client** asks for a copy and adjusts it.
+- **Prototype** (`Document`) is the interface with the copy method.
+- **Concrete prototypes** (`Quote`, `ServiceAgreement`) copy themselves and reset what the copy should not keep.
+- **Registry** (`TemplateLibrary`) stores prepared objects by name. It is optional.
+- **Client** is the code that needs a new object. It asks for a copy.
 
 ## PHP example
 
@@ -218,24 +226,23 @@ Remove `__clone()` and the first line would report 105000 cents. The accepted qu
 
 ## When to use
 
-- Users duplicate things: quotes, projects, campaigns, dashboards.
-- You need copies of objects whose class you don't know, only their interface.
-- Setting up an object is slow or takes many steps, and most new ones are close to an existing one.
-- You keep a few prepared configurations and hand out variations of them.
+- Users duplicate things, such as quotes, projects, campaigns or dashboards.
+- You need to copy objects, but you only know their interface, not their class.
+- Creating an object is slow or takes many steps, and most new ones are almost the same as an existing one.
+- You keep a few prepared objects and create variations of them.
 
-Skip it when an object is immutable and you don't need a changed version. Sharing it is safe, so there is no reason to copy. Skip it too when the constructor is short and cheap to call.
+Skip it when an object is immutable and you don't need a changed version. You can share it safely. Skip it too when the constructor is short and cheap to call.
 
 ## How to implement
 
-1. Declare a copy method on the interface the callers use.
-2. Go through the fields and sort them into three groups: copy as is, copy deeply, reset.
-3. In PHP, start the method with `clone $this`.
-4. Implement `__clone()` for the fields that hold mutable objects, and clone each of those.
-5. Reset identity and state, such as the ID, the status and timestamps.
-6. Write a test that changes the copy and checks that the original stays the same.
-7. Add a registry if you copy from a known set of templates.
+1. Declare a copy method on the interface that callers use.
+2. Sort the fields into three groups: copy as is, copy the nested object too, or reset.
+3. Start the method with `clone $this`. Then reset the ID, the status, timestamps and similar fields.
+4. In `__clone()`, clone each nested object that can change.
+5. Write a test that changes the copy and checks that the original stays the same.
+6. Add a registry if you copy from a known set of templates.
 
-Readonly properties can be set again inside `__clone()` since PHP 8.3, once per clone.
+Since PHP 8.3, you can set readonly properties again inside `__clone()`, once per clone.
 
 ## Pros and cons
 
@@ -247,33 +254,37 @@ Readonly properties can be set again inside `__clone()` since PHP 8.3, once per 
 
 ## Related patterns
 
-- [Factory Method](/design-patterns/creational/factory-method) creates a new object from scratch and varies the class through a subclass. Prototype varies it through the object you copy.
-- [Builder](/design-patterns/creational/builder) sets every part explicitly. Prototype starts from a full example and changes a few parts.
-- [Memento](/design-patterns/behavioral/memento) also captures an object's state, but to restore that same object later, not to make another one.
-- [Composite](/design-patterns/structural/composite) and [Decorator](/design-patterns/structural/decorator) structures are good candidates, since copying the whole beats rebuilding it part by part.
+| Pattern | How it differs |
+|---|---|
+| **Prototype** | Copies an existing object. The object you copy decides the class of the new one. |
+| [Factory Method](/design-patterns/creational/factory-method) | Creates a new object from zero. A child class decides its class. |
+| [Builder](/design-patterns/creational/builder) | Sets the parts step by step, without a finished example to start from. |
+| [Memento](/design-patterns/behavioral/memento) | Also saves an object's state, but to restore the same object later. |
+| [Composite](/design-patterns/structural/composite) | Is a tree of objects. Copying the whole tree is easier than building it again. |
+| [Decorator](/design-patterns/structural/decorator) | Wraps objects in layers. Copying all the layers is easier than wrapping again. |
 
 ## Quick recall
 
+<Recall q="What does Prototype do, in one sentence?">
+
+Create a new object by copying an existing one, instead of building it from zero.
+
+</Recall>
+
 <Recall q="What does clone do with a property that holds an object in PHP?">
 
-It copies the handle, not the object. Original and copy then share the same nested object. That is a shallow copy.
+It doesn't copy that nested object. The original and the copy share it. This is called a shallow copy.
 
 </Recall>
 
 <Recall q="What belongs in __clone()?">
 
-Cloning the mutable nested objects, so the copy gets its own. It runs on the new object after the properties have been copied.
+Cloning the nested objects that can change, so the copy gets its own.
 
 </Recall>
 
-<Recall q="Why should the object copy itself instead of the caller doing it?">
+<Recall q="What should the copy of a business document usually not keep?">
 
-It can reach its private fields and knows which ones to share, copy or reset. Callers can then copy any object through the interface, without knowing its class.
-
-</Recall>
-
-<Recall q="What should a duplicated business document usually not take over?">
-
-Its identity and progress: ID or number, status, timestamps, signatures. Otherwise two records claim to be the same one.
+Its ID or number, status, timestamps and signatures. Otherwise two records claim to be the same one.
 
 </Recall>

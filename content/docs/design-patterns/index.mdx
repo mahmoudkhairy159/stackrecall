@@ -5,4 +5,61 @@ icon: Puzzle
 template: pattern
 ---
 
-A pattern is a shape for a solution, not code to paste. Learn the problem each one solves first: that is what helps you recognise it later. The 22 patterns here are grouped by what they help with.
+A design pattern is a known solution to a problem that many programmers meet. It is an idea, not code to paste. Learn the **problem** each pattern solves first, because that is how you recognise it later.
+
+The 22 patterns come in three groups, and each group answers one question:
+
+| Group | The question |
+| --- | --- |
+| **Creational** | How do I **create** objects? |
+| **Structural** | How do I **combine** objects? |
+| **Behavioral** | How do objects **work together**? |
+
+### Creational: creating objects
+
+| Pattern | Use it when you want to... | Think of |
+| --- | --- | --- |
+| [Factory Method](/design-patterns/creational/factory-method) | Let each child class choose which object to create | Clinics that each send their own specialist |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Create a whole set of objects that fit together | One camera brand |
+| [Builder](/design-patterns/creational/builder) | Build a complex object step by step | A travel booking |
+| [Prototype](/design-patterns/creational/prototype) | Copy an existing object | A photocopied form |
+| [Singleton](/design-patterns/creational/singleton) | Have only one object of a class | One visitor log |
+
+### Structural: combining objects
+
+| Pattern | Use it when you want to... | Think of |
+| --- | --- | --- |
+| [Adapter](/design-patterns/structural/adapter) | Use a class that doesn't fit your code | A travel plug adapter |
+| [Bridge](/design-patterns/structural/bridge) | Let two parts of a class change separately | Coffee machines and capsules |
+| [Composite](/design-patterns/structural/composite) | Treat one item and a group the same way | Managers and their teams |
+| [Decorator](/design-patterns/structural/decorator) | Add behaviour by wrapping an object | Layers of clothes |
+| [Facade](/design-patterns/structural/facade) | Hide many classes behind one simple call | The start button of a car |
+| [Flyweight](/design-patterns/structural/flyweight) | Save memory by sharing the same data | Symbols on a timetable |
+| [Proxy](/design-patterns/structural/proxy) | Control access to an object | A director's assistant |
+
+### Behavioral: working together
+
+| Pattern | Use it when you want to... | Think of |
+| --- | --- | --- |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Pass a request along until someone handles it | A lost wallet |
+| [Command](/design-patterns/behavioral/command) | Store, queue or undo an action | A repair request on paper |
+| [Iterator](/design-patterns/behavioral/iterator) | Go through items one by one | A guide in an archive |
+| [Mediator](/design-patterns/behavioral/mediator) | Stop objects from calling each other directly | A wedding planner |
+| [Memento](/design-patterns/behavioral/memento) | Save a state and go back to it | A photo before you take something apart |
+| [Observer](/design-patterns/behavioral/observer) | Tell many objects that something happened | A smoke detector |
+| [State](/design-patterns/behavioral/state) | Change behaviour when the state changes | A washing machine door |
+| [Strategy](/design-patterns/behavioral/strategy) | Swap one way of doing a job for another | Bus, taxi or bike |
+| [Template Method](/design-patterns/behavioral/template-method) | Fix the order of steps, but let some steps differ | A driving test |
+| [Visitor](/design-patterns/behavioral/visitor) | Add a new operation without changing the classes | A vet who visits a farm |
+
+### Easy to mix up
+
+- **Adapter, Decorator, Proxy and Facade** all stand in front of something. Adapter **changes** the interface. Decorator keeps it and **adds** behaviour. Proxy keeps it and **controls** access. Facade makes a new, **simpler** interface for many classes.
+- **Strategy and State:** with Strategy, the code outside chooses. With State, the states can move the object to another state.
+- **Strategy and Template Method:** Strategy passes in another object. Template Method uses a child class.
+- **Factory Method and Abstract Factory:** Factory Method creates **one** object. Abstract Factory creates a **set** that fits together.
+- **Observer and Mediator:** Observer announces something and doesn't know who reacts. Mediator knows the group and decides what happens next.
+
+### Where to start
+
+Begin with **Strategy**, **Observer**, **Decorator**, **Adapter** and **Factory Method**. You will meet these ideas often, and they make the others easier to understand. Use a pattern only when you have its problem. Without the problem, it only adds classes.

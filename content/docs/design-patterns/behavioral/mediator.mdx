@@ -1,6 +1,6 @@
 ---
 title: Mediator
-description: Let objects work together through one central object instead of calling each other directly.
+description: Objects talk to one central object instead of talking to each other.
 icon: Waypoints
 level: intermediate
 related:
@@ -11,11 +11,14 @@ related:
 
 ## Intent
 
-Mediator puts the rules for how a group of objects work together into one object. The others talk to it and no longer hold references to each other.
+Objects talk to **one central object** instead of talking to each other.
 
 ## Problem
 
-A hotel system has a reception module, a housekeeping module and a board that shows the status of each room. When a guest checks out, the room must be marked as dirty and cleaned. When it's clean, the board must change and the next waiting guest gets the room.
+A hotel system has three modules: reception, housekeeping and a board that shows the status of each room.
+
+- When a guest checks out, the room must be marked as dirty and then cleaned.
+- When the room is clean, the board must change and the next waiting guest gets the room.
 
 The modules call each other:
 
@@ -29,17 +32,29 @@ $this->board->mark($room, 'ready');
 $this->reception->roomReady($room);
 ```
 
-Reception needs housekeeping, and housekeeping needs reception. You can't use or test either one alone. When the hotel adds a maintenance team, you edit several modules, and no single place shows what happens after a check-out.
+Reception needs housekeeping, and housekeeping needs reception. This causes three problems:
+
+- You can't use or test either one alone.
+- To add a maintenance team, you edit several modules.
+- No single place shows what happens after a check-out.
 
 ## Solution
 
-Add one object that knows the process: the mediator. Each module reports what happened in its own area, such as "the guest left room 101". The mediator decides what must happen next and tells the right modules.
+Add one object that knows the whole process: the **mediator**.
 
-Reception no longer knows that housekeeping exists. The whole process sits in one class that you can read from top to bottom. To add maintenance, you change the mediator and leave the other modules alone.
+1. Each module reports what happened in its own area, such as "the guest left room 101".
+2. The mediator decides what must happen next.
+3. The mediator tells the right modules.
+
+Reception no longer knows that housekeeping exists. The whole process is in one class. To add maintenance, you change the mediator and leave the other modules alone.
 
 ## Real-world analogy
 
-A couple hires a planner for their wedding. The caterer, the band and the venue don't phone each other. If the ceremony runs late, the venue tells the planner, who tells the caterer to hold the food and the band to start later. Each supplier needs one phone number.
+A couple hires a planner for their wedding. The caterer, the band and the venue don't phone each other. If the ceremony is late, the venue tells the planner. The planner tells the caterer to hold the food and the band to start later.
+
+The planner is `HotelFrontDesk`. The caterer, the band and the venue are modules such as `Reception` and `Housekeeping`.
+
+**To remember it:** the wedding planner.
 
 ## Structure
 
@@ -80,9 +95,9 @@ classDiagram
   HotelFrontDesk --> RoomBoard
 ```
 
-- **Mediator** (`FrontDesk`) lists the events that modules can report.
+- **Mediator** (`FrontDesk`) is the interface. It lists the events that modules can report.
 - **Concrete mediator** (`HotelFrontDesk`) knows the modules and decides what follows each event.
-- **Colleagues** (`Reception`, `Housekeeping`) do their own work and report to the mediator interface.
+- **Colleagues** (`Reception`, `Housekeeping`) are the modules. They do their own work and report to the mediator interface.
 - `RoomBoard` only receives instructions, so it doesn't need a reference to the mediator.
 
 ## PHP example
@@ -226,9 +241,9 @@ Skip it when two objects talk in one direction. A direct call is clearer.
 
 1. List the objects that call each other, and what each call is for.
 2. Turn those calls into events, named after what happened: `guestLeft`, not `cleanRoom`.
-3. Declare a mediator interface with a method for each event.
+3. Declare a mediator interface with one method for each event.
 4. Write the concrete mediator. Give it the modules, and move the rules between them into it.
-5. Give each module a reference to the mediator interface, and remove its references to the other modules.
+5. Give each module the mediator interface, and remove its references to the other modules.
 6. Keep each module's own logic in the module. The mediator only coordinates.
 
 ## Pros and cons
@@ -244,27 +259,26 @@ If the mediator gets too big, split it by process, for example one for check-out
 
 ## Related patterns
 
-- [Observer](/design-patterns/behavioral/observer) also decouples senders and receivers. A subject announces a change to any number of subscribers and doesn't care what they do. A mediator knows the participants and directs them. The two can be combined.
-- [Facade](/design-patterns/structural/facade) also sits in front of a group of classes. It gives outside code a simpler way in, and the classes behind it don't know it exists. Colleagues know their mediator and report to it.
-- [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) passes a request along a line of handlers, with no central object.
+| Pattern | How it differs |
+|---|---|
+| **Mediator** | Knows the objects in a group and tells each one what to do. |
+| [Observer](/design-patterns/behavioral/observer) | Announces a change to any number of subscribers, and doesn't care what they do. |
+| [Facade](/design-patterns/structural/facade) | Gives outside code a simple entry to a group of classes that don't know the facade exists. |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line of handlers, with no central object. |
+
+Mediator and Facade both sit between other classes. To tell them apart, ask if the classes know the central object. Colleagues know their mediator and report to it, but classes behind a facade don't know the facade. Mediator and Observer can also be combined.
 
 ## Quick recall
 
-<Recall q="What problem does Mediator solve?">
+<Recall q="What does Mediator do, in one sentence?">
 
-A group of objects that all refer to each other. It replaces those many links with one link from each object to the mediator.
+It lets objects talk to one central object instead of talking to each other.
 
 </Recall>
 
-<Recall q="What does a colleague know about the other colleagues?">
+<Recall q="What does one module know about the other modules?">
 
 Nothing. It reports events to the mediator interface, and the mediator decides who acts.
-
-</Recall>
-
-<Recall q="How does Mediator differ from Facade?">
-
-A facade gives outside code a simple entry to a subsystem that doesn't know about it. A mediator coordinates objects that know it and report to it.
 
 </Recall>
 
