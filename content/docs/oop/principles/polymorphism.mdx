@@ -27,6 +27,23 @@ Each new kind adds a branch there, and in every other place that works with ques
 
 The shared type can be a parent class, as here, or an [interface](/oop/building-blocks/interfaces), which you will meet next.
 
+### Overloading vs. overriding
+
+**Overloading** gives several methods the same name with different parameter lists. In Java, one class can define both `accepts(String answer)` and `accepts(double answer)`. On the same object, `accepts("99.5")` calls the text version and `accepts(99.5)` calls the number version.
+
+**Overriding** means a child class gives an inherited method a new body. In the PHP quiz below, both classes declare `accepts(string $given): bool`. `Question` compares text, while `NumberQuestion` allows a small difference between numbers.
+
+| Question | Overloading (Java) | Overriding (PHP) |
+| --- | --- | --- |
+| What changes? | The parameter list | The method body, with a [compatible signature](/oop/advanced/covariance-and-contravariance) |
+| What decides? | The number and types of arguments | The actual object's class |
+| When? | At compile time | At runtime |
+| Needs inheritance? | No | Yes |
+
+PHP doesn't let you declare two methods with the same name in one class. To accept text or numbers, you can write one method with a `string|float` parameter.
+
+In PHP, *overloading* has a separate meaning. It refers to [magic methods](/oop/advanced/magic-methods) such as `__call()`, which handles calls to missing or inaccessible methods.
+
 ## Example
 
 `grade()` accepts any `Question`. It never asks which kind it got.
@@ -61,20 +78,23 @@ function grade(Question $question, string $given): string
 }
 
 $capital = new Question('Paris');
+$exact = new Question('100');
 $boilingPoint = new NumberQuestion('100');
 
 echo 'Capital of France, paris: ', grade($capital, 'paris'), "\n";
+echo 'Exact match, 99.5: ', grade($exact, '99.5'), "\n";
 echo 'Boiling point, 99.5: ', grade($boilingPoint, '99.5'), "\n";
 echo 'Boiling point, hot: ', grade($boilingPoint, 'hot'), "\n";
 ```
 
 ```text title="Output"
 Capital of France, paris: correct
+Exact match, 99.5: wrong
 Boiling point, 99.5: correct
 Boiling point, hot: wrong
 ```
 
-A new kind of question is a new class. `grade()` stays as it is.
+Both `$exact` and `$boilingPoint` store `'100'`. Give them the same answer, `'99.5'`, and only `NumberQuestion` accepts it. The call inside `grade()` stays the same.
 
 ## Trade-offs
 
@@ -103,5 +123,17 @@ The same `if` or `switch` on the kind of object, repeated in several places.
 <Recall q="What does the caller need to know about the object it receives?">
 
 Only the shared type and its methods. It doesn't need to know the exact class.
+
+</Recall>
+
+<Recall q="One Java class defines accepts(String) and accepts(double). Is this overloading or overriding?">
+
+Overloading. The methods share a name and take different parameter types. The compiler uses the argument type to pick one.
+
+</Recall>
+
+<Recall q="Does a PHP method with a string|float parameter count as two overloads?">
+
+No. One method accepts either type. PHP runs the same method body for both.
 
 </Recall>

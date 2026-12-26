@@ -25,9 +25,30 @@ With inheritance, you write only the difference.
 - The child can use the parent's public and protected properties and methods.
 - The child can **override** a method: declare it again with a new body.
 - `parent::` calls the parent's version, as in `parent::describe()`.
-- A class can extend only one other class.
+- In PHP, a class can have only one direct parent.
 
 Use it when the child **is a** kind of the parent. A VIP ticket is a ticket, so it must work wherever a ticket works.
+
+### Types of inheritance
+
+Imagine the concert also offers student tickets and a special VIP ticket with backstage access. Each arrow points to the direct parent.
+
+```mermaid
+classDiagram
+  Ticket <|-- VipTicket
+  Ticket <|-- StudentTicket
+  VipTicket <|-- BackstageTicket
+```
+
+| Type | How to spot it |
+| --- | --- |
+| Single | One direct parent. `VipTicket` extends `Ticket`. |
+| Multilevel | A chain. `BackstageTicket` extends `VipTicket`, which extends `Ticket`. |
+| Hierarchical | Several children share a parent. `VipTicket` and `StudentTicket` both extend `Ticket`. |
+| Hybrid | Two or more patterns combine. The diagram shows a branch at `Ticket` and a chain down to `BackstageTicket`. |
+| Multiple | One child has several direct parents. PHP would reject a `VipTicket` that extends both `Ticket` and `LoungePass`. |
+
+PHP allows the hybrid example because each child still has just one direct parent. A class can implement several [interfaces](/oop/building-blocks/interfaces) to promise different behaviors and use [traits](/oop/building-blocks/traits) to share code. Neither adds a parent class.
 
 ## Example
 
@@ -115,5 +136,17 @@ The child's version, because `$this` is the child object.
 <Recall q="What must a child with its own constructor usually do?">
 
 Call `parent::__construct()`, so that the parent's properties get their values.
+
+</Recall>
+
+<Recall q="VipTicket and StudentTicket both extend Ticket. Which type of inheritance is this?">
+
+Hierarchical. The two classes are siblings. If `StudentTicket` extended `VipTicket` instead, the three classes would form a multilevel chain.
+
+</Recall>
+
+<Recall q="Can a PHP class have a parent and a grandparent?">
+
+Yes. That's multilevel inheritance. PHP limits the number of direct parents to one, so a class can't extend two classes at once.
 
 </Recall>
