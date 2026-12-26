@@ -1,6 +1,6 @@
 ---
 title: Factory Method
-description: A parent class does the work, and each child class chooses which object to create for it.
+description: A parent class has a method that creates an object, and each child class decides which object it creates.
 icon: Factory
 level: beginner
 related:
@@ -11,243 +11,199 @@ related:
 
 ## Intent
 
-A parent class does the work, and each **child class** chooses **which object to create** for it.
+A parent class has a method that creates an object, and **each child class decides which object it creates**.
 
 ## Problem
 
-An accounting app imports bank statements. The first bank sends CSV. The import creates a CSV parser, then does the real work: drop empty transactions, count the rest and add them up.
-
-A second bank sends fixed-width text, where each value has a fixed position in the line. Now the import has to pick a parser:
+Your shop sends customers a message when their order is ready. At first it only sends email:
 
 ```php
-public function run(string $raw, string $bank): string
+class Notifier
 {
-    $parser = match ($bank) {
-        'northbank' => new CsvParser(),
-        'harbour' => new FixedWidthParser(),
-    };
-
-    // ...the same counting and totals for every bank
+    public function notify(string $text): void
+    {
+        $message = new Email();
+        $message->send("Hello! $text");
+    }
 }
 ```
 
-This causes two problems:
+Then customers ask for SMS. The class can only create `Email`, so you add an `if`. Next month they ask for WhatsApp, and you add another `if`.
 
-- Each new bank changes this class, although the counting and totals stay the same.
-- If a bank also needs its own validation, a second `match` appears next to the first.
+Every new message type means editing a class that already works.
 
 ## Solution
 
-The import steps stay the same. Only the parser changes, so separate the two.
+Don't write `new Email()` inside `notify()`. Call a method instead:
 
-1. The parent class keeps the import steps.
-2. Where it used to write `new CsvParser()`, it calls its own method, `createParser()`. This is the factory method.
-3. Each bank gets a child class. It overrides `createParser()`.
+```php
+$message = $this->createMessage();
+```
 
-The import steps only see the `StatementParser` interface. A new bank needs a new child class and, if the format is new, a parser.
+`createMessage()` is the **factory method**. Its only job is to create the object.
+
+- The parent class doesn't say which object it creates.
+- `EmailNotifier` overrides the method and returns an `Email`.
+- `SmsNotifier` overrides the method and returns an `Sms`.
+
+`notify()` works with both, because `Email` and `Sms` have the same interface. For WhatsApp, you add two small classes and edit nothing.
 
 ## Real-world analogy
 
-All clinics in a chain use the same procedure: check in, see a specialist, get a summary. The procedure says "call the specialist", and each clinic decides who that is. The skin clinic sends a dermatologist. The eye clinic sends an optometrist.
+Every branch of a bakery follows the same rule: "greet the customer, then give them **the bread of the day**". The rule doesn't say which bread. Each branch decides that.
 
-The procedure is `StatementImport`, each clinic is a child class such as `NorthbankImport`, and the specialist is the parser.
+The rule is `notify()`, "the bread of the day" is `createMessage()`, and each branch is a child class.
 
-**To remember it:** same procedure in every clinic, each clinic sends its own specialist.
+**To remember it:** the parent says "create one", and the child says which one.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class StatementImport {
+  class Notifier {
     <<abstract>>
-    +run(string raw) string
-    #createParser()* StatementParser
+    +notify(text)
+    #createMessage()* Message
   }
-  class NorthbankImport {
-    #createParser() StatementParser
-  }
-  class HarbourImport {
-    #createParser() StatementParser
-  }
-  class StatementParser {
+  class Message {
     <<interface>>
-    +parse(string raw) array
+    +send(text)
   }
-  class CsvParser
-  class FixedWidthParser
-  StatementImport <|-- NorthbankImport
-  StatementImport <|-- HarbourImport
-  StatementImport ..> StatementParser : uses
-  StatementParser <|.. CsvParser
-  StatementParser <|.. FixedWidthParser
-  NorthbankImport ..> CsvParser : creates
-  HarbourImport ..> FixedWidthParser : creates
+  Notifier <|-- EmailNotifier
+  Notifier <|-- SmsNotifier
+  Message <|.. Email
+  Message <|.. Sms
+  EmailNotifier ..> Email : creates
+  SmsNotifier ..> Sms : creates
 ```
 
-- **Creator** (`StatementImport`) is the parent class. It does the work and declares the factory method.
-- **Concrete creators** (`NorthbankImport`, `HarbourImport`) are child classes that override it.
-- **Product** (`StatementParser`) is the interface of the created object.
-- **Concrete products** (`CsvParser`, `FixedWidthParser`) are the classes that really get created.
-
-The factory method can be abstract, as here, or have a default.
+| Name in books | Here | What it does |
+|---|---|---|
+| Creator | `Notifier` | Does the work and has the factory method |
+| Concrete creators | `EmailNotifier`, `SmsNotifier` | Decide which object to create |
+| Product | `Message` | The interface of the created objects |
+| Concrete products | `Email`, `Sms` | The objects that are created |
 
 ## PHP example
 
-Both imports share `run()`. Only the parser differs. Amounts are in cents.
-
-```php title="statement-import.php"
+```php title="factory-method.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Transaction
+interface Message
 {
-    public function __construct(
-        public string $reference,
-        public int $amount,
-    ) {}
+    public function send(string $text): void;
 }
 
-interface StatementParser
+final class Email implements Message
 {
-    /** @return list<Transaction> */
-    public function parse(string $raw): array;
-}
-
-final class CsvParser implements StatementParser
-{
-    public function parse(string $raw): array
+    public function send(string $text): void
     {
-        $transactions = [];
-        foreach (explode("\n", trim($raw)) as $line) {
-            [$reference, $amount] = explode(',', $line);
-            $transactions[] = new Transaction($reference, (int) $amount);
-        }
-
-        return $transactions;
+        echo "Email: $text\n";
     }
 }
 
-final class FixedWidthParser implements StatementParser
+final class Sms implements Message
 {
-    public function parse(string $raw): array
+    public function send(string $text): void
     {
-        $transactions = [];
-        foreach (explode("\n", trim($raw)) as $line) {
-            $transactions[] = new Transaction(
-                reference: rtrim(substr($line, 0, 8)),
-                amount: (int) substr($line, 8),
-            );
-        }
-
-        return $transactions;
+        echo "SMS: $text\n";
     }
 }
 
-abstract class StatementImport
+abstract class Notifier
 {
-    public function run(string $raw): string
+    // The factory method. Each child class fills it in.
+    abstract protected function createMessage(): Message;
+
+    public function notify(string $text): void
     {
-        $transactions = array_filter(
-            $this->createParser()->parse($raw),
-            fn (Transaction $transaction): bool => $transaction->amount !== 0,
-        );
-        $total = array_sum(array_column($transactions, 'amount'));
-
-        return sprintf('%d transactions, total %d', count($transactions), $total);
-    }
-
-    abstract protected function createParser(): StatementParser;
-}
-
-final class NorthbankImport extends StatementImport
-{
-    protected function createParser(): StatementParser
-    {
-        return new CsvParser();
+        $message = $this->createMessage();
+        $message->send("Hello! $text");
     }
 }
 
-final class HarbourImport extends StatementImport
+final class EmailNotifier extends Notifier
 {
-    protected function createParser(): StatementParser
+    protected function createMessage(): Message
     {
-        return new FixedWidthParser();
+        return new Email();
     }
 }
 
-$csv = "INV-201,12000\nFEE,-350\nNOTE,0";
-$fixedWidth = "INV-202 00004500\nINV-203 00000990";
+final class SmsNotifier extends Notifier
+{
+    protected function createMessage(): Message
+    {
+        return new Sms();
+    }
+}
 
-echo 'Northbank: ', (new NorthbankImport())->run($csv), "\n";
-echo 'Harbour: ', (new HarbourImport())->run($fixedWidth), "\n";
+(new EmailNotifier())->notify('Your order is ready.');
+(new SmsNotifier())->notify('Your order is ready.');
 ```
 
 ```text title="Output"
-Northbank: 2 transactions, total 11650
-Harbour: 2 transactions, total 5490
+Email: Hello! Your order is ready.
+SMS: Hello! Your order is ready.
 ```
+
+`notify()` is written once, and it never mentions `Email` or `Sms`.
 
 ## When to use
 
-- The steps are always the same, but one object used in them is different for each case.
-- You write a framework or library, and its users must add their own classes.
-- You already have child classes, and each needs a different helper object.
-- You want a test to override one method and return a fake object.
+- A class needs to create an object, but it can't know which kind in advance.
+- You expect more kinds of that object later.
+- You write a library, and its users should be able to add their own kind.
 
-Skip it when the created object is the only difference. Pass the object in through the constructor instead. You need no child class, and `new StatementImport(new CsvParser())` is easier to follow.
+Skip it if the created object is the only thing that changes. Passing the object to the constructor is simpler: `new Notifier(new Sms())`.
 
 ## How to implement
 
-1. Give the objects you create a common interface.
-2. Move the `new` expression into its own method, with the interface as return type.
-3. Make that method abstract, or let it return a default object.
-4. Write a child class for each case and override the method.
-5. Remove the `match` or `if` that used to pick the class.
-6. Choose the child class in one place, where the application starts.
+1. Give all the created objects the same interface.
+2. In the parent class, move `new` into its own method that returns the interface.
+3. Make that method abstract.
+4. Write one child class for each kind of object, and return the right object there.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| The shared procedure doesn't name concrete classes | Every variant needs a subclass, even for one line |
-| A new variant doesn't touch the existing ones | Creators and products grow as two parallel hierarchies |
-| Creation of each product lives in one place | PHP allows one parent class, so this uses up the inheritance slot |
+| You add a new kind without editing old code | Each new kind needs its own child class |
+| The shared work is written once | More classes to read |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Factory Method** | A child class overrides one method to choose one object. |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | A separate factory object creates several objects that fit together. |
-| [Template Method](/design-patterns/behavioral/template-method) | Child classes fill in steps of any kind, not only a step that creates an object. |
-| [Prototype](/design-patterns/creational/prototype) | Copies an existing object, so it needs no child class of the creator. |
-| [Strategy](/design-patterns/behavioral/strategy) | You pass the changing object in, instead of letting a child class create it. |
-
-To tell Factory Method and Abstract Factory apart, count the products: one object, or a matching set.
+| **Factory Method** | A child class creates **one** object |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | A separate object creates **a set** of objects that fit together |
+| [Template Method](/design-patterns/behavioral/template-method) | Child classes fill in any step, not only the one that creates an object |
+| [Prototype](/design-patterns/creational/prototype) | Copies an existing object and needs no child class |
 
 ## Quick recall
 
 <Recall q="What does Factory Method do, in one sentence?">
 
-A parent class does the work, and each child class chooses which object to create for it.
+A parent class has a method that creates an object, and each child class decides which object it creates.
 
 </Recall>
 
-<Recall q="Is a static create() method with a match inside the Factory Method pattern?">
+<Recall q="In the example, which method is the factory method?">
 
-No. That is usually called a simple factory. In Factory Method, a child class overrides a method to change which object is created.
-
-</Recall>
-
-<Recall q="Why should the factory method return an interface?">
-
-So the parent class works with any product.
+`createMessage()`. The parent calls it, and each child class decides what it returns.
 
 </Recall>
 
-<Recall q="When is it better to pass the object through the constructor?">
+<Recall q="Why can notify() work with both Email and Sms?">
 
-When the created object is the only difference.
+They have the same interface, `Message`, so `notify()` can call `send()` on either one.
+
+</Recall>
+
+<Recall q="Is a static create() method with an if inside the Factory Method pattern?">
+
+No. That is usually called a simple factory. In Factory Method, a child class makes the choice.
 
 </Recall>

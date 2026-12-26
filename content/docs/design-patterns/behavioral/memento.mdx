@@ -1,6 +1,6 @@
 ---
 title: Memento
-description: Save the state of an object so you can go back to it later, without exposing what is inside.
+description: Save the state of an object so you can go back to it later, and keep its fields private.
 icon: FileClock
 level: intermediate
 related:
@@ -11,270 +11,185 @@ related:
 
 ## Intent
 
-**Save the state** of an object so you can go back to it later, without exposing what is inside.
+**Save the state** of an object so you can **go back to it later**, and keep its fields private.
 
 ## Problem
 
-A sales team prepares quotes. During a negotiation, a salesperson adds a discount, then a training day. Then they want to go back to this morning's version.
-
-The first attempt copies the fields from outside:
+You write a game. The player has a level and some coins, and wants to save before a difficult fight. The quick way is to copy the values from outside:
 
 ```php
-$saved = [
-    'lines' => $quote->lines,
-    'discount' => $quote->discount,
-];
+$savedLevel = $game->level;
+$savedCoins = $game->coins;
+
+// The player loses the fight.
+
+$game->level = $savedLevel;
+$game->coins = $savedCoins;
 ```
 
-This causes two problems:
+This works only if the fields are public, so now any code can change the coins. Later you add lives to the game and forget to save them here.
 
-- To save and restore from outside, the fields must be public. Now any code can change a quote.
-- Someone adds a delivery date to the quote and forgets this array. Restoring then loses the date, with no error.
+The code outside must know every field of the game, and it is easy to miss one.
 
 ## Solution
 
-Let the quote make its own copy. Only the quote knows all of its fields.
+Let the game save and load itself:
 
-1. The quote creates a **snapshot**, an object that holds its state at that moment.
-2. Another object, the **history**, keeps the snapshots in order. It decides when to save and when to go back.
-3. To go back, the history gives a snapshot to the quote, and the quote restores itself.
+```php
+$savePoint = $game->save();
+$game->load($savePoint);
+```
 
-The history sees only a label, not the prices or the discount. When the quote gets a new field, you change only the quote and its snapshot.
+- `$savePoint` is the **memento**: a small object that holds the saved values.
+- The game creates it, because the game knows all its own fields.
+- The code outside only keeps it, and gives it back later.
+- The saved values can't change, because the class is `readonly`.
+
+If you add lives, you change only the game and the save point.
 
 ## Real-world analogy
 
-Before you take a bookcase apart to move house, you photograph it. If you forget how it goes together, the photo shows you. A friend can keep the photo without knowing anything about bookcases.
+Before you take a bookcase apart, you take a photo of it. Later you use the photo to build it again in the same way.
 
-The bookcase is the `Quote`, the photo is the `QuoteSnapshot` and the friend is the `QuoteHistory`.
+The bookcase is the game, and the photo is the save point.
 
-**To remember it:** a photo of the bookcase before you take it apart.
+**To remember it:** take a photo now, and use it to go back.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class Quote {
-    -QuoteLine[] lines
-    -int discountPercent
-    +snapshot(string) Snapshot
-    +restore(Snapshot) void
+  class Game {
+    -int level
+    -int coins
+    +save() SavePoint
+    +load(savePoint)
   }
-  class Snapshot {
-    <<interface>>
-    +label() string
+  class SavePoint {
+    +int level
+    +int coins
   }
-  class QuoteSnapshot {
-    +QuoteLine[] lines
-    +int discountPercent
-  }
-  class QuoteHistory {
-    -Snapshot[] snapshots
-    +save(string) void
-    +undo() string
-  }
-  Snapshot <|.. QuoteSnapshot
-  Quote ..> QuoteSnapshot : creates and reads
-  QuoteHistory o--> Snapshot
-  QuoteHistory --> Quote
+  Game ..> SavePoint : creates and reads
 ```
 
-- **Originator** (`Quote`) is the object whose state you save. It creates snapshots and restores itself from them.
-- **Memento** (`QuoteSnapshot`) is the snapshot. It holds the saved state and never changes.
-- **Narrow interface** (`Snapshot`) shows only what the history may see, here a label.
-- **Caretaker** (`QuoteHistory`) stores the mementos and decides when to save and restore.
+| Name in books | Here | What it does |
+|---|---|---|
+| Originator | `Game` | Creates save points and loads them |
+| Memento | `SavePoint` | Holds the saved values |
+| Caretaker | The code at the end | Keeps the save point and decides when to load it |
 
 ## PHP example
 
-`QuoteHistory` depends only on `Snapshot`, so it can't reach the saved prices without breaking its own types. Amounts are in cents.
-
-```php title="quotes.php"
+```php title="game.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class QuoteLine
+final readonly class SavePoint
 {
     public function __construct(
-        public string $description,
-        public int $price,
+        public int $level,
+        public int $coins,
     ) {}
 }
 
-interface Snapshot
+final class Game
 {
-    public function label(): string;
-}
+    private int $level = 1;
+    private int $coins = 0;
 
-final readonly class QuoteSnapshot implements Snapshot
-{
-    /** @param list<QuoteLine> $lines */
-    public function __construct(
-        private string $label,
-        public array $lines,
-        public int $discountPercent,
-    ) {}
-
-    public function label(): string
+    public function play(int $level, int $coins): void
     {
-        return $this->label;
-    }
-}
-
-final class Quote
-{
-    /** @var list<QuoteLine> */
-    private array $lines = [];
-
-    private int $discountPercent = 0;
-
-    public function addLine(string $description, int $price): void
-    {
-        $this->lines[] = new QuoteLine($description, $price);
+        $this->level = $level;
+        $this->coins = $coins;
     }
 
-    public function giveDiscount(int $percent): void
+    public function save(): SavePoint
     {
-        $this->discountPercent = $percent;
+        return new SavePoint($this->level, $this->coins);
     }
 
-    public function total(): int
+    public function load(SavePoint $savePoint): void
     {
-        $sum = array_sum(array_map(fn (QuoteLine $line): int => $line->price, $this->lines));
-
-        return intdiv($sum * (100 - $this->discountPercent), 100);
+        $this->level = $savePoint->level;
+        $this->coins = $savePoint->coins;
     }
 
-    public function snapshot(string $label): Snapshot
+    public function show(): void
     {
-        return new QuoteSnapshot($label, $this->lines, $this->discountPercent);
-    }
-
-    public function restore(Snapshot $snapshot): void
-    {
-        if (! $snapshot instanceof QuoteSnapshot) {
-            throw new InvalidArgumentException('This snapshot is not from a quote');
-        }
-
-        $this->lines = $snapshot->lines;
-        $this->discountPercent = $snapshot->discountPercent;
+        echo "Level {$this->level}, {$this->coins} coins\n";
     }
 }
 
-final class QuoteHistory
-{
-    /** @var list<Snapshot> */
-    private array $snapshots = [];
+$game = new Game();
+$game->play(level: 3, coins: 50);
+$game->show();
+$savePoint = $game->save();
 
-    public function __construct(private readonly Quote $quote) {}
+$game->play(level: 4, coins: 0);
+$game->show();
 
-    public function save(string $label): void
-    {
-        $this->snapshots[] = $this->quote->snapshot($label);
-    }
-
-    public function undo(): string
-    {
-        $snapshot = array_pop($this->snapshots)
-            ?? throw new UnderflowException('Nothing to undo');
-
-        $this->quote->restore($snapshot);
-
-        return $snapshot->label();
-    }
-}
-
-$quote = new Quote();
-$history = new QuoteHistory($quote);
-
-$quote->addLine('Installation', 150_000);
-$quote->addLine('Support, one year', 60_000);
-echo 'First offer: ', $quote->total(), "\n";
-
-$history->save('first offer');
-$quote->giveDiscount(10);
-echo 'With 10% discount: ', $quote->total(), "\n";
-
-$history->save('discounted offer');
-$quote->addLine('Training day', 40_000);
-echo 'With training: ', $quote->total(), "\n";
-
-echo 'Back to ', $history->undo(), ': ', $quote->total(), "\n";
-echo 'Back to ', $history->undo(), ': ', $quote->total(), "\n";
+$game->load($savePoint);
+$game->show();
 ```
 
 ```text title="Output"
-First offer: 210000
-With 10% discount: 189000
-With training: 225000
-Back to discounted offer: 189000
-Back to first offer: 210000
+Level 3, 50 coins
+Level 4, 0 coins
+Level 3, 50 coins
 ```
 
-Two details matter in PHP:
+The code at the end never reads the level or the coins. It only keeps `$savePoint` and gives it back.
 
-- PHP has no way to make `QuoteSnapshot` readable by `Quote` alone. The narrow interface makes the rule clear, and a static analyser such as PHPStan can report code that breaks it.
-- Assigning an array copies it, but objects inside it are shared. This example is safe because `QuoteLine` is read-only. If the lines could change, the snapshot would need to clone each one.
+If a saved field is an object that can change, `clone` it when you save and when you load. Otherwise the game and the save point share the same object.
 
 ## When to use
 
-- Users need to undo changes or go back to an earlier version.
-- You want to try a change and go back if a later step fails.
-- Saving the state from outside would force you to make private fields public.
+- Users need undo, or a way to go back to an earlier version.
+- You want to try a change and go back if it fails.
+- Saving from outside would force you to make private fields public.
 
-Skip it when the object is immutable (it can't change after it is created). Keep the old instance instead. For data in a database, a transaction or a table of versions often fits better.
+Skip it if the object never changes after you create it. Keep the old object instead.
 
 ## How to implement
 
-1. Decide which fields make up the state. Leave out values you can calculate, and services such as a mailer.
-2. Create a read-only memento class with those fields.
-3. Add two methods to the originator: one returns a new memento, and one restores from it.
-4. Copy any objects in the state that can change, so later changes don't reach the memento.
-5. Give the caretaker a narrow interface with only what it needs, such as a label or a date.
-6. Let the caretaker save before each change. Limit how many mementos it keeps.
+1. Create a `readonly` class with the fields you want to save.
+2. Add a `save()` method that returns a new object of that class.
+3. Add a `load()` method that copies the values back.
+4. Outside, keep the saved object and pass it to `load()` when you need it.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Fields stay private | Many or large snapshots use a lot of memory |
-| The originator doesn't manage its own history | A shallow copy can share objects and corrupt old versions |
-| Restoring is simple, even after complex changes | PHP can't fully hide the memento's contents |
-| | Stored mementos may not match the class after it changes |
+| The fields of the object stay private | Many saves can use a lot of memory |
+| Saving and loading are in one class | PHP can't stop other code from reading the saved values |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Memento** | Stores an object's data, so the object can go back to it. |
-| [Command](/design-patterns/behavioral/command) | Performs the change. A memento can hold the state from before it, for undo. |
-| [Prototype](/design-patterns/creational/prototype) | Copies the whole object. Whoever stores the clone can also change it. |
-| [State](/design-patterns/behavioral/state) | Changes how an object behaves. It doesn't save anything. |
-| [Iterator](/design-patterns/behavioral/iterator) | Goes through items one by one. A memento can save its position. |
-
-Memento and State are easy to mix up because of the word "state". Memento **saves** the state, and State **changes behaviour** with it.
+| **Memento** | Saves the values of an object, so it can go back to them |
+| [Command](/design-patterns/behavioral/command) | Saves the action, not the values. For undo, the two can work together |
+| [Prototype](/design-patterns/creational/prototype) | Copies the whole object to get a new one |
+| [State](/design-patterns/behavioral/state) | Changes how an object behaves, and saves nothing |
 
 ## Quick recall
 
 <Recall q="What does Memento do, in one sentence?">
 
-It saves the state of an object so you can go back to it later, without exposing what is inside.
+It saves the state of an object so you can go back to it later, and keeps its fields private.
 
 </Recall>
 
-<Recall q="Why does the object create its own snapshot?">
+<Recall q="In the example, why does Game create the SavePoint itself?">
 
-Only the object knows all of its state. Its fields can stay private, and a new field is handled in one place.
-
-</Recall>
-
-<Recall q="What can go wrong if the state contains objects that can change?">
-
-The snapshot shares them with the original, so later changes alter the saved version too. Clone them, or make them read-only.
+`Game` knows all its own fields, so they can stay private.
 
 </Recall>
 
-<Recall q="How do Command and Memento work together for undo?">
+<Recall q="What does the code outside do with the save point?">
 
-The command takes a memento before it makes its change. On undo, it gives the memento back to the originator.
+It keeps it, and gives it back to `load()` later. It doesn't read the values.
 
 </Recall>

@@ -11,210 +11,172 @@ related:
 
 ## Intent
 
-Add behaviour to an object by **wrapping it** in another object, without changing its class.
+Add behaviour to an object by **wrapping it in another object**, without changing its class.
 
 ## Problem
 
-An application runs background jobs. One of them syncs payroll with an outside service. The service is sometimes busy, so you add retries to the job. Then the operations team wants a log entry for each run, so you add that too.
-
-Other jobs need some of these extras. You try subclasses:
+A café app has a class for coffee, with a price and a description. Then customers ask for extras. You add a child class for each one:
 
 ```php
-class RetriedPayrollSync extends PayrollSync { /* ... */ }
-class LoggedPayrollSync extends PayrollSync { /* ... */ }
-class LoggedRetriedPayrollSync extends RetriedPayrollSync { /* ... */ }
+class CoffeeWithMilk extends Coffee {}
+class CoffeeWithSugar extends Coffee {}
+class CoffeeWithMilkAndSugar extends Coffee {}
 ```
 
-- Every job needs its own set of subclasses.
-- Each new extra, such as timing, doubles the number of combinations.
-- A base class with everything in it is no better. Every job then carries every extra, and a flag to turn it off.
+Next week the café adds caramel. Now you also need caramel with milk, caramel with sugar, and caramel with both.
+
+Every new extra doubles the number of classes.
 
 ## Solution
 
-Put retrying in its own class. This class implements the same interface as a job, and it also holds a job. When you run it, it runs the job inside and tries again if that fails.
+Make each extra a small object that wraps the coffee:
 
-Do the same for logging. Each wrapper adds one thing before or after it calls the job inside.
+```php
+$coffee = new WithSugar(new WithMilk(new PlainCoffee()));
+```
 
-A wrapped job is still a job. The code that runs it doesn't see a difference, and you can wrap a wrapper. You choose the wrappers when you create the object.
+`WithMilk` and `WithSugar` are **decorators**: objects that wrap another object and add something to it.
+
+- A decorator holds a coffee inside it.
+- It asks that coffee for its price, then adds its own price.
+- It is also a `Coffee`, so another decorator can wrap it.
+
+For caramel, you add one class.
 
 ## Real-world analogy
 
-You dress for the weather. A jumper keeps you warm, and a raincoat over it keeps you dry. You are the same person underneath. You pick the layers each morning, and the order matters: the raincoat goes on the outside.
+You put a gift in a box. Then you add paper, and then a ribbon. Each layer adds something, and it is still the same gift inside.
 
-You are `PayrollSync`. The jumper and the raincoat are `Retried` and `Logged`.
+The gift is `PlainCoffee`, and each layer is a decorator.
 
-**To remember it:** same person, extra layers of clothes.
+**To remember it:** a gift with layers of wrapping.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class Job {
+  class Coffee {
     <<interface>>
-    +run() void
+    +price() int
+    +description() string
   }
-  class PayrollSync {
-    +run() void
+  class WithMilk {
+    -Coffee coffee
   }
-  class JobDecorator {
-    <<abstract>>
-    #Job inner
+  class WithSugar {
+    -Coffee coffee
   }
-  class Retried {
-    +run() void
-  }
-  class Logged {
-    +run() void
-  }
-  Job <|.. PayrollSync
-  Job <|.. JobDecorator
-  JobDecorator o--> "1" Job : inner
-  JobDecorator <|-- Retried
-  JobDecorator <|-- Logged
+  Coffee <|.. PlainCoffee
+  Coffee <|.. WithMilk
+  Coffee <|.. WithSugar
+  WithMilk o--> Coffee : wraps
+  WithSugar o--> Coffee : wraps
 ```
 
-- **Component** (`Job`) is the interface shared by the object and its wrappers.
-- **Concrete component** (`PayrollSync`) is the object you wrap. It does the basic work.
-- **Base decorator** (`JobDecorator`) holds the wrapped object. It is optional and only saves repetition.
-- **Concrete decorators** (`Retried`, `Logged`) are the wrappers. Each adds one behaviour and calls the object inside.
+| Name in books | Here | What it does |
+|---|---|---|
+| Component | `Coffee` | The interface of the coffee and its extras |
+| Concrete component | `PlainCoffee` | The object you start with |
+| Decorators | `WithMilk`, `WithSugar` | Wrap a coffee and add something |
 
 ## PHP example
 
-The sync fails on its first attempt. The two runs use the same wrappers in a different order.
-
-```php title="jobs.php"
+```php title="decorator.php"
 <?php
 
 declare(strict_types=1);
 
-interface Job
+interface Coffee
 {
-    public function run(): void;
+    public function price(): int;
+    public function description(): string;
 }
 
-final class PayrollSync implements Job
+final class PlainCoffee implements Coffee
 {
-    private int $calls = 0;
-
-    public function run(): void
+    public function price(): int
     {
-        $this->calls++;
+        return 3;
+    }
 
-        if ($this->calls === 1) {
-            throw new RuntimeException('service busy');
-        }
-
-        echo "  payroll synced\n";
+    public function description(): string
+    {
+        return 'Coffee';
     }
 }
 
-abstract class JobDecorator implements Job
+final class WithMilk implements Coffee
 {
-    public function __construct(protected readonly Job $inner) {}
-}
+    public function __construct(private Coffee $coffee) {}
 
-final class Retried extends JobDecorator
-{
-    public function __construct(Job $inner, private readonly int $maxAttempts)
+    public function price(): int
     {
-        parent::__construct($inner);
+        return $this->coffee->price() + 2;
     }
 
-    public function run(): void
+    public function description(): string
     {
-        for ($attempt = 1; ; $attempt++) {
-            try {
-                $this->inner->run();
-
-                return;
-            } catch (RuntimeException $e) {
-                if ($attempt >= $this->maxAttempts) {
-                    throw $e;
-                }
-            }
-        }
+        return $this->coffee->description() . ', milk';
     }
 }
 
-final class Logged extends JobDecorator
+final class WithSugar implements Coffee
 {
-    public function run(): void
+    public function __construct(private Coffee $coffee) {}
+
+    public function price(): int
     {
-        echo "  log: started\n";
+        return $this->coffee->price() + 1;
+    }
 
-        try {
-            $this->inner->run();
-            echo "  log: finished\n";
-        } catch (RuntimeException $e) {
-            echo "  log: failed, {$e->getMessage()}\n";
-
-            throw $e;
-        }
+    public function description(): string
+    {
+        return $this->coffee->description() . ', sugar';
     }
 }
 
-echo "Log every attempt:\n";
-$job = new Retried(new Logged(new PayrollSync()), maxAttempts: 3);
-$job->run();
-
-echo "Log the job once:\n";
-$job = new Logged(new Retried(new PayrollSync(), maxAttempts: 3));
-$job->run();
+$coffee = new WithSugar(new WithMilk(new PlainCoffee()));
+echo "{$coffee->description()}: {$coffee->price()} euros\n";
 ```
 
 ```text title="Output"
-Log every attempt:
-  log: started
-  log: failed, service busy
-  log: started
-  payroll synced
-  log: finished
-Log the job once:
-  log: started
-  payroll synced
-  log: finished
+Coffee, milk, sugar: 6 euros
 ```
 
-The outer wrapper sees the call first. With `Logged` on the inside, it runs once per attempt. On the outside, it never sees the failed attempt.
+The price is 3 + 2 + 1. Each class knows only its own part, and `PlainCoffee` never changed.
 
 ## When to use
 
-- Some objects of a type need extras such as logging, retries, timing or validation.
-- You need different combinations of extras.
-- You can't extend the class because it is `final`, or can't edit it because it comes from a package.
-- One class is collecting side tasks that don't belong to its main job.
+- Some objects need extras, and others don't.
+- You want to combine the extras freely.
+- You can't change or extend the original class.
 
-Skip it when every object always needs the extra behaviour. Put it in the class itself. Decorators are also awkward when the interface has many methods, because each wrapper has to pass on every one.
+Skip it if every object needs the extra. Put it in the class itself.
 
 ## How to implement
 
-1. Separate the main work from the optional extras.
-2. Give the main work a small interface, and make clients (the code that uses it) depend on that.
-3. Write one decorator for each extra. It implements the interface and takes the wrapped object in its constructor.
-4. In each method, add the behaviour before or after the call to the wrapped object.
-5. Return the wrapped object's result. Rethrow its exceptions, unless the decorator's job is to handle them.
-6. Stack the decorators where you create the objects, and write down the reason for the order.
+1. Write an interface for the object and its extras.
+2. Write the basic class.
+3. For each extra, write a class that implements the interface and takes an object of that interface in its constructor.
+4. In each method, call the object inside and add the extra part.
+5. Wrap the objects where you create them.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Extras combine without a class per combination | Many small objects make debugging and stack traces longer |
-| Each class has one responsibility | The result can depend on the order of the wrappers |
-| The original class stays untouched | A wrapper is not the same object, so `===` and `instanceof` on the concrete class fail |
+| One class for each extra, not for each combination | Many small objects are harder to debug |
+| The original class doesn't change | The order of the wrappers can change the result |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Decorator** | Keeps the interface and adds behaviour. |
-| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access to one object. |
-| [Adapter](/design-patterns/structural/adapter) | Changes the interface, so an existing class fits your code. |
-| [Strategy](/design-patterns/behavioral/strategy) | Replaces the behaviour inside an object. Decorator adds behaviour around it. |
-| [Composite](/design-patterns/structural/composite) | Holds many children and combines their results. |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line, and any handler may stop it. A decorator normally passes the call on. |
-
-Decorator and Proxy have the same shape, so look at the purpose. A decorator adds a feature to a call that normally goes through. A proxy decides whether and when the call goes through.
+| **Decorator** | Keeps the interface and **adds behaviour** |
+| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access |
+| [Adapter](/design-patterns/structural/adapter) | Changes the interface of a class, so it fits your code |
+| [Composite](/design-patterns/structural/composite) | Holds many objects, while a decorator holds one |
+| [Strategy](/design-patterns/behavioral/strategy) | Replaces a part inside the object, while a decorator wraps the outside |
 
 ## Quick recall
 
@@ -224,20 +186,20 @@ It adds behaviour to an object by wrapping it in another object, without changin
 
 </Recall>
 
-<Recall q="Why must a decorator have the same interface as the object it wraps?">
+<Recall q="How does WithMilk calculate its price?">
 
-So clients can use it in place of the original, and so one decorator can wrap another.
-
-</Recall>
-
-<Recall q="Why does the order of decorators matter?">
-
-The outer one gets the call first and sees only what the inner ones let through. Logging inside a retry records every attempt. Logging outside it records one run.
+It asks the coffee inside for its price, then adds the price of the milk.
 
 </Recall>
 
-<Recall q="How do you tell Decorator and Proxy apart?">
+<Recall q="Why does WithMilk implement Coffee?">
 
-By purpose. A decorator adds behaviour. A proxy controls access.
+So you can use it anywhere a coffee is expected, and wrap it in another decorator.
+
+</Recall>
+
+<Recall q="How is Decorator different from Proxy?">
+
+Both keep the interface. Decorator adds behaviour, and Proxy controls access.
 
 </Recall>

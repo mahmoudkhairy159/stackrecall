@@ -15,258 +15,160 @@ Objects talk to **one central object** instead of talking to each other.
 
 ## Problem
 
-A hotel system has three modules: reception, housekeeping and a board that shows the status of each room.
-
-- When a guest checks out, the room must be marked as dirty and then cleaned.
-- When the room is clean, the board must change and the next waiting guest gets the room.
-
-The modules call each other:
+You write a small chat. At first there are two users, and each one has a list of the others:
 
 ```php
-// In Reception
-$this->board->mark($room, 'dirty');
-$this->housekeeping->assign($room);
-
-// In Housekeeping
-$this->board->mark($room, 'ready');
-$this->reception->roomReady($room);
+public function send(string $text): void
+{
+    foreach ($this->otherUsers as $user) {
+        $user->receive($this->name, $text);
+    }
+}
 ```
 
-Reception needs housekeeping, and housekeeping needs reception. This causes three problems:
+Then a third user joins, and you must add them to two lists. With ten users, a new one means changing ten lists. If someone leaves, you must remove them from every list.
 
-- You can't use or test either one alone.
-- To add a maintenance team, you edit several modules.
-- No single place shows what happens after a check-out.
+Everybody must know everybody, so each small change touches all the users.
 
 ## Solution
 
-Add one object that knows the whole process: the **mediator**.
+Add a chat room between the users. A user sends the message to the room, and nobody else:
 
-1. Each module reports what happened in its own area, such as "the guest left room 101".
-2. The mediator decides what must happen next.
-3. The mediator tells the right modules.
+```php
+$this->room->send($this, $text);
+```
 
-Reception no longer knows that housekeeping exists. The whole process is in one class. To add maintenance, you change the mediator and leave the other modules alone.
+- The room is the **mediator**: the one object that the others talk to.
+- Only the room has the list of users.
+- The room decides who gets each message.
+- When a user joins, only the room's list changes.
 
 ## Real-world analogy
 
-A couple hires a planner for their wedding. The caterer, the band and the venue don't phone each other. If the ceremony is late, the venue tells the planner. The planner tells the caterer to hold the food and the band to start later.
+A couple hires a planner for their wedding. The cook, the band and the driver don't phone each other. If the driver is late, they tell the planner, and the planner tells the cook and the band.
 
-The planner is `HotelFrontDesk`. The caterer, the band and the venue are modules such as `Reception` and `Housekeeping`.
+The planner is the chat room, and the cook, the band and the driver are the users.
 
-**To remember it:** the wedding planner.
+**To remember it:** tell the planner, and the planner tells the others.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class FrontDesk {
-    <<interface>>
-    +guestLeft(int) void
-    +roomCleaned(int) void
+  class ChatRoom {
+    -User[] users
+    +join(user)
+    +send(sender, text)
   }
-  class HotelFrontDesk {
-    -Reception reception
-    -Housekeeping housekeeping
-    -RoomBoard board
+  class User {
+    -ChatRoom room
+    +send(text)
+    +receive(from, text)
   }
-  class Department {
-    <<abstract>>
-    #FrontDesk desk
-    +connect(FrontDesk) void
-  }
-  class Reception {
-    +checkOut(int) void
-    +roomReady(int) void
-  }
-  class Housekeeping {
-    +assign(int) void
-    +finish(int) void
-  }
-  class RoomBoard {
-    +mark(int, string) void
-  }
-  FrontDesk <|.. HotelFrontDesk
-  Department <|-- Reception
-  Department <|-- Housekeeping
-  Department --> FrontDesk : reports to
-  HotelFrontDesk --> Reception
-  HotelFrontDesk --> Housekeeping
-  HotelFrontDesk --> RoomBoard
+  User --> ChatRoom : sends to
+  ChatRoom --> User : passes messages to
 ```
 
-- **Mediator** (`FrontDesk`) is the interface. It lists the events that modules can report.
-- **Concrete mediator** (`HotelFrontDesk`) knows the modules and decides what follows each event.
-- **Colleagues** (`Reception`, `Housekeeping`) are the modules. They do their own work and report to the mediator interface.
-- `RoomBoard` only receives instructions, so it doesn't need a reference to the mediator.
+| Name in books | Here | What it does |
+|---|---|---|
+| Mediator | `ChatRoom` | Knows all the users and passes messages on |
+| Colleague (or component) | `User` | Knows only the room |
 
 ## PHP example
 
-The mediator needs the modules and the modules need the mediator. To solve that, the mediator connects itself to them in its constructor.
-
-```php title="hotel.php"
+```php title="chat.php"
 <?php
 
 declare(strict_types=1);
 
-interface FrontDesk
+final class ChatRoom
 {
-    public function guestLeft(int $room): void;
+    private array $users = [];
 
-    public function roomCleaned(int $room): void;
-}
-
-abstract class Department
-{
-    protected FrontDesk $desk;
-
-    public function connect(FrontDesk $desk): void
+    public function join(User $user): void
     {
-        $this->desk = $desk;
-    }
-}
-
-final class Reception extends Department
-{
-    /** @var list<string> */
-    private array $waiting = [];
-
-    public function addToWaitingList(string $guest): void
-    {
-        $this->waiting[] = $guest;
+        $this->users[] = $user;
     }
 
-    public function checkOut(int $room): void
+    public function send(User $sender, string $text): void
     {
-        echo "Reception: guest left room {$room}\n";
-        $this->desk->guestLeft($room);
-    }
-
-    public function roomReady(int $room): void
-    {
-        $guest = array_shift($this->waiting);
-        echo $guest === null
-            ? "Reception: room {$room} is free to book\n"
-            : "Reception: room {$room} offered to {$guest}\n";
+        foreach ($this->users as $user) {
+            if ($user !== $sender) {
+                $user->receive($sender->name, $text);
+            }
+        }
     }
 }
 
-final class Housekeeping extends Department
-{
-    public function assign(int $room): void
-    {
-        echo "Housekeeping: room {$room} added to the list\n";
-    }
-
-    public function finish(int $room): void
-    {
-        echo "Housekeeping: room {$room} cleaned\n";
-        $this->desk->roomCleaned($room);
-    }
-}
-
-final class RoomBoard
-{
-    public function mark(int $room, string $status): void
-    {
-        echo "Board: room {$room} is {$status}\n";
-    }
-}
-
-final readonly class HotelFrontDesk implements FrontDesk
+final class User
 {
     public function __construct(
-        private Reception $reception,
-        private Housekeeping $housekeeping,
-        private RoomBoard $board,
+        public readonly string $name,
+        private ChatRoom $room,
     ) {
-        $reception->connect($this);
-        $housekeeping->connect($this);
+        $room->join($this);
     }
 
-    public function guestLeft(int $room): void
+    public function send(string $text): void
     {
-        $this->board->mark($room, 'dirty');
-        $this->housekeeping->assign($room);
+        $this->room->send($this, $text);
     }
 
-    public function roomCleaned(int $room): void
+    public function receive(string $from, string $text): void
     {
-        $this->board->mark($room, 'ready');
-        $this->reception->roomReady($room);
+        echo "{$this->name} got a message from $from: $text\n";
     }
 }
 
-$reception = new Reception();
-$housekeeping = new Housekeeping();
-new HotelFrontDesk($reception, $housekeeping, new RoomBoard());
+$room = new ChatRoom();
+$sara = new User('Sara', $room);
+$omar = new User('Omar', $room);
+$lina = new User('Lina', $room);
 
-$reception->addToWaitingList('Ms Okafor');
-
-$reception->checkOut(101);
-$housekeeping->finish(101);
-echo "\n";
-$reception->checkOut(102);
-$housekeeping->finish(102);
+$sara->send('Hello!');
+$omar->send('Hi Sara!');
 ```
 
 ```text title="Output"
-Reception: guest left room 101
-Board: room 101 is dirty
-Housekeeping: room 101 added to the list
-Housekeeping: room 101 cleaned
-Board: room 101 is ready
-Reception: room 101 offered to Ms Okafor
-
-Reception: guest left room 102
-Board: room 102 is dirty
-Housekeeping: room 102 added to the list
-Housekeeping: room 102 cleaned
-Board: room 102 is ready
-Reception: room 102 is free to book
+Omar got a message from Sara: Hello!
+Lina got a message from Sara: Hello!
+Sara got a message from Omar: Hi Sara!
+Lina got a message from Omar: Hi Sara!
 ```
 
-Many examples use one method, `notify($sender, $event)`, with the event as a string. Named methods are safer. PHP checks the arguments, and your editor can find every caller.
+`User` has no list of other users. It knows only the room.
 
 ## When to use
 
-- A group of objects call each other in many directions, and a change in one affects the rest.
-- You can't reuse or test a class alone because it needs so many others.
-- The steps of a process are spread over several classes, and you want them in one place.
-- The same modules must work together differently in different settings.
+- Many objects call each other, and a change in one affects the others.
+- You can't use a class alone, because it needs too many other classes.
+- You want the rules between the objects in one place.
 
-Skip it when two objects talk in one direction. A direct call is clearer.
+Skip it if only two objects talk to each other. A direct call is simpler.
 
 ## How to implement
 
-1. List the objects that call each other, and what each call is for.
-2. Turn those calls into events, named after what happened: `guestLeft`, not `cleanRoom`.
-3. Declare a mediator interface with one method for each event.
-4. Write the concrete mediator. Give it the modules, and move the rules between them into it.
-5. Give each module the mediator interface, and remove its references to the other modules.
-6. Keep each module's own logic in the module. The mediator only coordinates.
+1. Find the objects that call each other.
+2. Create a mediator class that knows all of them.
+3. Give each object the mediator, and remove its links to the others.
+4. Replace the direct calls with calls to the mediator.
+5. Let the mediator decide which objects must react.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Modules don't depend on each other | The mediator can grow until it does too much |
-| The process is readable in one place | It depends on every module it coordinates |
-| You can test a module with a fake mediator | One more step to follow when you trace a call |
-| New rules between modules change one class | Modules and mediator refer to each other, which complicates setup |
-
-If the mediator gets too big, split it by process, for example one for check-out and one for maintenance.
+| Objects don't depend on each other | The mediator can become too big |
+| The rules between them are in one place | You must look in the mediator to see who reacts |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Mediator** | Knows the objects in a group and tells each one what to do. |
-| [Observer](/design-patterns/behavioral/observer) | Announces a change to any number of subscribers, and doesn't care what they do. |
-| [Facade](/design-patterns/structural/facade) | Gives outside code a simple entry to a group of classes that don't know the facade exists. |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line of handlers, with no central object. |
-
-Mediator and Facade both sit between other classes. To tell them apart, ask if the classes know the central object. Colleagues know their mediator and report to it, but classes behind a facade don't know the facade. Mediator and Observer can also be combined.
+| **Mediator** | Objects talk to each other **through** a central object |
+| [Observer](/design-patterns/behavioral/observer) | One object announces a change, and any object can subscribe to it |
+| [Facade](/design-patterns/structural/facade) | Gives a simple entry to a group of classes, and they don't know it exists |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line, with no central object |
 
 ## Quick recall
 
@@ -276,14 +178,20 @@ It lets objects talk to one central object instead of talking to each other.
 
 </Recall>
 
-<Recall q="What does one module know about the other modules?">
+<Recall q="In the example, what does a User know about the other users?">
 
-Nothing. It reports events to the mediator interface, and the mediator decides who acts.
+Nothing. It knows only the `ChatRoom`.
 
 </Recall>
 
-<Recall q="What is the main risk of a mediator, and how do you limit it?">
+<Recall q="What must change when a new user joins?">
 
-It can collect too much logic. Keep each module's own rules in the module, and split the mediator by process when it grows.
+Only the list inside `ChatRoom`. The other users don't change.
+
+</Recall>
+
+<Recall q="What is the main risk of a mediator?">
+
+It can become too big, because all the rules between the objects are in it.
 
 </Recall>

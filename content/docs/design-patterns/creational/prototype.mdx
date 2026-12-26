@@ -15,253 +15,157 @@ Create a new object by **copying an existing one**, instead of building it from 
 
 ## Problem
 
-An agency sends quotes. Most new quotes look like an earlier one, so users want a "duplicate" button.
-
-The first version copies the quote from the outside:
+Your app keeps a weekly shopping list. Most weeks are almost the same, so users want a "duplicate" button. You copy the list by hand:
 
 ```php
-$copy = new Quote($original->customer());
-foreach ($original->lines() as $line) {
-    $copy->addLine($line);
-}
+$copy = new ShoppingList($list->items);
 ```
 
-This has three problems:
+This works at first. Then two things go wrong:
 
-- **Parts get lost.** The quote needs a getter for everything you copy. A field added later is left out without any error.
-- **The two quotes share their lines.** A price change in the copy also changes the quote that the client already accepted.
-- **It only works for `Quote`.** If a list also holds service agreements, you need a type check for every kind of document.
+- **A field is forgotten.** Later you add a `shop` field with a default value. The copy gets the default, not the shop of the first list.
+- **The copy changes the original.** Each item is an object, and both lists hold the same item objects. If you set milk to 5 in the copy, last week's list also says 5.
+
+Copying by hand forgets things, and the two lists are still connected.
 
 ## Solution
 
-Give the object a method that returns a copy of itself. It can see its own private fields, so it needs no extra getters.
+Let PHP copy the whole object:
 
-The method also decides what the copy keeps. A duplicated quote keeps the lines and terms, but it is a draft for a new customer. It gets its own copies of the line objects.
+```php
+$copy = clone $list;
+```
 
-Callers use an interface with that method, so they can duplicate any document without knowing its class. You can also store prepared objects by name and copy the one you need. This is a prototype registry.
+The object you copy is called the **prototype**.
 
-PHP has copying built in. `clone $object` copies all properties, then calls `__clone()` on the new object. In `__clone()` you replace the objects that the two must not share.
+- `clone` copies every field, so you can't forget one.
+- But if a field holds objects, the copy gets **the same objects**, not new ones.
+- To fix that, write a `__clone()` method. PHP calls it on the new copy, and there you clone the items too.
 
 ## Real-world analogy
 
-You fill in the same order form every month. You photocopy last month's form, then change the date and the quantities. You don't need to know how the form was designed. You do have to remove last month's signature.
+You fill in the same order form every month. You photocopy last month's form and change only the date. You don't write everything again, and last month's form stays as it was.
 
-Last month's form is the existing `Quote`, the photocopier is `copyFor()`, and the signature is the status that goes back to draft.
+Last month's form is the first list, and the photocopier is `clone`.
 
-**To remember it:** photocopy last month's form, then change the date.
+**To remember it:** photocopy the old form, then change the date.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class TemplateLibrary {
-    -array templates
-    +add(string name, Document)
-    +create(string name, string customer) Document
+  class ShoppingList {
+    +string shop
+    +Item[] items
+    +show()
+    +__clone()
   }
-  class Document {
-    <<interface>>
-    +copyFor(string customer) Document
-    +summary() string
+  class Item {
+    +string name
+    +int quantity
   }
-  class Quote {
-    -list lines
-    -string status
-    +copyFor(string customer) Quote
-    -__clone()
-  }
-  class ServiceAgreement {
-    -int months
-    +copyFor(string customer) ServiceAgreement
-  }
-  TemplateLibrary o--> Document : copies
-  Document <|.. Quote
-  Document <|.. ServiceAgreement
+  ShoppingList o-- Item : has many
 ```
 
-- **Prototype** (`Document`) is the interface with the copy method.
-- **Concrete prototypes** (`Quote`, `ServiceAgreement`) copy themselves and reset what the copy should not keep.
-- **Registry** (`TemplateLibrary`) stores prepared objects by name. It is optional.
-- **Client** is the code that needs a new object. It asks for a copy.
+| Name in books | Here | What it does |
+|---|---|---|
+| Prototype | `ShoppingList` | The object that can be copied |
+| Clone method | `clone` and `__clone()` | Make the copy and give it its own items |
+| Client | The code with `clone $lastWeek` | Asks for a copy and changes it |
+
+Books often add an interface with a `clone()` method. PHP has `clone` built in, so a small example doesn't need one.
 
 ## PHP example
 
-`Quote` contains objects, so it needs `__clone()`. `ServiceAgreement` holds only plain values, so the default `clone` is enough.
-
-```php title="document-templates.php"
+```php title="prototype.php"
 <?php
 
 declare(strict_types=1);
 
-interface Document
-{
-    public function copyFor(string $customer): static;
-
-    public function summary(): string;
-}
-
-final class QuoteLine
+final class Item
 {
     public function __construct(
-        public readonly string $service,
-        public int $cents,
+        public string $name,
+        public int $quantity,
     ) {}
 }
 
-final class Quote implements Document
+final class ShoppingList
 {
-    private string $status = 'draft';
-
-    /** @param list<QuoteLine> $lines */
+    /** @param Item[] $items */
     public function __construct(
-        private string $customer,
-        private array $lines,
+        public array $items,
+        public string $shop = 'any shop',
     ) {}
 
-    public function copyFor(string $customer): static
+    // PHP calls this on the new copy, right after "clone".
+    public function __clone(): void
     {
-        $copy = clone $this;
-        $copy->customer = $customer;
-        $copy->status = 'draft';
-
-        return $copy;
-    }
-
-    public function accept(): void
-    {
-        $this->status = 'accepted';
-    }
-
-    public function reprice(string $service, int $cents): void
-    {
-        foreach ($this->lines as $line) {
-            if ($line->service === $service) {
-                $line->cents = $cents;
-            }
+        foreach ($this->items as $key => $item) {
+            $this->items[$key] = clone $item;
         }
     }
 
-    public function summary(): string
+    public function show(string $title): void
     {
-        $total = array_sum(array_column($this->lines, 'cents'));
-
-        return "Quote for {$this->customer}, {$this->status}, {$total} cents";
-    }
-
-    private function __clone()
-    {
-        $this->lines = array_map(fn (QuoteLine $line): QuoteLine => clone $line, $this->lines);
+        echo "$title ($this->shop)\n";
+        foreach ($this->items as $item) {
+            echo "- $item->name: $item->quantity\n";
+        }
     }
 }
 
-final class ServiceAgreement implements Document
-{
-    public function __construct(
-        private string $customer,
-        private int $months,
-    ) {}
+$lastWeek = new ShoppingList([new Item('Milk', 2), new Item('Bread', 1)], 'Corner Market');
 
-    public function copyFor(string $customer): static
-    {
-        $copy = clone $this;
-        $copy->customer = $customer;
+$thisWeek = clone $lastWeek;
+$thisWeek->items[0]->quantity = 5;
 
-        return $copy;
-    }
-
-    public function summary(): string
-    {
-        return "Agreement for {$this->customer}, {$this->months} months";
-    }
-}
-
-final class TemplateLibrary
-{
-    /** @var array<string, Document> */
-    private array $templates = [];
-
-    public function add(string $name, Document $template): void
-    {
-        $this->templates[$name] = $template;
-    }
-
-    public function create(string $name, string $customer): Document
-    {
-        $template = $this->templates[$name]
-            ?? throw new InvalidArgumentException("No template called {$name}.");
-
-        return $template->copyFor($customer);
-    }
-}
-
-$accepted = new Quote('Birch Studio', [
-    new QuoteLine('design', 90000),
-    new QuoteLine('hosting', 12000),
-]);
-$accepted->accept();
-
-$copy = $accepted->copyFor('Lakeside Cafe');
-$copy->reprice('hosting', 15000);
-
-echo $accepted->summary(), "\n";
-echo $copy->summary(), "\n";
-
-$library = new TemplateLibrary();
-$library->add('support', new ServiceAgreement('nobody', 12));
-$library->add('website', $accepted);
-
-foreach (['support', 'website'] as $name) {
-    echo $library->create($name, 'Fern Books')->summary(), "\n";
-}
+$lastWeek->show('Last week');
+$thisWeek->show('This week');
 ```
 
 ```text title="Output"
-Quote for Birch Studio, accepted, 102000 cents
-Quote for Lakeside Cafe, draft, 105000 cents
-Agreement for Fern Books, 12 months
-Quote for Fern Books, draft, 102000 cents
+Last week (Corner Market)
+- Milk: 2
+- Bread: 1
+This week (Corner Market)
+- Milk: 5
+- Bread: 1
 ```
 
-Remove `__clone()` and the first line would report 105000 cents. The accepted quote would have changed along with its copy.
+The copy kept the shop, and last week still has 2 milk. Without `__clone()`, both lists would show 5.
 
 ## When to use
 
-- Users duplicate things, such as quotes, projects, campaigns or dashboards.
-- You need to copy objects, but you only know their interface, not their class.
-- Creating an object is slow or takes many steps, and most new ones are almost the same as an existing one.
-- You keep a few prepared objects and create variations of them.
+- Users duplicate things, such as lists, documents or projects.
+- A new object is almost the same as one you already have.
+- Creating the object from zero is slow or takes many steps.
 
-Skip it when an object is immutable and you don't need a changed version. You can share it safely. Skip it too when the constructor is short and cheap to call.
+Skip it if the object is small and easy to create. A normal `new` is clearer.
 
 ## How to implement
 
-1. Declare a copy method on the interface that callers use.
-2. Sort the fields into three groups: copy as is, copy the nested object too, or reset.
-3. Start the method with `clone $this`. Then reset the ID, the status, timestamps and similar fields.
-4. In `__clone()`, clone each nested object that can change.
-5. Write a test that changes the copy and checks that the original stays the same.
-6. Add a registry if you copy from a known set of templates.
-
-Since PHP 8.3, you can set readonly properties again inside `__clone()`, once per clone.
+1. Copy the object with `clone`.
+2. Look for fields that hold objects.
+3. In `__clone()`, clone each of those objects that can change.
+4. Reset what the copy must not keep, such as its ID.
+5. Test it: change the copy, and check that the original stays the same.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Copies objects without knowing their class | You must decide field by field how deep to copy |
-| Private state stays private | Shared nested objects cause bugs far from the copy |
-| Replaces repeated setup code | Objects that point at each other are hard to copy correctly |
+| No field is forgotten | You must remember to clone the objects inside |
+| Less code than building it again | A copied ID or date can be wrong for the new object |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Prototype** | Copies an existing object. The object you copy decides the class of the new one. |
-| [Factory Method](/design-patterns/creational/factory-method) | Creates a new object from zero. A child class decides its class. |
-| [Builder](/design-patterns/creational/builder) | Sets the parts step by step, without a finished example to start from. |
-| [Memento](/design-patterns/behavioral/memento) | Also saves an object's state, but to restore the same object later. |
-| [Composite](/design-patterns/structural/composite) | Is a tree of objects. Copying the whole tree is easier than building it again. |
-| [Decorator](/design-patterns/structural/decorator) | Wraps objects in layers. Copying all the layers is easier than wrapping again. |
+| **Prototype** | Copies an object that already exists |
+| [Factory Method](/design-patterns/creational/factory-method) | Creates a new object from zero, and a child class chooses which |
+| [Builder](/design-patterns/creational/builder) | Builds a new object step by step |
+| [Memento](/design-patterns/behavioral/memento) | Saves an object's state, to go back to it later |
 
 ## Quick recall
 
@@ -271,20 +175,14 @@ Create a new object by copying an existing one, instead of building it from zero
 
 </Recall>
 
-<Recall q="What does clone do with a property that holds an object in PHP?">
+<Recall q="What does clone do with a field that holds an object?">
 
-It doesn't copy that nested object. The original and the copy share it. This is called a shallow copy.
-
-</Recall>
-
-<Recall q="What belongs in __clone()?">
-
-Cloning the nested objects that can change, so the copy gets its own.
+It doesn't copy that object. The original and the copy both use the same one.
 
 </Recall>
 
-<Recall q="What should the copy of a business document usually not keep?">
+<Recall q="Why does ShoppingList need __clone()?">
 
-Its ID or number, status, timestamps and signatures. Otherwise two records claim to be the same one.
+To clone every `Item`. Then a change in the new list doesn't change the old list.
 
 </Recall>

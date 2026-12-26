@@ -11,45 +11,47 @@ related:
 
 ## Intent
 
-Wrap a class that **doesn't fit** your code in one that does, so neither side has to change.
+Wrap a class that **doesn't fit** your code in one that does, so **neither side has to change**.
 
 ## Problem
 
-A shop shows stock on every product page. The code asks one question: how many units of this SKU (product code) can we sell? Then the company moves its goods to an outside depot. The depot gives you its own PHP client, `DepotClient`.
-
-That class doesn't fit. It wants article numbers without dashes, it counts in cases, and it returns an error code for unknown articles:
+Your weather app shows the temperature in Celsius. Every screen asks for it in the same way:
 
 ```php
-$row = $depot->queryArticle(str_replace('-', '', $sku));
-
-if (isset($row['error'])) {
-    // ...
-}
-
-$units = $row['cases'] * $row['per_case'] + $row['loose'];
+echo $weather->celsius('Boston');
 ```
 
-You can't edit the class, because the next update would overwrite your changes. If you call it directly:
+Then you start to use a foreign weather service. Its class has a different method name, and it answers in Fahrenheit:
 
-- The same translation is copied into the product page, the cart and the reorder report.
-- When you change depots, you must find and fix every copy.
+```php
+$fahrenheit = $service->getTempF('Boston');
+echo ($fahrenheit - 32) * 5 / 9;
+```
+
+You can't edit that class, because it isn't yours. So you copy these two lines into every screen.
+
+The same conversion is now everywhere, and one mistake shows a wrong temperature.
 
 ## Solution
 
-Keep the interface your code already wants. Write one class that implements it and calls the depot client. That class is the adapter.
+Put the conversion in one small class that has the method your app already uses:
 
-It translates in both directions:
+```php
+$weather = new WeatherAdapter(new ForeignWeatherService());
+echo $weather->celsius('Boston');
+```
 
-- **On the way in:** a SKU becomes an article number.
-- **On the way out:** cases become units, and error codes become exceptions your code handles.
+`WeatherAdapter` is the **adapter**: a class that translates between two classes that don't fit.
 
-The rest of the shop sees only its own interface. For a new depot, you write one new adapter.
+- It has the method your app expects, `celsius()`.
+- Inside, it calls `getTempF()` and converts the answer.
+- The screens don't change, and the foreign class doesn't change.
 
 ## Real-world analogy
 
-You take a laptop to another country, and the plug doesn't fit the wall socket. You don't change the socket or cut the cable. You put a travel adapter between them, with one shape on each side.
+You travel with a laptop, and its plug doesn't fit the wall socket. You don't change the laptop or the wall. You put a travel adapter between them.
 
-The laptop is `StockLabel`, its plug shape is `StockLevels`, the socket is `DepotClient` and the travel adapter is `DepotStockAdapter`.
+The laptop is your app, the socket is `ForeignWeatherService`, and the travel adapter is `WeatherAdapter`.
 
 **To remember it:** a travel adapter for a plug.
 
@@ -57,148 +59,118 @@ The laptop is `StockLabel`, its plug shape is `StockLevels`, the socket is `Depo
 
 ```mermaid
 classDiagram
-  class StockLabel {
-    -StockLevels stock
-    +for(sku) string
+  class WeatherScreen {
+    +show(city)
   }
-  class StockLevels {
+  class Weather {
     <<interface>>
-    +available(sku) int
+    +celsius(city) float
   }
-  class DepotStockAdapter {
-    -DepotClient depot
-    +available(sku) int
+  class WeatherAdapter {
+    +celsius(city) float
   }
-  class DepotClient {
-    +queryArticle(articleNo) array
+  class ForeignWeatherService {
+    +getTempF(cityName) float
   }
-  StockLabel --> StockLevels
-  StockLevels <|.. DepotStockAdapter
-  DepotStockAdapter --> DepotClient
+  WeatherScreen --> Weather
+  Weather <|.. WeatherAdapter
+  WeatherAdapter --> ForeignWeatherService : calls
 ```
 
-- **Client** (`StockLabel`) is the code that needs the stock. It uses only the target interface.
-- **Target** (`StockLevels`) is the interface your code expects.
-- **Adaptee** (`DepotClient`) is the existing class that doesn't fit.
-- **Adapter** (`DepotStockAdapter`) implements the target and calls the adaptee.
-
-This is an **object adapter**: it holds the adaptee. A **class adapter** extends the adaptee instead. That ties you to one concrete class and exposes its public methods, so prefer the object version.
+| Name in books | Here | What it does |
+|---|---|---|
+| Client | `WeatherScreen` | Needs the temperature |
+| Target | `Weather` | The interface your code expects |
+| Adaptee | `ForeignWeatherService` | The class that doesn't fit |
+| Adapter | `WeatherAdapter` | Translates between the two |
 
 ## PHP example
 
-`DepotClient` stands in for the vendor's package. Pretend you can't edit it.
-
-```php title="stock.php"
+```php title="adapter.php"
 <?php
 
 declare(strict_types=1);
 
-final class DepotClient
+// What our app expects.
+interface Weather
 {
-    private const array ARTICLES = [
-        'TEA001' => ['cases' => 3, 'per_case' => 24, 'loose' => 5],
-        'MUG014' => ['cases' => 0, 'per_case' => 6, 'loose' => 0],
-    ];
+    public function celsius(string $city): float;
+}
 
-    /** @return array<string, int|string> */
-    public function queryArticle(string $articleNo): array
+// The foreign class. We can't edit it.
+final class ForeignWeatherService
+{
+    public function getTempF(string $cityName): float
     {
-        return self::ARTICLES[$articleNo] ?? ['error' => 'E04'];
+        return 68.0;
     }
 }
 
-final class UnknownSku extends RuntimeException {}
-
-interface StockLevels
+final class WeatherAdapter implements Weather
 {
-    /** @throws UnknownSku */
-    public function available(string $sku): int;
-}
+    public function __construct(private ForeignWeatherService $service) {}
 
-final readonly class DepotStockAdapter implements StockLevels
-{
-    public function __construct(private DepotClient $depot) {}
-
-    public function available(string $sku): int
+    public function celsius(string $city): float
     {
-        $row = $this->depot->queryArticle(str_replace('-', '', $sku));
+        $fahrenheit = $this->service->getTempF($city);
 
-        if (isset($row['error'])) {
-            throw new UnknownSku("No stock record for {$sku}");
-        }
-
-        return $row['cases'] * $row['per_case'] + $row['loose'];
+        return ($fahrenheit - 32) * 5 / 9;
     }
 }
 
-final readonly class StockLabel
+final class WeatherScreen
 {
-    public function __construct(private StockLevels $stock) {}
+    public function __construct(private Weather $weather) {}
 
-    public function for(string $sku): string
+    public function show(string $city): void
     {
-        $units = $this->stock->available($sku);
-
-        return $units > 0 ? "{$units} in stock" : 'Sold out';
+        $degrees = $this->weather->celsius($city);
+        echo "$city: $degrees °C\n";
     }
 }
 
-$label = new StockLabel(new DepotStockAdapter(new DepotClient()));
-
-echo 'TEA-001: ', $label->for('TEA-001'), "\n";
-echo 'MUG-014: ', $label->for('MUG-014'), "\n";
-
-try {
-    $label->for('HAT-900');
-} catch (UnknownSku $e) {
-    echo $e->getMessage(), "\n";
-}
+$adapter = new WeatherAdapter(new ForeignWeatherService());
+(new WeatherScreen($adapter))->show('Boston');
 ```
 
 ```text title="Output"
-TEA-001: 77 in stock
-MUG-014: Sold out
-No stock record for HAT-900
+Boston: 20 °C
 ```
+
+`WeatherScreen` knows nothing about Fahrenheit or `getTempF()`. Only the adapter does.
 
 ## When to use
 
-- You want to use an existing class, but its methods, units or errors don't match your code.
-- You use a vendor package and want its details in one place.
-- You are replacing an old service and need both versions behind one interface for a while.
-- You want to test your code with a simple fake instead of the vendor's client.
+- You want to use a class, but its methods or values don't match your code.
+- You use an outside package and want its details in one place.
+- You may change to another service later.
 
-Skip it when you own both classes and can change one. Fixing the interface is better than wrapping it.
+Skip it if you own both classes. Changing one of them is simpler.
 
 ## How to implement
 
-1. Write an interface with what your code needs, in your own words.
-2. Create a class that implements it and takes the existing object in its constructor.
-3. In each method, convert the arguments, call the existing object and convert the result.
-4. Turn the vendor's errors into your own exceptions.
-5. Make client code depend on the interface, and choose the adapter where you create the objects.
-
-Keep business rules out of the adapter.
+1. Write an interface with the methods your code needs.
+2. Create an adapter class that implements it.
+3. Pass the class that doesn't fit to the adapter's constructor.
+4. In each method, call that class and convert its answer.
+5. Make your code use the interface, and give it the adapter.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Neither side has to change | One more class and one more call to follow |
-| Translation lives in one place | Features missing from your interface stay out of reach |
-| You can swap vendors by writing a new adapter | A poor match between the two sides can make translation slow or lossy |
+| Neither side has to change | One more class to read |
+| The conversion is in one place | You must write a new adapter for each new service |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Adapter** | Changes the interface, so an existing class fits your code. |
-| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour. |
-| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access to one object. |
-| [Facade](/design-patterns/structural/facade) | Gives a new, simple interface to many classes. |
-| [Bridge](/design-patterns/structural/bridge) | Separates two sides on purpose, early in the design. Adapter joins two sides that were built apart. |
-
-To tell Adapter and Facade apart, ask where the interface comes from. Adapter fits one your code already expects. Facade invents a simpler one.
+| **Adapter** | **Changes the interface** of a class, so it fits your code |
+| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour |
+| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access |
+| [Facade](/design-patterns/structural/facade) | Gives one simple interface to many classes |
+| [Bridge](/design-patterns/structural/bridge) | Is planned from the start, while Adapter joins classes that already exist |
 
 ## Quick recall
 
@@ -208,20 +180,14 @@ It wraps a class that doesn't fit your code in one that does, so neither side ha
 
 </Recall>
 
-<Recall q="What does an adapter change, and what stays the same?">
+<Recall q="In the example, what does WeatherAdapter translate?">
 
-It changes the interface that callers see. The wrapped class still does the same work.
-
-</Recall>
-
-<Recall q="What is the difference between an object adapter and a class adapter?">
-
-An object adapter holds the adaptee and calls it. A class adapter extends the adaptee, so it is tied to one concrete class and exposes its public methods.
+The method name, from `celsius()` to `getTempF()`, and the value, from Fahrenheit to Celsius.
 
 </Recall>
 
-<Recall q="How do Adapter and Facade differ?">
+<Recall q="How is Adapter different from Decorator?">
 
-Adapter fits a class to an interface your code already expects. Facade invents a simpler interface for many classes.
+Adapter changes the interface. Decorator keeps the interface and adds behaviour.
 
 </Recall>

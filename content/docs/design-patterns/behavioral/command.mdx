@@ -1,6 +1,6 @@
 ---
 title: Command
-description: Turn an action into an object, so you can store it, queue it, log it or undo it.
+description: Turn an action into an object, so you can store it, run it later or undo it.
 icon: SquareTerminal
 level: intermediate
 related:
@@ -11,296 +11,219 @@ related:
 
 ## Intent
 
-Turn an **action into an object**, so you can store it, queue it, log it or undo it.
+Turn an **action into an object**, so you can store it, run it later or undo it.
 
 ## Problem
 
-A warehouse app changes stock levels. Staff move items between shelves and write off damaged ones. The same actions start from a handheld scanner, an admin page and a nightly import.
-
-Each of them calls the stock object directly:
+You write a remote control for a lamp. It has two buttons, on and off:
 
 ```php
-$stock->remove('A1', 5);
-$stock->add('B2', 5);
+public function press(string $button): void
+{
+    if ($button === 'on') {
+        $this->lamp->turn('on');
+    } elseif ($button === 'off') {
+        $this->lamp->turn('off');
+    }
+}
 ```
 
-Then the warehouse asks for an undo function and a list of who did what. A method call leaves nothing behind. Once it returns:
+Then users want an undo button. But a method call leaves nothing behind, so the remote doesn't know what to undo. Next they want buttons for the fan and the TV, and the `if` grows again.
 
-- you can't list it, repeat it or reverse it
-- every place that changes stock needs its own logging and undo code
+The remote must know every device, and it can't remember what it did.
 
 ## Solution
 
-Make each action an object, called a **command**. "Move 5 from A1 to B2" becomes a `MoveStock` object. It stores the shelves and the quantity. It has one method to run the action and one to reverse it.
+Make each action a small object. The remote receives the object and runs it:
 
-1. The scanner, the page and the import create commands.
-2. They give each command to one object, the **invoker**.
-3. The invoker runs the command and keeps it in a list.
-4. To undo, the invoker takes the last command and asks it to reverse itself.
+```php
+$remote->press(new TurnOn($lamp));
+```
 
-The invoker knows only the interface, so it works with any command. A new action is a new class.
+- `TurnOn` is a **command**: an object that stands for one action.
+- Every command has two methods, `execute()` and `undo()`.
+- The remote keeps the commands it ran in a list.
+- To undo, it takes the last command and calls `undo()`.
+
+The remote no longer knows about lamps. For a fan, you add new commands and don't edit the remote.
 
 ## Real-world analogy
 
-A tenant fills in a repair form: which flat, what is broken, when someone can come in. The office files the form and gives it to a plumber. Because the request is on paper, it can wait, be passed on and be looked up later.
+A tenant writes a repair request on a form. The office keeps the form and gives it to a plumber. Because the request is on paper, it can wait, and people can find it later.
 
-The form is the command (`MoveStock`), the office is the invoker (`StockDesk`) and the plumber is the receiver (`Stock`).
+The form is the command, the office is the remote and the plumber is the lamp.
 
-**To remember it:** a repair request on paper.
+**To remember it:** a command is an action written on paper.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class StockCommand {
+  class Command {
     <<interface>>
-    +execute() void
-    +undo() void
-    +describe() string
+    +execute()
+    +undo()
   }
-  class MoveStock {
-    -Stock stock
-    -string from
-    -string to
-    -int quantity
+  class Remote {
+    -Command[] history
+    +press(command)
+    +undo()
   }
-  class WriteOff {
-    -Stock stock
-    -string shelf
-    -int quantity
+  class Lamp {
+    +turn(state)
   }
-  class StockDesk {
-    -StockCommand[] history
-    +run(StockCommand) void
-    +undoLast() void
-  }
-  class Stock {
-    +add(string, int) void
-    +remove(string, int) void
-  }
-  StockDesk o--> StockCommand
-  StockCommand <|.. MoveStock
-  StockCommand <|.. WriteOff
-  MoveStock --> Stock
-  WriteOff --> Stock
+  Remote o--> Command
+  Command <|.. TurnOn
+  Command <|.. TurnOff
+  TurnOn --> Lamp
+  TurnOff --> Lamp
 ```
 
-- **Command** (`StockCommand`) is the interface. It says that every action can be run and reversed.
-- **Concrete commands** (`MoveStock`, `WriteOff`) store the details of one action and call the receiver.
-- **Receiver** (`Stock`) does the real work.
-- **Invoker** (`StockDesk`) runs commands and keeps the history.
-- **Client** is the code that creates commands and gives them their receiver.
+| Name in books | Here | What it does |
+|---|---|---|
+| Command | `Command` | The interface of every action |
+| Concrete commands | `TurnOn`, `TurnOff` | One action each, and how to undo it |
+| Invoker | `Remote` | Runs the commands and remembers them |
+| Receiver | `Lamp` | Does the real work |
 
 ## PHP example
 
-A command goes into the history only after it succeeds. The third command fails, so undo skips it and reverses the write-off.
-
-```php title="stock.php"
+```php title="remote.php"
 <?php
 
 declare(strict_types=1);
 
-final class Stock
+final class Lamp
 {
-    /** @param array<string, int> $levels */
-    public function __construct(private array $levels) {}
-
-    public function add(string $shelf, int $quantity): void
+    public function turn(string $state): void
     {
-        $this->levels[$shelf] = ($this->levels[$shelf] ?? 0) + $quantity;
-    }
-
-    public function remove(string $shelf, int $quantity): void
-    {
-        if (($this->levels[$shelf] ?? 0) < $quantity) {
-            throw new DomainException("Not enough stock on {$shelf}");
-        }
-
-        $this->levels[$shelf] -= $quantity;
-    }
-
-    public function summary(): string
-    {
-        $parts = [];
-        foreach ($this->levels as $shelf => $quantity) {
-            $parts[] = "{$shelf}={$quantity}";
-        }
-
-        return implode(' ', $parts);
+        echo "The lamp is $state.\n";
     }
 }
 
-interface StockCommand
+interface Command
 {
     public function execute(): void;
 
     public function undo(): void;
-
-    public function describe(): string;
 }
 
-final readonly class MoveStock implements StockCommand
+final class TurnOn implements Command
 {
-    public function __construct(
-        private Stock $stock,
-        private string $from,
-        private string $to,
-        private int $quantity,
-    ) {}
+    public function __construct(private Lamp $lamp) {}
 
     public function execute(): void
     {
-        $this->stock->remove($this->from, $this->quantity);
-        $this->stock->add($this->to, $this->quantity);
+        $this->lamp->turn('on');
     }
 
     public function undo(): void
     {
-        $this->stock->remove($this->to, $this->quantity);
-        $this->stock->add($this->from, $this->quantity);
-    }
-
-    public function describe(): string
-    {
-        return "move {$this->quantity} from {$this->from} to {$this->to}";
+        $this->lamp->turn('off');
     }
 }
 
-final readonly class WriteOff implements StockCommand
+final class TurnOff implements Command
 {
-    public function __construct(
-        private Stock $stock,
-        private string $shelf,
-        private int $quantity,
-    ) {}
+    public function __construct(private Lamp $lamp) {}
 
     public function execute(): void
     {
-        $this->stock->remove($this->shelf, $this->quantity);
+        $this->lamp->turn('off');
     }
 
     public function undo(): void
     {
-        $this->stock->add($this->shelf, $this->quantity);
-    }
-
-    public function describe(): string
-    {
-        return "write off {$this->quantity} on {$this->shelf}";
+        $this->lamp->turn('on');
     }
 }
 
-final class StockDesk
+final class Remote
 {
-    /** @var list<StockCommand> */
     private array $history = [];
 
-    public function run(StockCommand $command): void
+    public function press(Command $command): void
     {
         $command->execute();
         $this->history[] = $command;
-        echo 'Done: ', $command->describe(), "\n";
     }
 
-    public function undoLast(): void
+    public function undo(): void
     {
-        $command = array_pop($this->history);
-        if ($command === null) {
-            return;
-        }
-
-        $command->undo();
-        echo 'Undone: ', $command->describe(), "\n";
+        array_pop($this->history)?->undo();
     }
 }
 
-$stock = new Stock(['A1' => 20, 'B2' => 0]);
-$desk = new StockDesk();
-
-$desk->run(new MoveStock($stock, 'A1', 'B2', 5));
-$desk->run(new WriteOff($stock, 'B2', 2));
-echo $stock->summary(), "\n";
-
-try {
-    $desk->run(new WriteOff($stock, 'B2', 50));
-} catch (DomainException $e) {
-    echo 'Failed: ', $e->getMessage(), "\n";
-}
-
-$desk->undoLast();
-echo $stock->summary(), "\n";
-$desk->undoLast();
-echo $stock->summary(), "\n";
+$lamp = new Lamp();
+$remote = new Remote();
+$remote->press(new TurnOn($lamp));
+$remote->press(new TurnOff($lamp));
+$remote->undo();
 ```
 
 ```text title="Output"
-Done: move 5 from A1 to B2
-Done: write off 2 on B2
-A1=15 B2=3
-Failed: Not enough stock on B2
-Undone: write off 2 on B2
-A1=15 B2=5
-Undone: move 5 from A1 to B2
-A1=20 B2=0
+The lamp is on.
+The lamp is off.
+The lamp is on.
 ```
 
-Queued jobs in PHP frameworks use the same idea. A command that leaves the process must be serialized, so store plain values such as IDs in it. Pass the receiver in when the command runs.
+The last line is the undo: `TurnOff` turned the lamp on again. If the list is empty, `?->` makes `undo()` do nothing.
+
+This simple undo is only right if the lamp was really on before. If you can't be sure, save the old state first.
 
 ## When to use
 
-- You need undo, a history or a log of who did what.
-- Actions must run later, on a queue, on a schedule or in another process.
-- The same action starts from several places, such as a page, a console command and an import.
-- You want to group several actions and run them as one.
+- You need undo, or a list of what was done.
+- An action must run later, for example in a queue.
+- The same action starts from several places, such as a button and a shortcut.
 
-Skip it when an action runs at once and nobody needs to store, delay or undo it. A method call is enough.
+Skip it if the action runs at once and nobody needs to store or undo it. A normal method call is simpler.
 
 ## How to implement
 
-1. Declare an interface with an `execute()` method. Add `undo()` only if you need it.
-2. Create one class for each action. Set its details in the constructor and don't change them afterwards.
-3. Let the command call the receiver. Keep the business rules in the receiver.
-4. Write the invoker. It runs any command, and stores it if you need a history.
-5. For undo, make each command reverse its own effect. If it can't work out the old state, save that state before it runs.
-6. Change the places that start the action. They now create a command and pass it to the invoker.
+1. Write an interface with `execute()`, and add `undo()` only if you need it.
+2. Write one class for each action, and give it the object that does the real work.
+3. Write the class that runs the commands and keeps them in a list.
+4. Where the action starts, create a command and pass it to that class.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| The trigger and the work are separate | One more class for every action |
-| You can store, queue, log and repeat actions | One more layer between a click and its effect |
-| Undo has a clear place to live | Undo is hard when an action has outside effects, such as a sent email |
-| Small commands combine into larger ones | Stored commands can go stale if the data or the class changes |
+| You can store, delay and undo actions | One more class for each action |
+| You add an action without editing the remote | One more step between the button and the lamp |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Command** | Turns one action into an object that you can store and run later. |
-| [Memento](/design-patterns/behavioral/memento) | Stores the state before a change. Use it for undo when a command can't calculate the reverse. |
-| [Strategy](/design-patterns/behavioral/strategy) | Is one way to do a job, not a request to do something. |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line of handlers. The request can be a command. |
-| [Composite](/design-patterns/structural/composite) | Treats a group as one item, so several commands can act as one. |
-
-Command and Strategy both put behaviour in an object. A command says **what** to do, and a strategy says **how** to do it.
+| **Command** | An object that says **what** to do |
+| [Strategy](/design-patterns/behavioral/strategy) | An object that says **how** to do one job |
+| [Memento](/design-patterns/behavioral/memento) | Saves the old state, not the action |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along until one object deals with it |
 
 ## Quick recall
 
 <Recall q="What does Command do, in one sentence?">
 
-It turns an action into an object, so you can store it, queue it, log it or undo it.
+It turns an action into an object, so you can store it, run it later or undo it.
 
 </Recall>
 
-<Recall q="What do the invoker and the receiver do?">
+<Recall q="In the example, what does Remote know about the lamp?">
 
-The invoker runs the command and may store it. The receiver does the real work. Neither knows the other.
+Nothing. It only knows the `Command` interface, and calls `execute()` and `undo()`.
 
 </Recall>
 
-<Recall q="How do you undo a command that can't calculate its own reverse?">
+<Recall q="How does the remote undo the last action?">
 
-Save the state before it runs, often as a memento. Restore that state on undo.
+It takes the last command from its list and calls `undo()` on it.
+
+</Recall>
+
+<Recall q="What is the difference between Command and Strategy?">
+
+A command says what to do. A strategy says how to do one job.
 
 </Recall>

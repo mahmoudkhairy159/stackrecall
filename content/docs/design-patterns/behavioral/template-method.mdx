@@ -14,241 +14,167 @@ The parent class fixes **the order of the steps**, and the child classes fill in
 
 ## Problem
 
-A finance team pays suppliers by uploading a payment file to the bank. The first bank wants values separated by commas. A second bank wants values with a fixed width, and a closing line with totals.
-
-The second exporter starts as a copy of the first:
+You write a class that makes tea. Then you need coffee, so you copy the class and change one line:
 
 ```php
-final class HarbourFile
+class Coffee
 {
-    public function build(array $payments): string
+    public function make(): void
     {
-        // reject an empty batch, same as the other bank
-        // write a header, different
-        // write a line for each payment, different
-        // join the lines, same
+        echo "Boil water\n";
+        echo "Add ground coffee\n"; // the only different line
+        echo "Pour into a cup\n";
     }
 }
 ```
 
-Someone adds a check for negative amounts to one exporter and forgets the other. With a third bank, there are three places to fix each bug.
+Later you want to warm the cup first. You change `Tea` and forget `Coffee`.
+
+The same steps are written in every class, so every change must be made in every class.
 
 ## Solution
 
-The process is the same for every bank: check the batch, write a header, write the lines, write a closing line, join it all. Only the format of some steps varies.
+Write the steps once, in a parent class:
 
-Put the process in one method of an abstract class, the **template method**. It calls one method for each step:
+```php
+$this->boilWater();
+$this->addDrink();
+$this->pour();
+```
 
-- **Shared steps** are written once, in the parent.
-- **Abstract steps** differ for each bank, so each child must write them.
-- **Hooks** are optional steps, with a default that a child class may override.
-
-Mark the template method `final`. A new bank can then change how a line looks, but it can't skip the checks.
+- The method with these lines is the **template method**. Here it is `make()`.
+- `boilWater()` and `pour()` are the same for every drink, so the parent class contains them.
+- `addDrink()` is different for each drink, so each child class writes its own.
+- `make()` is `final`, so a child class can't change the order.
 
 ## Real-world analogy
 
-Every driving test follows the same plan: check the papers, test the eyesight, drive a route, give the result. Each test centre picks its own route. No centre may give the result before the drive.
+Every driving test has the same plan: check your papers, drive a route, get the result. Each test centre chooses its own route. No centre can give the result before the drive.
 
-In the code, the plan is `build()` in `PaymentFile`. The test centres are the child classes, and the route is a step such as `line()`.
+The plan is `make()`, the route is `addDrink()`, and each test centre is a child class.
 
-**To remember it:** every driving test has the same plan, with a different route.
+**To remember it:** every driving test has the same plan, but a different route.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class PaymentFile {
+  class HotDrink {
     <<abstract>>
-    +build(payments) string
-    -check(payments)
-    #header()* string
-    #line(Payment)* string
-    #trailer(payments) string
+    +make()
+    -boilWater()
+    #addDrink()*
+    -pour()
   }
-  class NorthbankFile {
-    #header() string
-    #line(Payment) string
+  HotDrink <|-- Tea
+  HotDrink <|-- Coffee
+  class Tea {
+    #addDrink()
   }
-  class HarbourFile {
-    #header() string
-    #line(Payment) string
-    #trailer(payments) string
+  class Coffee {
+    #addDrink()
   }
-  PaymentFile <|-- NorthbankFile
-  PaymentFile <|-- HarbourFile
 ```
 
-- **Abstract class** (`PaymentFile`) is the parent, with the template method and the shared steps.
-- **Template method** (`build`) calls the steps in a fixed order.
-- **Abstract steps** (`header`, `line`) must be written by every child class.
-- **Hook** (`trailer`) has a default, so overriding it is optional.
-- **Concrete classes** (`NorthbankFile`, `HarbourFile`) are the children, one for each bank.
+| Name in books | Here | What it does |
+|---|---|---|
+| Abstract class | `HotDrink` | Has the template method and the shared steps |
+| Template method | `make()` | Calls the steps in a fixed order |
+| Abstract step | `addDrink()` | The step that each child class must write |
+| Concrete classes | `Tea`, `Coffee` | Fill in that step |
 
 ## PHP example
 
-`check()` is private and `build()` is final, so no subclass can weaken the checks. Amounts are in cents.
-
-```php title="payment-file.php"
+```php title="template-method.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Payment
+abstract class HotDrink
 {
-    public function __construct(
-        public string $reference,
-        public string $account,
-        public int $amount,
-    ) {}
+    // The template method. The order of the steps is fixed here.
+    final public function make(): void
+    {
+        $this->boilWater();
+        $this->addDrink();
+        $this->pour();
+    }
+
+    // Each child class fills in this step.
+    abstract protected function addDrink(): void;
+
+    private function boilWater(): void
+    {
+        echo "Boil water\n";
+    }
+
+    private function pour(): void
+    {
+        echo "Pour into a cup\n";
+    }
 }
 
-abstract class PaymentFile
+final class Tea extends HotDrink
 {
-    /** @param list<Payment> $payments */
-    final public function build(array $payments): string
+    protected function addDrink(): void
     {
-        $this->check($payments);
-
-        $lines = [$this->header()];
-        foreach ($payments as $payment) {
-            $lines[] = $this->line($payment);
-        }
-
-        $trailer = $this->trailer($payments);
-        if ($trailer !== null) {
-            $lines[] = $trailer;
-        }
-
-        return implode("\n", $lines) . "\n";
-    }
-
-    abstract protected function header(): string;
-
-    abstract protected function line(Payment $payment): string;
-
-    /**
-     * Hook: override it when the bank expects a closing line.
-     *
-     * @param list<Payment> $payments
-     */
-    protected function trailer(array $payments): ?string
-    {
-        return null;
-    }
-
-    /** @param list<Payment> $payments */
-    private function check(array $payments): void
-    {
-        if ($payments === []) {
-            throw new InvalidArgumentException('The batch has no payments');
-        }
-
-        foreach ($payments as $payment) {
-            if ($payment->amount <= 0) {
-                throw new InvalidArgumentException("{$payment->reference} has no valid amount");
-            }
-        }
+        echo "Add a tea bag\n";
     }
 }
 
-final class NorthbankFile extends PaymentFile
+final class Coffee extends HotDrink
 {
-    protected function header(): string
+    protected function addDrink(): void
     {
-        return 'reference,account,amount';
-    }
-
-    protected function line(Payment $payment): string
-    {
-        return "{$payment->reference},{$payment->account},{$payment->amount}";
+        echo "Add ground coffee\n";
     }
 }
 
-final class HarbourFile extends PaymentFile
-{
-    protected function header(): string
-    {
-        return 'H SUPPLIERS';
-    }
-
-    protected function line(Payment $payment): string
-    {
-        return sprintf('P %-8s%s%010d', $payment->reference, $payment->account, $payment->amount);
-    }
-
-    protected function trailer(array $payments): string
-    {
-        $total = array_sum(array_map(fn (Payment $p): int => $p->amount, $payments));
-
-        return sprintf('T %04d%010d', count($payments), $total);
-    }
-}
-
-$payments = [
-    new Payment('INV-71', 'AC1001', 25000),
-    new Payment('INV-72', 'AC2002', 7550),
-];
-
-echo "Northbank\n", (new NorthbankFile())->build($payments), "\n";
-echo "Harbour\n", (new HarbourFile())->build($payments), "\n";
-
-try {
-    (new HarbourFile())->build([new Payment('INV-73', 'AC3003', 0)]);
-} catch (InvalidArgumentException $e) {
-    echo 'Rejected: ', $e->getMessage(), "\n";
-}
+(new Tea())->make();
+(new Coffee())->make();
 ```
 
 ```text title="Output"
-Northbank
-reference,account,amount
-INV-71,AC1001,25000
-INV-72,AC2002,7550
-
-Harbour
-H SUPPLIERS
-P INV-71  AC10010000025000
-P INV-72  AC20020000007550
-T 00020000032550
-
-Rejected: INV-73 has no valid amount
+Boil water
+Add a tea bag
+Pour into a cup
+Boil water
+Add ground coffee
+Pour into a cup
 ```
+
+`Tea` and `Coffee` contain only the step that is different. To warm the cup first, you change `HotDrink` once.
 
 ## When to use
 
-- Several classes run the same process and differ only in some steps.
-- The order of the steps matters and must not change.
-- Checks, logging or clean-up must always run around a step that varies.
-- A framework or package wants to offer fixed places where users add their own code.
+- Several classes do the same steps, and only some steps are different.
+- The order of the steps must not change.
+- You write a library, and its users should fill in some steps.
 
-Skip it when the steps must be combined freely or chosen while the program runs. Each child class is one fixed combination. Pass the varying parts in as objects instead.
+Skip it if you need to change a step while the program runs. Passing an object with that step is simpler. That is [Strategy](/design-patterns/behavioral/strategy).
 
 ## How to implement
 
-1. Compare the similar classes and write down their steps, in order.
-2. Create an abstract class with one public `final` method that calls those steps.
-3. Move the identical steps into the parent, as private methods if nobody should change them.
-4. Declare the steps that differ as abstract protected methods. Add a few hooks for optional steps.
-5. Write a child class for each variant.
+1. Write down the steps that the classes share, in order.
+2. Create an abstract parent class with one `final` method that calls the steps.
+3. Move the steps that are the same into the parent class.
+4. Make the steps that are different abstract.
+5. Write one child class for each version.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| The process is written once | Each variant is tied to the base class |
-| Subclasses can't break the order of the steps | An existing object can't switch to another variant |
-| It is clear which steps a new variant must supply | Many steps and hooks make the flow hard to follow |
+| The shared steps are written once | Each version needs its own child class |
+| Child classes can't change the order | With many steps, the code is hard to follow |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Template Method** | Child classes change some steps of a fixed process |
-| [Strategy](/design-patterns/behavioral/strategy) | A separate object does the whole job, and you can swap it while the program runs |
-| [Factory Method](/design-patterns/creational/factory-method) | Often one of the steps: child classes override it to choose which object to create |
-| [Builder](/design-patterns/creational/builder) | The steps put an object together, and are called from outside |
-
-To tell Template Method and Strategy apart: the first varies through a child class, the second through an object you pass in.
+| **Template Method** | A child class fills in **some steps** of a job |
+| [Strategy](/design-patterns/behavioral/strategy) | You pass in an object that does the job, and you can swap it |
+| [Factory Method](/design-patterns/creational/factory-method) | A child class fills in only the step that creates an object |
 
 ## Quick recall
 
@@ -258,20 +184,20 @@ The parent class fixes the order of the steps, and the child classes fill in som
 
 </Recall>
 
-<Recall q="Why is the template method usually final?">
+<Recall q="In the example, which method is the template method?">
 
-So child classes can change the steps but not their order, and can't skip shared steps such as checks.
+`make()` in `HotDrink`. It calls the three steps in a fixed order.
 
 </Recall>
 
-<Recall q="What is the difference between an abstract step and a hook?">
+<Recall q="Why is make() final?">
 
-A child class must write an abstract step. A hook already has a default, so overriding it is optional.
+So a child class can't change the order of the steps or skip one.
 
 </Recall>
 
 <Recall q="How does Template Method differ from Strategy?">
 
-Template Method uses child classes to change some steps. Strategy uses a separate object for the whole job, and you can swap it.
+Template Method uses a child class to fill in some steps. Strategy uses an object that you pass in and can swap.
 
 </Recall>

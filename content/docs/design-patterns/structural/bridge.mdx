@@ -11,207 +11,168 @@ related:
 
 ## Intent
 
-When a class varies in **two separate ways**, split it into two groups of classes and connect them, so each can grow alone.
+When a class varies in **two separate ways**, split it into **two groups of classes** and connect them, so each can grow alone.
 
 ## Problem
 
-A subscription product bills its customers. Two things can vary:
-
-- **The plan:** a fixed monthly price, or a metered plan charged by usage.
-- **The payment:** by card, or by direct debit.
-
-With inheritance, you need a class for each pair:
+Your app sends alerts. An alert can be normal or urgent. It can go by email or by SMS. You write one class for each pair:
 
 ```php
-class FixedPlanByCard extends FixedPlan { /* ... */ }
-class FixedPlanByDirectDebit extends FixedPlan { /* ... */ }
-class MeteredPlanByCard extends MeteredPlan { /* ... */ }
-class MeteredPlanByDirectDebit extends MeteredPlan { /* ... */ }
+class NormalEmailAlert {}
+class NormalSmsAlert {}
+class UrgentEmailAlert {}
+class UrgentSmsAlert {}
 ```
 
-Two plans and two providers need four classes. Add a per-seat plan and a wallet, and you need nine. The card code is also repeated in every `ByCard` class, so one change to it means several edits.
+Then you add WhatsApp, and you need two more classes. Then you add a third kind of alert, and you need three more. That makes nine.
+
+Every new choice on one side means a new class for each choice on the other side.
 
 ## Solution
 
-Make two groups of classes, one for each question:
+Don't put both choices in one class. Let the alert **hold** the object that sends it:
 
-- **Plans** answer "what does the customer owe?" A plan works out the amount and holds a payment provider.
-- **Providers** answer "how is the money collected?" A provider collects an amount and knows nothing about plans.
+```php
+$alert = new UrgentAlert(new SmsSender());
+```
 
-The reference from plan to provider is the bridge. Three plans and three providers need six classes instead of nine, plus a base class and an interface. Any plan works with any provider.
+Now there are two groups of classes:
 
-Books call the two groups **abstraction** and **implementation**. The abstraction makes the decisions (plans), and the implementation does the basic work (providers). Here the words don't mean an interface and the class that implements it.
+- **Alerts** decide what to say: `NormalAlert`, `UrgentAlert`.
+- **Senders** decide how it travels: `EmailSender`, `SmsSender`.
+
+The link from the alert to its sender is the **bridge**. For WhatsApp, you add one class, `WhatsAppSender`, and every alert can use it.
 
 ## Real-world analogy
 
-A coffee machine takes capsules. The company can design a new machine without changing the capsules, and a new flavour without changing the machines. The two teams only agree on the capsule's shape.
+A lamp and a light bulb are made separately. You can buy a new lamp and keep the bulb, or buy a new bulb and keep the lamp. They only need the same screw size.
 
-The machine is `Plan`, the capsule's shape is `PaymentProvider`, and each flavour is a class such as `CardProvider`.
+The lamp is `Alert`, the bulb is a sender such as `SmsSender`, and the screw size is the `Sender` interface.
 
-**To remember it:** new coffee machine, same capsules.
+**To remember it:** any lamp works with any bulb.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class Plan {
+  class Alert {
     <<abstract>>
-    #PaymentProvider provider
-    +bill(customer) string
-    #amountDue() int
+    #Sender sender
+    +send(text)*
   }
-  class FixedPlan
-  class MeteredPlan
-  class PaymentProvider {
+  class Sender {
     <<interface>>
-    +collect(customer, cents) string
+    +deliver(text)
   }
-  class CardProvider
-  class DirectDebitProvider
-  Plan <|-- FixedPlan
-  Plan <|-- MeteredPlan
-  Plan o--> PaymentProvider
-  PaymentProvider <|.. CardProvider
-  PaymentProvider <|.. DirectDebitProvider
+  Alert <|-- NormalAlert
+  Alert <|-- UrgentAlert
+  Alert o--> Sender : the bridge
+  Sender <|.. EmailSender
+  Sender <|.. SmsSender
 ```
 
-- **Abstraction** (`Plan`) makes the decisions and holds a reference to an implementation.
-- **Refined abstractions** (`FixedPlan`, `MeteredPlan`) are the different kinds of plan.
-- **Implementation** (`PaymentProvider`) is the interface for the basic work.
-- **Concrete implementations** (`CardProvider`, `DirectDebitProvider`) do that work.
-- **The client** is the code that pairs a plan with a provider.
+| Name in books | Here | What it does |
+|---|---|---|
+| Abstraction | `Alert` | Holds a sender and gives it the work |
+| Refined abstractions | `NormalAlert`, `UrgentAlert` | The kinds of alert |
+| Implementation | `Sender` | The interface of the second group |
+| Concrete implementations | `EmailSender`, `SmsSender` | The ways to send |
 
 ## PHP example
 
-Amounts are in cents. The providers return a message where real ones would call a payment service.
-
-```php title="billing.php"
+```php title="bridge.php"
 <?php
 
 declare(strict_types=1);
 
-interface PaymentProvider
+interface Sender
 {
-    public function collect(string $customer, int $cents): string;
+    public function deliver(string $text): void;
 }
 
-final readonly class CardProvider implements PaymentProvider
+final class EmailSender implements Sender
 {
-    public function collect(string $customer, int $cents): string
+    public function deliver(string $text): void
     {
-        return "Charged {$cents} to the card of {$customer}";
-    }
-}
-
-final readonly class DirectDebitProvider implements PaymentProvider
-{
-    public function __construct(private int $noticeDays) {}
-
-    public function collect(string $customer, int $cents): string
-    {
-        return "Will debit {$cents} from {$customer} in {$this->noticeDays} days";
+        echo "Email: $text\n";
     }
 }
 
-abstract readonly class Plan
+final class SmsSender implements Sender
 {
-    public function __construct(protected PaymentProvider $provider) {}
-
-    abstract protected function amountDue(): int;
-
-    public function bill(string $customer): string
+    public function deliver(string $text): void
     {
-        $amount = $this->amountDue();
-
-        return $amount === 0
-            ? "Nothing to bill for {$customer}"
-            : $this->provider->collect($customer, $amount);
+        echo "SMS: $text\n";
     }
 }
 
-final readonly class FixedPlan extends Plan
+abstract class Alert
 {
-    public function __construct(PaymentProvider $provider, private int $price)
-    {
-        parent::__construct($provider);
-    }
+    // The bridge: every alert holds a sender.
+    public function __construct(protected Sender $sender) {}
 
-    protected function amountDue(): int
+    abstract public function send(string $text): void;
+}
+
+final class NormalAlert extends Alert
+{
+    public function send(string $text): void
     {
-        return $this->price;
+        $this->sender->deliver($text);
     }
 }
 
-final readonly class MeteredPlan extends Plan
+final class UrgentAlert extends Alert
 {
-    public function __construct(
-        PaymentProvider $provider,
-        private int $unitsUsed,
-        private int $unitsIncluded,
-        private int $pricePerUnit,
-    ) {
-        parent::__construct($provider);
-    }
-
-    protected function amountDue(): int
+    public function send(string $text): void
     {
-        return max(0, $this->unitsUsed - $this->unitsIncluded) * $this->pricePerUnit;
+        $this->sender->deliver("URGENT! $text");
     }
 }
 
-$card = new CardProvider();
-$debit = new DirectDebitProvider(noticeDays: 5);
-
-echo (new FixedPlan($card, 4900))->bill('Northwind Dental'), "\n";
-echo (new FixedPlan($debit, 4900))->bill('Harbour Books'), "\n";
-echo (new MeteredPlan($debit, 1300, 1000, 4))->bill('Lumen Labs'), "\n";
-echo (new MeteredPlan($card, 600, 1000, 4))->bill('Oak Studio'), "\n";
+(new NormalAlert(new EmailSender()))->send('The backup is done.');
+(new UrgentAlert(new EmailSender()))->send('The disk is full.');
+(new UrgentAlert(new SmsSender()))->send('The disk is full.');
 ```
 
 ```text title="Output"
-Charged 4900 to the card of Northwind Dental
-Will debit 4900 from Harbour Books in 5 days
-Will debit 1200 from Lumen Labs in 5 days
-Nothing to bill for Oak Studio
+Email: The backup is done.
+Email: URGENT! The disk is full.
+SMS: URGENT! The disk is full.
 ```
+
+`UrgentAlert` is written once and works with both senders. It doesn't know which one it has.
 
 ## When to use
 
-- A class varies in two or more separate ways, and you are writing a subclass for every combination.
-- Different teams, or different release dates, own the decisions and the basic work.
-- The same features must work with several platforms, drivers or providers.
-- You want to choose the implementation while the program runs.
+- A class varies in two separate ways, and you are writing a class for every pair.
+- You expect new choices on both sides.
+- You want to choose the pair while the program runs.
 
-Skip it when only one side really varies. One interface with a few implementations is enough.
+Skip it if only one side varies. One interface with a few classes is enough.
 
 ## How to implement
 
-1. Name the two things that vary, and check that each can change without the other.
-2. Decide which one makes the decisions. That is the abstraction.
-3. Write an interface for the basic work it needs from the other side.
-4. Move the code for that work into classes that implement the interface.
-5. Pass one of these objects to the abstraction through its constructor.
-6. Keep subclasses only for the kinds of abstraction.
+1. Name the two things that vary.
+2. Write an interface for the second one, and one class for each choice.
+3. Write a parent class for the first one, and pass it the interface in the constructor.
+4. Write one child class for each choice of the first one.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| New variants on one side don't multiply the other | More indirection than a single class |
-| Low-level details stay out of the high-level code | Hard to add later if the two dimensions are tangled |
-| Each side can be tested with a fake of the other | The shared interface must suit every implementation |
+| A new choice needs one new class | More classes when there are only a few pairs |
+| You can combine any two sides | You must follow two groups to read the code |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Bridge** | Splits one class into two groups that both grow. |
-| [Adapter](/design-patterns/structural/adapter) | Makes existing classes that don't match work together. |
-| [Strategy](/design-patterns/behavioral/strategy) | Swaps one algorithm behind an interface. |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Can create matching pairs when only some abstractions work with some implementations. |
-| [Template Method](/design-patterns/behavioral/template-method) | Often appears inside the abstraction. Here `bill()` is fixed, and subclasses fill in `amountDue()`. |
-
-To tell Bridge and Adapter apart, ask when it was added. Bridge is planned, so both sides are designed to fit. Adapter comes later, to join classes that already exist.
+| **Bridge** | Connects **two groups** of classes that both grow |
+| [Strategy](/design-patterns/behavioral/strategy) | Swaps one part of a class, and the class itself has no variants |
+| [Adapter](/design-patterns/structural/adapter) | Joins classes that already exist and don't fit |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Creates objects that fit together, and doesn't connect two groups |
 
 ## Quick recall
 
@@ -221,20 +182,20 @@ When a class varies in two separate ways, it splits the class into two groups of
 
 </Recall>
 
+<Recall q="In the example, what is the bridge?">
+
+The `$sender` that every `Alert` holds. It links the alerts to the senders.
+
+</Recall>
+
 <Recall q="What is the sign that you need Bridge?">
 
-You are writing a subclass for every combination of two separate choices.
+You are writing a class for every pair, such as `UrgentEmailAlert` and `UrgentSmsAlert`.
 
 </Recall>
 
-<Recall q="What do abstraction and implementation mean in this pattern?">
+<Recall q="How many classes do you add for WhatsApp?">
 
-The abstraction is the group of classes that makes the decisions. The implementation is the group that does the basic work. They are not an interface and the class that implements it.
-
-</Recall>
-
-<Recall q="With four plans and three providers, how many classes do inheritance and Bridge need?">
-
-One class per combination needs twelve. Bridge needs seven, plus the base class and the interface.
+One, `WhatsAppSender`. Every alert can use it.
 
 </Recall>

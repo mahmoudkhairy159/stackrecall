@@ -15,42 +15,44 @@ Go through the items of a collection **one by one**, without knowing how they ar
 
 ## Problem
 
-An accounting system reads invoices from a service that returns them in pages. Three features need them: a report, an export and a search for the first large invoice.
+Your music app has a playlist. At first it is a simple array of songs, and every screen uses a normal `foreach`.
 
-Each feature repeats the same loop:
+Then you want to show albums, so you store the songs by album. Now every screen needs two loops:
 
 ```php
-$page = 0;
-do {
-    $invoices = $source->fetch($page++, 100);
-    foreach ($invoices as $invoice) {
-        // ...
+foreach ($playlist->albums as $songs) {
+    foreach ($songs as $song) {
+        echo "$song\n";
     }
-} while (count($invoices) === 100);
+}
 ```
 
-The paging rules are now in three places. If the service changes how it pages, you edit all three.
+The player, the search and the share page all have a copy of these loops.
 
-You could load every invoice into one array first. That is simpler, but it wastes memory and time when the search needs only the first few.
+Each time you change how the songs are stored, you must edit every screen.
 
 ## Solution
 
-Move the loop's work into its own object, an **iterator**. It remembers the current position and knows how to reach the next item. Here it also fetches a new page when the current one ends.
+Put the loops in one place, inside the playlist. The screens then use one simple loop:
 
-The collection gives out a new iterator when asked. The features use a normal loop. They see invoices, not pages.
+```php
+foreach ($playlist as $song) {
+    echo "$song\n";
+}
+```
 
-PHP has this pattern built in. Two interfaces work directly in `foreach`:
-
-- `Iterator` goes through the items. It has five methods: `rewind()`, `valid()`, `current()`, `key()` and `next()`.
-- `IteratorAggregate` is the collection. Its one method, `getIterator()`, returns an iterator.
+- The object that gives the songs one by one is the **iterator**. It remembers which song is next.
+- PHP asks the playlist for an iterator by calling `getIterator()`.
+- The playlist has this method because it implements PHP's `IteratorAggregate` interface.
+- Inside it, `yield` gives one song to the loop, then waits until the loop asks for the next one.
 
 ## Real-world analogy
 
-A guide helps you in an archive. You say "next", and the guide brings the next folder. You don't know if the folders are sorted by shelf, by room or kept in another building. A second visitor can have their own guide and be at a different folder.
+You read a long series of books from the library. Each time, you ask the librarian for the next one. You don't know which shelf or room it comes from.
 
-The archive is `InvoiceArchive`, the guide is `InvoiceIterator` and each folder is an `Invoice`.
+The library is the playlist, and the librarian is the iterator.
 
-**To remember it:** the guide who brings the next folder.
+**To remember it:** ask for the next one, not where it is stored.
 
 ## Structure
 
@@ -60,265 +62,121 @@ classDiagram
     <<interface>>
     +getIterator() Traversable
   }
-  class Iterator {
-    <<interface>>
-    +rewind() void
-    +valid() bool
-    +current() mixed
-    +key() mixed
-    +next() void
+  class Playlist {
+    -array albums
+    +addAlbum(name, songs)
+    +getIterator() Generator
   }
-  class InvoiceArchive {
-    -InvoiceSource source
-    +getIterator() Iterator
-  }
-  class InvoiceIterator {
-    -InvoiceSource source
-    -int position
-  }
-  class InvoiceSource {
-    +fetch(int, int) Invoice[]
-  }
-  IteratorAggregate <|.. InvoiceArchive
-  Iterator <|.. InvoiceIterator
-  InvoiceArchive ..> InvoiceIterator : creates
-  InvoiceIterator --> InvoiceSource
+  IteratorAggregate <|.. Playlist
+  Playlist ..> Generator : creates
 ```
 
-- **Iterator** (PHP's `Iterator`) lists the methods needed to go through the items.
-- **Concrete iterator** (`InvoiceIterator`) keeps the position and finds the next item.
-- **Aggregate** (PHP's `IteratorAggregate`) says that a collection can give you an iterator.
-- **Concrete aggregate** (`InvoiceArchive`) is the collection. It returns a new iterator for each loop.
-- **Client** is the code that uses `foreach`. It sees only the items.
+| Name in books | Here | What it does |
+|---|---|---|
+| Collection | `IteratorAggregate` | PHP's interface for "you can loop over me" |
+| Concrete collection | `Playlist` | Stores the songs and creates the iterator |
+| Iterator | `Generator` | Gives the songs one by one. PHP creates it when you use `yield` |
 
 ## PHP example
 
-`InvoiceSource` stands in for the remote service and prints a line for each fetch. The search stops early, so the last page is never loaded. Amounts are in cents.
-
-```php title="invoices.php"
+```php title="playlist.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Invoice
+final class Playlist implements IteratorAggregate
 {
-    public function __construct(
-        public string $number,
-        public int $amount,
-    ) {}
-}
+    private array $albums = [];
 
-final readonly class InvoiceSource
-{
-    /** @param list<Invoice> $invoices */
-    public function __construct(private array $invoices) {}
-
-    /** @return list<Invoice> */
-    public function fetch(int $page, int $size): array
+    public function addAlbum(string $name, array $songs): void
     {
-        echo "  (fetch page {$page})\n";
-
-        return array_slice($this->invoices, $page * $size, $size);
-    }
-}
-
-/** @implements Iterator<int, Invoice> */
-final class InvoiceIterator implements Iterator
-{
-    private int $position = 0;
-
-    private ?int $loadedPage = null;
-
-    /** @var list<Invoice> */
-    private array $items = [];
-
-    public function __construct(
-        private readonly InvoiceSource $source,
-        private readonly int $pageSize,
-    ) {}
-
-    public function rewind(): void
-    {
-        $this->position = 0;
+        $this->albums[$name] = $songs;
     }
 
-    public function valid(): bool
+    public function getIterator(): Generator
     {
-        return isset($this->page()[$this->position % $this->pageSize]);
-    }
-
-    public function current(): Invoice
-    {
-        return $this->page()[$this->position % $this->pageSize];
-    }
-
-    public function key(): int
-    {
-        return $this->position;
-    }
-
-    public function next(): void
-    {
-        $this->position++;
-    }
-
-    /** @return list<Invoice> */
-    private function page(): array
-    {
-        $page = intdiv($this->position, $this->pageSize);
-
-        if ($page !== $this->loadedPage) {
-            $this->items = $this->source->fetch($page, $this->pageSize);
-            $this->loadedPage = $page;
+        foreach ($this->albums as $songs) {
+            foreach ($songs as $song) {
+                yield $song;
+            }
         }
-
-        return $this->items;
     }
 }
 
-/** @implements IteratorAggregate<int, Invoice> */
-final readonly class InvoiceArchive implements IteratorAggregate
-{
-    public function __construct(
-        private InvoiceSource $source,
-        private int $pageSize = 2,
-    ) {}
+$playlist = new Playlist();
+$playlist->addAlbum('Summer', ['Blue Sky', 'Warm Sand']);
+$playlist->addAlbum('Winter', ['First Snow']);
 
-    public function getIterator(): InvoiceIterator
-    {
-        return new InvoiceIterator($this->source, $this->pageSize);
-    }
+foreach ($playlist as $song) {
+    echo "Playing: $song\n";
 }
-
-$archive = new InvoiceArchive(new InvoiceSource([
-    new Invoice('INV-1', 12_000),
-    new Invoice('INV-2', 8_000),
-    new Invoice('INV-3', 95_000),
-    new Invoice('INV-4', 4_000),
-    new Invoice('INV-5', 31_000),
-]));
-
-echo "First invoice over 50000:\n";
-foreach ($archive as $invoice) {
-    if ($invoice->amount > 50_000) {
-        echo $invoice->number, "\n";
-        break;
-    }
-}
-
-echo "All invoices:\n";
-$total = 0;
-foreach ($archive as $position => $invoice) {
-    echo $position, ' ', $invoice->number, "\n";
-    $total += $invoice->amount;
-}
-echo 'Total: ', $total, "\n";
 ```
 
 ```text title="Output"
-First invoice over 50000:
-  (fetch page 0)
-  (fetch page 1)
-INV-3
-All invoices:
-  (fetch page 0)
-0 INV-1
-1 INV-2
-  (fetch page 1)
-2 INV-3
-3 INV-4
-  (fetch page 2)
-4 INV-5
-Total: 150000
+Playing: Blue Sky
+Playing: Warm Sand
+Playing: First Snow
 ```
 
-### The same thing with a generator
+The loop at the end sees only songs. It doesn't know that albums exist.
 
-A function that contains `yield` returns a `Generator`, which already implements `Iterator`. PHP keeps the position for you, so `InvoiceIterator` can go away:
+You can loop over a generator only once, but you can loop over `$playlist` again. Each `foreach` calls `getIterator()` and gets a new generator.
 
-```php title="Generator version of InvoiceArchive"
-public function getIterator(): Generator
-{
-    $position = 0;
-
-    for ($page = 0; ; $page++) {
-        $invoices = $this->source->fetch($page, $this->pageSize);
-
-        foreach ($invoices as $invoice) {
-            yield $position++ => $invoice;
-        }
-
-        if (count($invoices) < $this->pageSize) {
-            return;
-        }
-    }
-}
-```
-
-In most PHP code this is the version to write. Two things to know:
-
-- A generator runs once. You can't rewind it after it has moved past the first `yield`. Behind `getIterator()` that's fine, because each `foreach` gets a new one.
-- `yield from $invoices` is shorter, but it keeps the keys of each page. They start at 0 every time, so `iterator_to_array()` would overwrite earlier items unless you pass `preserve_keys: false`.
+PHP also has an `Iterator` interface, where you write the "next" and "current" steps yourself, but you rarely need it.
 
 ## When to use
 
-- The items come from pages, a tree, a file or a database cursor.
-- The full set is too large for memory, or callers often stop early.
-- You want a collection class to work in `foreach` without showing its internal array.
-- You need several ways to go through the same data, such as by date or by amount.
+- The items are stored in a way that is hard to loop over, such as groups or pages.
+- The same loop is copied in several places.
+- You want `foreach` to work on your object, but keep its array private.
 
-Skip it when a plain array fits in memory and has nothing to hide. `foreach` already handles arrays.
+Skip it if you have a simple array and nothing to hide. `foreach` already works on arrays.
 
 ## How to implement
 
-1. Make the collection implement `IteratorAggregate`.
-2. Write `getIterator()` as a generator first. If you already have an array, return `new ArrayIterator($items)`.
-3. Return a new iterator on every call, so two loops don't share a position.
-4. Write a full `Iterator` class only when you need more control, such as going back to the start without repeating the work.
-5. Add a named method for each extra way to go through the data. It can return a generator too.
-6. Replace the loops that know about the storage with a plain `foreach`.
+1. Make the collection class implement `IteratorAggregate`.
+2. Move the loops into `getIterator()`, and `yield` each item.
+3. Make the stored data private.
+4. Replace the old loops with a simple `foreach` over the object.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Callers don't depend on how items are stored | More than you need for a small array |
-| Items load only when needed | Array functions such as `array_map` don't accept iterators |
-| Several loops can run over one collection at once | Changing a collection during a loop can give surprising results |
-| Walking logic lives in one place | Slow work, such as a fetch, can hide inside a simple loop |
+| You can change the storage without editing the loops | Too much for a simple array |
+| The looping code is written once | Array functions such as `array_map` don't accept the object |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Iterator** | Gives you the items one by one. |
-| [Composite](/design-patterns/structural/composite) | Builds a tree. An iterator can go through that tree as a flat list. |
-| [Visitor](/design-patterns/behavioral/visitor) | Runs an operation on each item. The iterator only decides the order. |
-| [Factory Method](/design-patterns/creational/factory-method) | Chooses which object to create. `getIterator()` is an example, because each collection chooses its iterator. |
-| [Memento](/design-patterns/behavioral/memento) | Saves a state. It can save an iterator's position, so a long loop can continue later. |
+| **Iterator** | Gives you the items one by one |
+| [Composite](/design-patterns/structural/composite) | Builds a tree of objects. An iterator can go through it |
+| [Visitor](/design-patterns/behavioral/visitor) | Does some work on each item. An iterator only gives you the items |
+| [Factory Method](/design-patterns/creational/factory-method) | Creates an object. `getIterator()` does this for iterators |
 
 ## Quick recall
 
 <Recall q="What does Iterator do, in one sentence?">
 
-It goes through the items of a collection one by one, without the caller knowing how they are stored.
+It goes through the items of a collection one by one, without knowing how they are stored.
 
 </Recall>
 
-<Recall q="What is the difference between Iterator and IteratorAggregate in PHP?">
+<Recall q="In the example, what does yield do?">
 
-`Iterator` goes through the items and keeps the position. `IteratorAggregate` is the collection, and its `getIterator()` returns an iterator.
-
-</Recall>
-
-<Recall q="Why should getIterator() return a new iterator each time?">
-
-So each loop has its own position. Two loops over the same collection then don't disturb each other.
+It gives one song to the `foreach` loop, then waits until the loop asks for the next one.
 
 </Recall>
 
-<Recall q="What can't a generator do that your own Iterator class can?">
+<Recall q="Which method does foreach call on Playlist?">
 
-Start again. A generator runs once. After it moves past the first `yield`, you need a new one.
+`getIterator()`. The `IteratorAggregate` interface requires it.
+
+</Recall>
+
+<Recall q="Why can you loop over Playlist twice?">
+
+Each `foreach` calls `getIterator()`, which returns a new generator that starts at the first song.
 
 </Recall>

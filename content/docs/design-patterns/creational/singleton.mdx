@@ -15,207 +15,148 @@ A class has **only one object**, and the whole program uses that one.
 
 ## Problem
 
-An app uses feature flags to switch new functions on and off. Loading the flags is slow, and several places need them:
+Your app has settings, such as its name and language. They are in a file, and `Settings` reads that file. First only the menu needs them. Then the footer needs them too:
 
 ```php
 // In the menu
-$flags = new FeatureFlags();
+$settings = new Settings(); // Reads the file.
 
-// In the checkout, during the same request
-$flags = new FeatureFlags();
+// In the footer
+$settings = new Settings(); // Reads the same file again.
 ```
 
-Two things go wrong:
+Every new part of the app reads the file one more time. And if the menu changes the language on its object, the footer still has the old one.
 
-- **Slow:** each `new` loads the flags again.
-- **Different answers:** an admin may switch a flag on between the two loads. Then the menu still has the old value, while the checkout has the new one.
-
-You want one shared object, but the class doesn't make sure of that.
+You want one shared object, but anybody can write `new Settings()`.
 
 ## Solution
 
-Let the class control how its object is created.
+Don't let other code use `new`. Give it a method that always returns the same object:
 
-1. Make the constructor private, so `new` fails outside the class.
-2. Add a static method. On the first call, it creates the object and keeps it in a static property.
-3. Later calls return that same object.
+```php
+$settings = Settings::instance();
+```
 
-This gives you two things: one object, and access to it from anywhere. The second is why many teams avoid the pattern. Any code can call `FeatureFlags::instance()`, so a class can depend on the flags without showing it in its constructor.
+- The constructor is **private**, so `new Settings()` fails outside the class.
+- The first call to `instance()` creates the object and keeps it in a static property.
+- Every later call returns that same object.
 
-You can have one shared object without the global access. Write a normal class, create it once where the application starts, and pass it to the code that needs it. A dependency injection container does this for you when you register the class as shared.
+**Be careful:** passing one shared object in is usually better. Create a normal `Settings` object once, when the program starts, and give it to the classes that need it: `new Footer($settings)`. Then you can see what `Footer` needs, and a test can pass in other settings.
 
 ## Real-world analogy
 
-An office has one visitor log at the front desk. Everybody who asks for the log gets the same book, so the list of visitors is always complete. With a second book, both lists would be wrong.
+An office has one visitor book at the front desk. Everybody who asks for it gets the same book. With two books, neither list would be complete.
 
-The log is the `FeatureFlags` object, and asking for it is `instance()`.
+The book is the `Settings` object, and asking for it is `instance()`.
 
-**To remember it:** one visitor log at the front desk.
+**To remember it:** one visitor book for the whole office.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class FeatureFlags {
-    -FeatureFlags instance$
-    -array flags
+  class Settings {
+    -Settings instance$
     -__construct()
-    -__clone()
-    +instance()$ FeatureFlags
-    +enabled(string name) bool
-    +enable(string name)
+    +instance()$ Settings
+    +get(name) string
+    +set(name, value)
   }
-  class Menu
-  class CheckoutPage
-  Menu ..> FeatureFlags : instance()
-  CheckoutPage ..> FeatureFlags : instance()
+  Menu ..> Settings : instance()
+  Footer ..> Settings : instance()
 ```
 
-- **Singleton** (`FeatureFlags`) keeps its only object in a static property.
-- **The access method** (`instance()`) creates the object on the first call and returns it on every call.
-- **The private constructor** blocks `new` from outside.
-- **Clients** (`Menu`, `CheckoutPage`) are the classes that use the object. They get it from the access method.
-
-`clone` and `unserialize()` also create objects, without calling the constructor. You have to block both.
+| Name in books | Here | What it does |
+|---|---|---|
+| Singleton | `Settings` | Creates and keeps its only object |
+| Access method | `instance()` | Returns that object every time |
+| Clients | `Menu`, `Footer` | Any code that uses the object |
 
 ## PHP example
 
-The first half shows the pattern. The second half gets the same sharing from an ordinary class and constructor injection.
-
-```php title="feature-flags.php"
+```php title="singleton.php"
 <?php
 
 declare(strict_types=1);
 
-final class FeatureFlags
+final class Settings
 {
-    private static ?self $instance = null;
+    private static ?Settings $instance = null;
 
-    /** @var array<string, bool> */
-    private array $flags;
+    private array $values;
 
+    // Private: only this class can write "new Settings()".
     private function __construct()
     {
-        echo "Loading flags\n";
-        $this->flags = ['new-checkout' => false, 'dark-mode' => true];
+        echo "Loading settings\n";
+        $this->values = ['name' => 'My Shop', 'language' => 'English'];
     }
 
-    public static function instance(): self
+    public static function instance(): Settings
     {
-        return self::$instance ??= new self();
+        if (self::$instance === null) {
+            self::$instance = new Settings();
+        }
+
+        return self::$instance;
     }
 
-    public function enabled(string $name): bool
+    public function get(string $name): string
     {
-        return $this->flags[$name] ?? false;
+        return $this->values[$name];
     }
 
-    public function enable(string $name): void
+    public function set(string $name, string $value): void
     {
-        $this->flags[$name] = true;
-    }
-
-    private function __clone() {}
-
-    public function __unserialize(array $data): void
-    {
-        throw new LogicException('FeatureFlags cannot be unserialized.');
+        $this->values[$name] = $value;
     }
 }
 
-FeatureFlags::instance()->enable('new-checkout');
-echo 'New checkout: ', FeatureFlags::instance()->enabled('new-checkout') ? 'on' : 'off', "\n";
-echo 'Same object: ', FeatureFlags::instance() === FeatureFlags::instance() ? 'yes' : 'no', "\n";
+// In the menu
+Settings::instance()->set('language', 'French');
+echo 'Menu: ', Settings::instance()->get('name'), "\n";
 
-try {
-    new FeatureFlags();
-} catch (Error $error) {
-    echo $error->getMessage(), "\n";
-}
-
-// The alternative: an ordinary class, created once and passed in.
-interface Flags
-{
-    public function enabled(string $name): bool;
-}
-
-final readonly class ArrayFlags implements Flags
-{
-    /** @param array<string, bool> $flags */
-    public function __construct(private array $flags) {}
-
-    public function enabled(string $name): bool
-    {
-        return $this->flags[$name] ?? false;
-    }
-}
-
-final readonly class CheckoutPage
-{
-    public function __construct(private Flags $flags) {}
-
-    public function render(): string
-    {
-        return $this->flags->enabled('new-checkout') ? 'new checkout' : 'old checkout';
-    }
-}
-
-$shared = new ArrayFlags(['new-checkout' => true]);
-echo 'Injected: ', (new CheckoutPage($shared))->render(), "\n";
-echo 'In a test: ', (new CheckoutPage(new ArrayFlags([])))->render(), "\n";
+// In the footer
+echo 'Footer: ', Settings::instance()->get('language'), "\n";
 ```
 
 ```text title="Output"
-Loading flags
-New checkout: on
-Same object: yes
-Call to private FeatureFlags::__construct() from global scope
-Injected: new checkout
-In a test: old checkout
+Loading settings
+Menu: My Shop
+Footer: French
 ```
 
-The checkout page with injected flags can be tested with any set of flags. A page that calls `FeatureFlags::instance()` can't, unless the test resets the static property.
+"Loading settings" appears only once. The footer sees the new language, because it uses the same object as the menu.
 
 ## When to use
 
-- A second object would be a bug, not only a waste, and you have no container to share the object.
-- You can't pass a shared object into the code that needs it, as in an old codebase or a plugin hook.
+- A second object would cause a real mistake, not only extra work.
+- You can't pass the object in, for example in an old codebase.
 
-Skip it in most application code. If your framework has a container, register the class as shared and inject it. "I need it in many places" is a reason to pass an object in, not to make it global.
+Skip it if you can pass one shared object to the constructor. Frameworks such as Laravel can create that object once and pass it in for you.
 
 ## How to implement
 
-1. Check that you really need exactly one object, not only easy access.
-2. Make the class `final` and its constructor private.
-3. Add a private static property for the object.
-4. Add a public static method that creates the object if it is missing, then returns it.
-5. Make `__clone()` private, and throw an exception from `__unserialize()`.
-6. Call the static method only where the application starts, and pass the object on from there.
-
-"One object" means one per PHP process. How long it lives depends on how PHP runs:
-
-- **PHP-FPM:** static properties are reset on every request, so each request creates its own object.
-- **Long-running worker**, such as a queue worker or Laravel Octane: the object stays between jobs or requests. Data from one user can then leak into the next request.
+1. Make the class `final` and its constructor private.
+2. Add a private static property for the object.
+3. Add a public static method that creates the object the first time and returns it every time.
+4. `clone` and `unserialize()` also create objects, so make `__clone()` private and throw an exception in `__unserialize()`.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| The class itself guarantees a single instance | Dependencies are hidden inside method bodies |
-| Created only when first needed | Tests share state and can affect each other |
-| One place to reach shared state | Hard to swap for a fake or a second configuration |
-| | The class does two jobs: its own work and managing its lifetime |
+| There is only one object | You can't see from outside that a class uses it |
+| It is created only when it is needed | Tests share the object, so one test can break another |
+| | In a queue worker, it keeps old data from job to job |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Singleton** | The class itself makes sure that it has one object. |
-| [Facade](/design-patterns/structural/facade) | One object is often enough, but nothing has to forbid a second one. |
-| [Flyweight](/design-patterns/structural/flyweight) | Shares one immutable object for each distinct value, not one for the whole class. |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Usually needs one object per factory. Create it at startup and pass it in. |
-
-[Single responsibility](/solid/single-responsibility) explains why people criticise a class that also controls its own lifetime.
+| **Singleton** | The class allows only **one** object |
+| [Flyweight](/design-patterns/structural/flyweight) | Shares **many** objects, one for each different value |
+| [Facade](/design-patterns/structural/facade) | Makes a group of classes easier to use, and may have many objects |
 
 ## Quick recall
 
@@ -225,20 +166,20 @@ A class has only one object, and the whole program uses that one.
 
 </Recall>
 
-<Recall q="Why do singletons make tests harder?">
+<Recall q="Why is the constructor of Settings private?">
 
-The object stays from one test to the next, so its state leaks. The tested class also gets the object by itself, so you can't pass in a fake.
+So other code can't write `new Settings()` and create a second object.
 
 </Recall>
 
-<Recall q="How long does a PHP singleton live under PHP-FPM, and in a queue worker?">
+<Recall q="What is usually better than a Singleton, and why?">
 
-Under PHP-FPM, for one request. In a queue worker, until the process stops, so its state stays from job to job.
+Create one normal object and pass it to the classes that need it. You can see what each class needs, and tests can pass in a different object.
 
 </Recall>
 
 <Recall q="Besides new, what can create a second object in PHP?">
 
-`clone` and `unserialize()`. Neither calls the constructor, so a private constructor doesn't stop them.
+`clone` and `unserialize()`. A strict Singleton blocks both.
 
 </Recall>

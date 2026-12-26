@@ -15,308 +15,185 @@ An object **behaves differently depending on its state**, and each state has its
 
 ## Problem
 
-A help desk has support tickets. A ticket is open, waiting for the customer, resolved or closed. Replying, resolving and closing mean something different in each case.
-
-With a status field, every method asks the same question:
+An order in your shop is new, paid or shipped. When a customer cancels, the right action depends on that:
 
 ```php
-public function customerReplies(): void
+public function cancel(): void
 {
-    if ($this->status === 'waiting' || $this->status === 'resolved') {
-        $this->status = 'open';
-    } elseif ($this->status === 'closed') {
-        throw new DomainException('Ticket is closed');
+    if ($this->status === 'new') {
+        echo "Order cancelled.\n";
+        $this->status = 'cancelled';
+    } elseif ($this->status === 'paid') {
+        echo "Order cancelled. Money sent back.\n";
+        $this->status = 'cancelled';
+    } else {
+        echo "You can't cancel this order.\n";
     }
 }
 ```
 
-`agentReplies()`, `resolve()` and `close()` repeat the check with other branches.
+`pay()` needs the same kind of `if`. Then you add a "returned" status, and you must check every method again.
 
-- A new "escalated" status means editing all of them, and nothing warns you when you miss one.
-- To learn what a closed ticket allows, you have to read every method.
+The rules for one status are spread over many methods, and it is easy to forget one.
 
 ## Solution
 
-Put everything that belongs to one status in one class.
+Give each status its own class. The order keeps one of these objects and asks it what to do:
 
-1. All state classes share the same methods, one for each action.
-2. The ticket holds its current state object and passes every action to it.
-3. The state does the work. When needed, it moves the ticket to another state.
+```php
+$this->state = $this->state->cancel();
+```
 
-The status checks disappear, because each class already knows which state it is. A new state is a new class, plus changes to the states that lead to it.
+- Each class is a **state**. `PaidState` holds all the rules for a paid order.
+- All states have the same methods: `pay()` and `cancel()`.
+- Each method returns the next state, and the order stores it. This is how a state moves the order to another state.
+
+The order needs no `if`, because its state object already knows the rules.
 
 ## Real-world analogy
 
-You pull the door handle of a washing machine:
+You pull the door of a washing machine. If the machine is off, the door opens. If it is washing, the door stays locked. You do the same thing, but the result depends on the state of the machine.
 
-- When the machine is idle, the door opens.
-- During a wash, it stays locked.
-- Shortly after the wash, you wait for the lock to release.
+The machine is `Order`, pulling the door is `cancel()`, and "off" and "washing" are states.
 
-In the code, the machine is `Ticket`, and pulling the handle is a call such as `customerReplies()`. Idle, washing and finished are the states, like `OpenState` for a ticket.
-
-**To remember it:** the washing machine door.
+**To remember it:** same door, but it opens only when the machine is off.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class Ticket {
-    -TicketState state
-    +agentReplies()
-    +customerReplies()
-    +resolve()
-    +close()
-    +moveTo(TicketState)
+  class Order {
+    -OrderState state
+    +pay()
+    +cancel()
   }
-  class TicketState {
+  class OrderState {
     <<abstract>>
-    +agentReplies(Ticket)
-    +customerReplies(Ticket)
-    +resolve(Ticket)
-    +close(Ticket)
+    +pay() OrderState
+    +cancel() OrderState
   }
-  class OpenState
-  class WaitingState
-  class ResolvedState
-  class ClosedState
-  Ticket o--> TicketState
-  TicketState <|-- OpenState
-  TicketState <|-- WaitingState
-  TicketState <|-- ResolvedState
-  TicketState <|-- ClosedState
+  Order o--> OrderState : asks
+  OrderState <|-- NewState
+  OrderState <|-- PaidState
+  OrderState <|-- ShippedState
+  OrderState <|-- CancelledState
 ```
 
-- **Context** (`Ticket`) holds the current state and passes each action to it.
-- **State** (`TicketState`) lists the actions. Here it is an abstract class that refuses each action by default.
-- **Concrete states** (`OpenState` and the others) override the actions they allow and choose the next state.
-
-A **transition** is a move from one state to another. A ticket has these:
-
-```mermaid
-stateDiagram-v2
-  [*] --> Open
-  Open --> Waiting: agent replies
-  Waiting --> Open: customer replies
-  Open --> Resolved: resolve
-  Waiting --> Resolved: resolve
-  Resolved --> Open: customer replies
-  Resolved --> Closed: close
-  Closed --> [*]
-```
+| Name in books | Here | What it does |
+|---|---|---|
+| Context | `Order` | Keeps the current state and asks it what to do |
+| State | `OrderState` | Lists the actions, and refuses them by default |
+| Concrete states | `NewState`, `PaidState`, `ShippedState`, `CancelledState` | Hold the rules for one state |
 
 ## PHP example
 
-The base class rejects everything, so each state lists only what it permits. `ClosedState` permits nothing and stays empty.
-
-```php title="ticket.php"
+```php title="state.php"
 <?php
 
 declare(strict_types=1);
 
-abstract class TicketState
+abstract class OrderState
 {
-    abstract public function name(): string;
-
-    public function agentReplies(Ticket $ticket): void
+    public function pay(): OrderState
     {
-        $this->refuse('reply to');
+        echo "You can't pay for this order.\n";
+        return $this;
     }
 
-    public function customerReplies(Ticket $ticket): void
+    public function cancel(): OrderState
     {
-        $this->refuse('reopen');
-    }
-
-    public function resolve(Ticket $ticket): void
-    {
-        $this->refuse('resolve');
-    }
-
-    public function close(Ticket $ticket): void
-    {
-        $this->refuse('close');
-    }
-
-    private function refuse(string $action): never
-    {
-        throw new DomainException("Cannot {$action} a ticket that is {$this->name()}");
+        echo "You can't cancel this order.\n";
+        return $this;
     }
 }
 
-final class OpenState extends TicketState
+final class NewState extends OrderState
 {
-    public function name(): string
+    public function pay(): OrderState
     {
-        return 'open';
+        echo "Order paid.\n";
+        return new PaidState();
     }
 
-    public function agentReplies(Ticket $ticket): void
+    public function cancel(): OrderState
     {
-        $ticket->moveTo(new WaitingState());
-    }
-
-    public function customerReplies(Ticket $ticket): void
-    {
-        // More details from the customer. The ticket stays open.
-    }
-
-    public function resolve(Ticket $ticket): void
-    {
-        $ticket->moveTo(new ResolvedState());
+        echo "Order cancelled.\n";
+        return new CancelledState();
     }
 }
 
-final class WaitingState extends TicketState
+final class PaidState extends OrderState
 {
-    public function name(): string
+    public function cancel(): OrderState
     {
-        return 'waiting';
-    }
-
-    public function agentReplies(Ticket $ticket): void
-    {
-        // A follow-up from the agent. Still waiting.
-    }
-
-    public function customerReplies(Ticket $ticket): void
-    {
-        $ticket->moveTo(new OpenState());
-    }
-
-    public function resolve(Ticket $ticket): void
-    {
-        $ticket->moveTo(new ResolvedState());
+        echo "Order cancelled. Money sent back.\n";
+        return new CancelledState();
     }
 }
 
-final class ResolvedState extends TicketState
+final class ShippedState extends OrderState {}
+final class CancelledState extends OrderState {}
+
+final class Order
 {
-    public function name(): string
+    public function __construct(private OrderState $state = new NewState()) {}
+
+    public function pay(): void
     {
-        return 'resolved';
+        $this->state = $this->state->pay();
     }
 
-    public function customerReplies(Ticket $ticket): void
+    public function cancel(): void
     {
-        $ticket->moveTo(new OpenState());
-    }
-
-    public function close(Ticket $ticket): void
-    {
-        $ticket->moveTo(new ClosedState());
+        $this->state = $this->state->cancel();
     }
 }
 
-final class ClosedState extends TicketState
-{
-    public function name(): string
-    {
-        return 'closed';
-    }
-}
-
-final class Ticket
-{
-    private TicketState $state;
-
-    public function __construct()
-    {
-        $this->state = new OpenState();
-    }
-
-    /** Called by the state objects, not by client code. */
-    public function moveTo(TicketState $next): void
-    {
-        echo $this->state->name(), ' -> ', $next->name(), "\n";
-        $this->state = $next;
-    }
-
-    public function agentReplies(): void
-    {
-        $this->state->agentReplies($this);
-    }
-
-    public function customerReplies(): void
-    {
-        $this->state->customerReplies($this);
-    }
-
-    public function resolve(): void
-    {
-        $this->state->resolve($this);
-    }
-
-    public function close(): void
-    {
-        $this->state->close($this);
-    }
-}
-
-$ticket = new Ticket();
-$ticket->agentReplies();
-$ticket->customerReplies();
-$ticket->resolve();
-$ticket->customerReplies();
-$ticket->resolve();
-$ticket->close();
-
-try {
-    $ticket->customerReplies();
-} catch (DomainException $e) {
-    echo $e->getMessage(), "\n";
-}
+$order = new Order();
+$order->pay();
+$order->cancel();
+(new Order(new ShippedState()))->cancel();
 ```
 
 ```text title="Output"
-open -> waiting
-waiting -> open
-open -> resolved
-resolved -> open
-open -> resolved
-resolved -> closed
-Cannot reopen a ticket that is closed
+Order paid.
+Order cancelled. Money sent back.
+You can't cancel this order.
 ```
 
-To store a ticket, save the state's name and map it back to a class when you load it.
+`cancel()` gives a different result for each order, but `Order` has no `if`. `ShippedState` is empty because a shipped order allows neither action.
 
 ## When to use
 
-- An object behaves differently depending on its status, and there are several statuses.
-- The same check on a status field appears in many methods.
-- The rules for moving between statuses matter and need tests.
-- You expect new statuses, or new rules for the existing ones.
+- An object behaves differently depending on its status.
+- You see the same `if` on a status in many methods.
+- You expect more statuses or more rules.
 
-Skip it when there are two or three states with little behaviour. An enum with a method that lists the allowed transitions is shorter and shows the rules in one place.
+Skip it if there are only two or three statuses with few rules. An enum and a small `if` are simpler.
 
 ## How to implement
 
-1. List the states, the actions and the allowed transitions. A diagram or a table helps.
-2. Write a state interface, or an abstract class with safe defaults, with one method for each action.
-3. Create a class for each state and move the matching branches into it.
-4. Give the context a property for the current state. Set the first state in the constructor, and replace each status check with a call to the state.
-5. Decide who changes the state. The states can do it, as here, or the context can do it when the rules are simple.
-6. If you save the object, decide which stored value belongs to which state class.
+1. List the states and the actions.
+2. Write a parent class for the states, with one method for each action.
+3. Write one class for each state, and move its rules there.
+4. Keep the current state in the main object, and pass each action to it.
+5. Let each state choose the next state.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| All rules for one state sit in one class | Many small classes, even for a simple flow |
-| The context has no status conditionals | The full flow is spread over the states |
-| Actions that aren't allowed fail in a clear way | States that create each other are coupled |
+| All rules for one state are in one class | Many small classes |
+| The main object has no `if` on the status | You must open several classes to see the full flow |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
 | **State** | The states can move the object to another state |
-| [Strategy](/design-patterns/behavioral/strategy) | The choice comes from outside, and strategies don't know each other |
-| [Singleton](/design-patterns/creational/singleton) or [Flyweight](/design-patterns/structural/flyweight) | Can share state objects, as long as these keep no data about a single context |
-| [Bridge](/design-patterns/structural/bridge) | Splits two groups of classes so each can grow alone |
-| [Memento](/design-patterns/behavioral/memento) | Saves an object's data so you can restore it later |
-
-State and Strategy have almost the same structure. To tell them apart, ask who makes the switch. If the code outside picks the object, it is Strategy. If the states can move the object to another state, it is State.
+| [Strategy](/design-patterns/behavioral/strategy) | The code outside chooses the object, and strategies don't know each other |
+| [Bridge](/design-patterns/structural/bridge) | Splits one big class into two parts that can grow separately |
+| [Singleton](/design-patterns/creational/singleton) | Makes sure that a class has only one object. It says nothing about behaviour |
 
 ## Quick recall
 
@@ -326,20 +203,20 @@ An object behaves differently depending on its state, and each state has its own
 
 </Recall>
 
-<Recall q="What in the code tells you that State may help?">
+<Recall q="In the example, why does Order need no if?">
 
-The same check on a status field appears in many methods, with different behaviour in each branch.
+It passes each action to its current state object, and that object already knows the rules.
 
 </Recall>
 
-<Recall q="Who moves the object to another state?">
+<Recall q="How does a new order become a paid order?">
 
-Usually the current state object, by calling a method on the context. The context can also do it when the rules are simple.
+`pay()` in `NewState` returns a `PaidState`, and the order stores it.
 
 </Recall>
 
 <Recall q="How does State differ from Strategy?">
 
-With State, the states can move the object to another state. With Strategy, the choice comes from outside and strategies don't know each other.
+With State, the states can move the object to another state. With Strategy, the code outside chooses.
 
 </Recall>

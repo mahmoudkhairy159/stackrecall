@@ -15,268 +15,194 @@ Add a **new operation** to a group of classes **without changing those classes**
 
 ## Problem
 
-An expense claim holds different kinds of items: mileage, meals and hotel stays. Each has its own data. Finance needs the amount to pay back. Then it wants a policy check, then an export for the accounting package, then a tax report.
-
-You could add a method for each of these to every item class. `Meal` then knows about payment, policy, accounting and tax. Each new report edits all the classes.
-
-Or you keep the operation outside and check types:
+A shopping cart contains books and food. You need the price with tax. Food has 10% tax and books have none, so you check the type of each item:
 
 ```php
-foreach ($claim as $item) {
-    if ($item instanceof Mileage) {
-        // ...
-    } elseif ($item instanceof Meal) {
-        // ...
-    } elseif ($item instanceof HotelStay) {
-        // ...
+foreach ($cart as $item) {
+    if ($item instanceof Book) {
+        $total += $item->price;
+    } elseif ($item instanceof Food) {
+        $total += $item->price + intdiv($item->price, 10);
     }
 }
 ```
 
-Every operation repeats this list of checks. When you add a fourth kind of expense, nothing tells you which lists you forgot.
+Then you need the weight for shipping. Food travels with an ice pack, so you write the same `if` again. Later you need a discount, and you write it a third time.
+
+You could put these methods in `Book` and `Food`, but then you edit both classes for every new operation.
 
 ## Solution
 
-Give each operation its own class, called a **visitor**. It has one method for each kind of item: `visitMileage`, `visitMeal`, `visitHotelStay`. All code for the policy check is now together in `PolicyCheck`.
+Put each operation in its own class, with one method for each type of item:
 
-Each item gets one small method, `accept`. It calls the visitor's method for its own class. The item knows what it is, so nobody has to check.
+```php
+$visitor->visitBook($book);
+$visitor->visitFood($food);
+```
 
-Two calls choose the code that runs:
+This class is a **visitor**. `PriceWithTax` is one visitor, and `ShippingWeight` is another.
 
-1. `$item->accept($visitor)` runs the `accept` of the item's class, for example `Meal`.
-2. Inside it, `$visitor->visitMeal($this)` runs the `visitMeal` of the visitor's class, for example `PolicyCheck`.
+But who chooses between `visitBook()` and `visitFood()`? The item does, because it knows what it is. Each item gets one small method, `accept()`:
 
-This is called **double dispatch**: the code that runs depends on two objects, the item and the visitor. A normal method call depends on only one, the object before the arrow.
+- You give the visitor to the item: `$item->accept($visitor)`.
+- A `Book` answers by calling `visitBook($this)`.
+- A `Food` answers by calling `visitFood($this)`.
 
-Once the items have `accept`, a new operation is a new visitor. The items don't change for it.
+So no `if` is needed. Books call this **double dispatch**: the item and the visitor together decide which code runs.
+
+You add `accept()` to the items once. After that, a new operation is only a new visitor class.
 
 ## Real-world analogy
 
-A vet, a photographer and a stock inspector visit a farm. The farmer leads each of them to the horses, the cows and the hens. The animals stay the same. What happens depends on who came and on which animal is there.
+A vet visits a farm and checks the horses and the cows. The next day a photographer visits the same animals and takes pictures. The animals don't change. Each guest brings their own work.
 
-In the code, the animals are the expenses, such as `Meal`. The vet, the photographer and the inspector are visitors, such as `PolicyCheck`. The farmer is the client.
+The animals are `Book` and `Food`. The vet and the photographer are visitors.
 
-**To remember it:** the vet, the photographer and the inspector visit the same animals.
+**To remember it:** the animals stay the same, and each visitor brings a new job.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class Expense {
+  class CartItem {
     <<interface>>
-    +accept(ExpenseVisitor)
+    +accept(CartVisitor) int
   }
-  class Mileage
-  class Meal
-  class HotelStay
-  class ExpenseVisitor {
+  class CartVisitor {
     <<interface>>
-    +visitMileage(Mileage)
-    +visitMeal(Meal)
-    +visitHotelStay(HotelStay)
+    +visitBook(Book) int
+    +visitFood(Food) int
   }
-  class Reimbursement {
-    +total() int
-  }
-  class PolicyCheck {
-    +warnings() string[]
-  }
-  Expense <|.. Mileage
-  Expense <|.. Meal
-  Expense <|.. HotelStay
-  ExpenseVisitor <|.. Reimbursement
-  ExpenseVisitor <|.. PolicyCheck
-  Expense ..> ExpenseVisitor : accepts
+  CartItem <|.. Book
+  CartItem <|.. Food
+  CartVisitor <|.. PriceWithTax
+  CartVisitor <|.. ShippingWeight
+  CartItem ..> CartVisitor : accepts
 ```
 
-- **Element** (`Expense`) is the interface with the `accept` method.
-- **Concrete elements** (`Mileage` and the others) each call the visitor's method for their own class.
-- **Visitor** (`ExpenseVisitor`) is the interface with one method for each concrete element.
-- **Concrete visitors** (`Reimbursement`, `PolicyCheck`) each hold one operation and collect its result.
-- **The client** goes through the elements and passes the visitor to each.
+| Name in books | Here | What it does |
+|---|---|---|
+| Element | `CartItem` | The interface with `accept()` |
+| Concrete elements | `Book`, `Food` | Call the visitor method for their own type |
+| Visitor | `CartVisitor` | The interface with one method for each type |
+| Concrete visitors | `PriceWithTax`, `ShippingWeight` | Each contains one operation |
 
 ## PHP example
 
-PHP has no method overloading, so each visit method gets its own name. Amounts are in cents.
+Prices are in cents, and weights are in grams.
 
-```php title="expenses.php"
+```php title="visitor.php"
 <?php
 
 declare(strict_types=1);
 
-interface ExpenseVisitor
+interface CartVisitor
 {
-    public function visitMileage(Mileage $mileage): void;
-
-    public function visitMeal(Meal $meal): void;
-
-    public function visitHotelStay(HotelStay $stay): void;
+    public function visitBook(Book $book): int;
+    public function visitFood(Food $food): int;
 }
 
-interface Expense
+interface CartItem
 {
-    public function accept(ExpenseVisitor $visitor): void;
+    public function accept(CartVisitor $visitor): int;
 }
 
-final readonly class Mileage implements Expense
+final class Book implements CartItem
 {
-    public function __construct(public int $kilometres) {}
+    public function __construct(public int $price, public int $weight) {}
 
-    public function accept(ExpenseVisitor $visitor): void
+    public function accept(CartVisitor $visitor): int
     {
-        $visitor->visitMileage($this);
+        return $visitor->visitBook($this);
     }
 }
 
-final readonly class Meal implements Expense
+final class Food implements CartItem
 {
-    public function __construct(
-        public int $amount,
-        public int $guests,
-    ) {}
+    public function __construct(public int $price, public int $weight) {}
 
-    public function accept(ExpenseVisitor $visitor): void
+    public function accept(CartVisitor $visitor): int
     {
-        $visitor->visitMeal($this);
+        return $visitor->visitFood($this);
     }
 }
 
-final readonly class HotelStay implements Expense
+final class PriceWithTax implements CartVisitor
 {
-    public function __construct(
-        public int $nightlyRate,
-        public int $nights,
-    ) {}
-
-    public function accept(ExpenseVisitor $visitor): void
+    public function visitBook(Book $book): int
     {
-        $visitor->visitHotelStay($this);
+        return $book->price; // no tax
+    }
+
+    public function visitFood(Food $food): int
+    {
+        return $food->price + intdiv($food->price, 10); // 10% tax
     }
 }
 
-final class Reimbursement implements ExpenseVisitor
-{
-    private const int RATE_PER_KM = 30;
+$cart = [new Book(2000, 500), new Food(1000, 300)];
 
-    private int $total = 0;
-
-    public function visitMileage(Mileage $mileage): void
-    {
-        $this->total += $mileage->kilometres * self::RATE_PER_KM;
-    }
-
-    public function visitMeal(Meal $meal): void
-    {
-        $this->total += $meal->amount;
-    }
-
-    public function visitHotelStay(HotelStay $stay): void
-    {
-        $this->total += $stay->nightlyRate * $stay->nights;
-    }
-
-    public function total(): int
-    {
-        return $this->total;
-    }
+$total = 0;
+foreach ($cart as $item) {
+    $total += $item->accept(new PriceWithTax());
 }
-
-final class PolicyCheck implements ExpenseVisitor
-{
-    /** @var list<string> */
-    private array $warnings = [];
-
-    public function visitMileage(Mileage $mileage): void
-    {
-        if ($mileage->kilometres > 400) {
-            $this->warnings[] = "Drive of {$mileage->kilometres} km, limit is 400";
-        }
-    }
-
-    public function visitMeal(Meal $meal): void
-    {
-        $perGuest = intdiv($meal->amount, $meal->guests);
-        if ($perGuest > 4000) {
-            $this->warnings[] = "Meal at {$perGuest} per guest, limit is 4000";
-        }
-    }
-
-    public function visitHotelStay(HotelStay $stay): void
-    {
-        if ($stay->nightlyRate > 15000) {
-            $this->warnings[] = "Hotel at {$stay->nightlyRate} per night, limit is 15000";
-        }
-    }
-
-    /** @return list<string> */
-    public function warnings(): array
-    {
-        return $this->warnings;
-    }
-}
-
-$claim = [
-    new Mileage(kilometres: 120),
-    new Meal(amount: 9000, guests: 2),
-    new HotelStay(nightlyRate: 14000, nights: 2),
-];
-
-$reimbursement = new Reimbursement();
-$policy = new PolicyCheck();
-
-foreach ($claim as $expense) {
-    $expense->accept($reimbursement);
-    $expense->accept($policy);
-}
-
-echo 'To pay back: ', $reimbursement->total(), "\n";
-foreach ($policy->warnings() as $warning) {
-    echo 'Warning: ', $warning, "\n";
-}
+echo "Price with tax: $total\n";
 ```
 
 ```text title="Output"
-To pay back: 40600
-Warning: Meal at 4500 per guest, limit is 4000
+Price with tax: 3100
 ```
 
-Add a `Parking` expense and its `visitParking` method to the interface, and PHP refuses to load any visitor that doesn't implement it. You can't forget one.
+Now you need the total weight. You add one class, and you don't touch `Book` or `Food`:
+
+```php
+final class ShippingWeight implements CartVisitor
+{
+    public function visitBook(Book $book): int
+    {
+        return $book->weight;
+    }
+
+    public function visitFood(Food $food): int
+    {
+        return $food->weight + 200; // plus an ice pack
+    }
+}
+```
+
+Use the same loop with `new ShippingWeight()`, and the total is 1000 grams.
 
 ## When to use
 
-- The set of classes is stable, but you keep adding operations on them.
-- You need to run several unrelated operations over a group of mixed objects, such as a tree.
-- An operation needs different code for each class, and it isn't the job of those classes.
-- An operation collects a result while it goes from object to object.
+- You often add new operations, but the classes stay the same.
+- The operation is different for each class.
+- The operation doesn't belong in those classes.
 
-Skip it when new classes appear often, because each one changes every visitor. For one or two operations, a `match (true)` with `instanceof` checks, or a plain method on the classes, is easier to read.
+Skip it if you often add new classes, or if you have only one or two operations. A normal method in each class is simpler.
 
 ## How to implement
 
-1. Check that the set of element classes rarely changes.
-2. Write a visitor interface with one method for each concrete element.
-3. Add `accept` to the element interface, and write it in every concrete class with a call to its own visit method. Don't inherit it from a shared parent, or the wrong method may be called.
-4. Create a visitor class for each operation and move the code into it.
-5. Let visitors read the data they need from the elements.
-6. In the client, create a visitor, pass it to every element and read the result.
+1. Write a visitor interface with one method for each class.
+2. Add `accept()` to the interface of the items.
+3. Write `accept()` in every item class, and call the visitor method for that class.
+4. Write one visitor class for each operation.
+5. Go through the items and pass the visitor to each one.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| New operations don't touch the element classes | A new element class changes every visitor |
-| All code for one operation sits in one class | Elements must expose the data that visitors need |
-| A visitor can collect a result as it goes | Two calls for each step make the flow harder to follow |
+| You add an operation without editing the items | A new item class means editing every visitor |
+| All code for one operation is in one class | The visitor can only use the public data of the items |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Visitor** | Adds one operation that works on many kinds of objects |
-| [Composite](/design-patterns/structural/composite) | Builds a tree of objects, and a visitor can run an operation over it |
-| [Iterator](/design-patterns/behavioral/iterator) | Decides how you go through a collection, not what happens at each element. They work well together |
-| [Strategy](/design-patterns/behavioral/strategy) | One way of doing a job behind one method, not one method for each class |
-| [Command](/design-patterns/behavioral/command) | Turns a single request into an object |
+| **Visitor** | Adds an operation that works on **several classes** |
+| [Strategy](/design-patterns/behavioral/strategy) | Swaps the way **one job** is done, and has no method for each class |
+| [Iterator](/design-patterns/behavioral/iterator) | Goes through the items, but doesn't say what to do with them |
+| [Composite](/design-patterns/structural/composite) | Builds a tree of objects. A visitor can then work on that tree |
 
 ## Quick recall
 
@@ -286,20 +212,20 @@ Add a new operation to a group of classes without changing those classes.
 
 </Recall>
 
-<Recall q="What does double dispatch mean?">
+<Recall q="What does accept() do in Book?">
 
-The code that runs depends on two objects. The element's class chooses the `accept` method, and the visitor's class chooses the visit method inside it.
-
-</Recall>
-
-<Recall q="What is easy to add with Visitor, and what is hard?">
-
-A new operation is easy: write one new visitor. A new element class is hard: every visitor needs another method.
+It calls `visitBook($this)` on the visitor. This way the book chooses the right method, and no `if` is needed.
 
 </Recall>
 
-<Recall q="Why does each element need its own accept method?">
+<Recall q="What do you write to add a new operation, such as a discount?">
 
-Each one has to call the visit method for its own class. An inherited `accept` would call the same visit method for every child class.
+One new class that implements `CartVisitor`. `Book` and `Food` stay the same.
+
+</Recall>
+
+<Recall q="What is hard to add with Visitor?">
+
+A new item class. Every visitor then needs one more method.
 
 </Recall>

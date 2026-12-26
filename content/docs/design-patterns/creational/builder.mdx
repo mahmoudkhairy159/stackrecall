@@ -1,6 +1,6 @@
 ---
 title: Builder
-description: Build a complex object step by step, then check it and get the finished object at the end.
+description: Build an object step by step, and get the finished object at the end.
 icon: Hammer
 level: beginner
 related:
@@ -11,253 +11,182 @@ related:
 
 ## Intent
 
-Build a complex object **step by step**, then check it and get the finished object at the end.
+Build an object **step by step**, and get the finished object at the end.
 
 ## Problem
 
-A sales tool lets users define reports. A report has a title and columns. It may also have filters, a grouping, a sort order and a row limit.
+Your pizza shop takes orders online. At first a pizza only has a size: `new Pizza('large')`.
 
-With everything in the constructor, a call looks like this:
+Then customers want extra cheese. Then mushrooms, then olives, then a different sauce. Each wish becomes one more constructor parameter:
 
 ```php
-new Report('Revenue', ['region', 'revenue'], [], 'region', null, false, 100);
+$pizza = new Pizza('large', true, false, true, null);
 ```
 
-You can't tell what `null` and `false` mean without opening the class. Named arguments solve that, but other problems remain:
+What does the second `true` mean? You have to open the class to find out. If you swap two values by mistake, the customer gets the wrong pizza and PHP shows no error.
 
-- Some parts come from a loop or depend on a condition. The caller has to collect them in separate variables first.
-- Some rules involve several parts. For example, you can only group by a column that is in the report.
-- Every screen that makes a monthly report repeats the same list of arguments.
-
-Setters on the report don't solve it either. The report would be unfinished between calls, and any code could change it later.
+The more options an object has, the harder it is to read and write the line that creates it.
 
 ## Solution
 
-Collect the parts in a separate class, the builder. It has one method for each part and keeps the values until you ask for the result.
+Give every option its own method, and call only the ones you need:
 
-`build()` is the last step. It checks the rules that involve several parts, then creates the report. The report is complete from the start, so it can be immutable: nobody can change it afterwards.
+```php
+$pizza = (new PizzaBuilder('large'))->extraCheese()->topping('olives')->build();
+```
 
-If you often need the same combination, put those calls in their own class, called a director.
+`PizzaBuilder` is the **builder**. It remembers your choices until the pizza is ready.
+
+- Each step has a name, so you can read the order.
+- Each step returns the builder, so you can call the next step directly.
+- `build()` is the last step. It creates the `Pizza`.
+
+PHP can solve small cases without this pattern. With **named arguments** you write `new Pizza(size: 'large', olives: true)`, and the other options keep their default values. A builder helps when you add the parts one at a time, for example in a loop.
 
 ## Real-world analogy
 
-You book a trip on a travel site. You pick a flight, and maybe a hotel or a rental car, in any order. The site keeps your choices in a draft. When you press confirm, it checks that the dates fit and gives you one finished booking.
+You book a trip on a travel site. You choose a flight, then maybe a hotel, then maybe a car. The site remembers your choices. When you press "confirm", you get one finished booking.
 
-The draft is `ReportBuilder`, the confirm button is `build()`, and the finished booking is `Report`.
+The site is the builder, the confirm button is `build()`, and the booking is the `Pizza`.
 
-**To remember it:** a travel booking is a draft until you press confirm.
+**To remember it:** make your choices one by one, then press confirm.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class ReportPresets {
-    +topRegions(ReportBuilder) Report
+  class PizzaBuilder {
+    +extraCheese() self
+    +topping(name) self
+    +build() Pizza
   }
-  class ReportBuilder {
-    -list columns
-    -list filters
-    +columns(string...) self
-    +where(string) self
-    +groupBy(string) self
-    +limit(int) self
-    +build() Report
+  class Pizza {
+    +describe() string
   }
-  class Report {
-    +string title
-    +list columns
-    +list filters
-    +string groupBy
-    +int limit
-  }
-  ReportPresets ..> ReportBuilder : runs steps on
-  ReportBuilder ..> Report : creates
+  PizzaBuilder ..> Pizza : creates
 ```
 
-- **Builder** (`ReportBuilder`) collects the parts, one method for each. Its `build()` returns the result.
-- **Product** (`Report`) is the finished object.
-- **Director** (`ReportPresets`) runs a fixed list of steps for a common case. It is optional.
-- **Client** is the code that needs the report. It calls the steps itself or uses the director.
-
-The classic form has an interface with several builders. From the same steps, one could create the report and another its documentation. For a single product, one builder is enough.
+| Name in books | Here | What it does |
+|---|---|---|
+| Builder | `PizzaBuilder` | Remembers the choices and creates the object |
+| Product | `Pizza` | The finished object |
+| Director | Not used here | An optional class that runs the same steps for a common order |
 
 ## PHP example
 
-Each step returns `$this`, so calls can be chained. `build()` rejects a grouping on a column that isn't in the report.
+Here `Pizza` keeps its toppings in one list, so a new topping doesn't need a new parameter.
 
-```php title="report-builder.php"
+```php title="builder.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Report
+final readonly class Pizza
 {
-    /**
-     * @param list<string> $columns
-     * @param list<string> $filters
-     */
     public function __construct(
-        public string $title,
-        public array $columns,
-        public array $filters,
-        public ?string $groupBy,
-        public ?int $limit,
+        private string $size,
+        private bool $extraCheese,
+        private array $toppings,
     ) {}
 
     public function describe(): string
     {
-        return sprintf(
-            '%s: %s | filters: %s | group: %s | limit: %s',
-            $this->title,
-            implode(', ', $this->columns),
-            implode(' and ', $this->filters) ?: 'none',
-            $this->groupBy ?? 'none',
-            $this->limit ?? 'none',
-        );
+        $cheese = $this->extraCheese ? 'extra cheese' : 'normal cheese';
+
+        return "$this->size pizza, $cheese, toppings: " . implode(', ', $this->toppings);
     }
 }
 
-final class ReportBuilder
+final class PizzaBuilder
 {
-    /** @var list<string> */
-    private array $columns = [];
+    private bool $extraCheese = false;
+    private array $toppings = [];
 
-    /** @var list<string> */
-    private array $filters = [];
+    public function __construct(private string $size) {}
 
-    private ?string $groupBy = null;
-    private ?int $limit = null;
-
-    public function __construct(private readonly string $title) {}
-
-    public function columns(string ...$columns): self
+    public function extraCheese(): self
     {
-        $this->columns = [...$this->columns, ...array_values($columns)];
+        $this->extraCheese = true;
+        return $this; // So you can call the next step directly.
+    }
 
+    public function topping(string $name): self
+    {
+        $this->toppings[] = $name;
         return $this;
     }
 
-    public function where(string $filter): self
+    public function build(): Pizza
     {
-        $this->filters[] = $filter;
-
-        return $this;
-    }
-
-    public function groupBy(string $column): self
-    {
-        $this->groupBy = $column;
-
-        return $this;
-    }
-
-    public function limit(int $rows): self
-    {
-        $this->limit = $rows;
-
-        return $this;
-    }
-
-    public function build(): Report
-    {
-        if ($this->columns === []) {
-            throw new LogicException('A report needs at least one column.');
-        }
-        if ($this->groupBy !== null && !in_array($this->groupBy, $this->columns, true)) {
-            throw new LogicException("Cannot group by {$this->groupBy}: it is not a column.");
-        }
-
-        return new Report($this->title, $this->columns, $this->filters, $this->groupBy, $this->limit);
+        return new Pizza($this->size, $this->extraCheese, $this->toppings);
     }
 }
 
-final class ReportPresets
-{
-    public function topRegions(ReportBuilder $builder): Report
-    {
-        return $builder
-            ->columns('region', 'revenue')
-            ->groupBy('region')
-            ->limit(5)
-            ->build();
-    }
-}
+$pizza = (new PizzaBuilder('large'))->extraCheese()->topping('olives')->build();
+echo $pizza->describe(), "\n";
 
-$builder = (new ReportBuilder('Open orders'))->columns('order', 'customer');
-foreach (['status = open', 'total > 1000'] as $filter) {
-    $builder->where($filter);
+$builder = new PizzaBuilder('small');
+foreach (['mushrooms', 'onions'] as $name) {
+    $builder->topping($name);
 }
 echo $builder->build()->describe(), "\n";
-
-echo (new ReportPresets())->topRegions(new ReportBuilder('Top regions'))->describe(), "\n";
-
-try {
-    (new ReportBuilder('Broken'))->columns('order')->groupBy('region')->build();
-} catch (LogicException $exception) {
-    echo $exception->getMessage(), "\n";
-}
 ```
 
 ```text title="Output"
-Open orders: order, customer | filters: status = open and total > 1000 | group: none | limit: none
-Top regions: region, revenue | filters: none | group: region | limit: 5
-Cannot group by region: it is not a column.
+large pizza, extra cheese, toppings: olives
+small pizza, normal cheese, toppings: mushrooms, onions
 ```
+
+The first order reads like a sentence. The second one adds its toppings in a loop, and the `Pizza` is created only when all of them are known.
 
 ## When to use
 
-- An object has many optional parts, and callers use different combinations.
-- The parts arrive one at a time, from a loop, a form or a parser.
-- Some rules involve several parts and must be checked before the object exists.
-- The same steps should produce different kinds of result.
-- Tests need many slightly different objects with good defaults.
+- An object has many optional parts.
+- You get the parts one at a time, from a loop or a form.
+- You want to check all the choices together before the object exists. `build()` is a good place for that.
 
-Skip it when the constructor has only a few parameters. PHP's named arguments and default values already make such a call readable, and PHP still reports a missing argument.
+Skip it if the constructor has only a few parameters. Named arguments and default values are simpler.
 
 ## How to implement
 
-1. List the parts of the object and mark the required ones.
-2. Create the builder. Its constructor takes the required parts, and the other parts get a default.
-3. Add one method for each optional part, and return `$this` from each.
-4. Add `build()`. Check the rules that involve several parts, then create an immutable product.
-5. Use a new builder for each product. If you want to reuse one, decide what a second `build()` does.
-6. Move combinations that repeat into a director.
+1. Create a builder class, and put the required values in its constructor.
+2. Give every optional value a default in the builder.
+3. Add one method for each option, and return `$this` from it.
+4. Add `build()`, which creates the finished object.
+5. Use a new builder for each object, because a builder remembers its old choices.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Calls read as a list of named steps | An extra class that repeats the product's fields |
-| The product is complete and valid once it exists | A forgotten step shows up at run time, not in static analysis |
-| Parts can be added conditionally or in a loop | A reused builder can leak parts into the next product |
+| Every choice has a name | One more class to write |
+| You can add parts in a loop or an `if` | A new option changes the object and its builder |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Builder** | Takes several calls to make one object, which exists only at the end. |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Returns each object from a single call and makes sure the objects match. |
-| [Prototype](/design-patterns/creational/prototype) | Starts from a finished object, copies it and changes a few parts. |
-| [Composite](/design-patterns/structural/composite) | Is a tree of objects. A builder can help you put the tree together. |
-| [Decorator](/design-patterns/structural/decorator) | Also adds things in steps, but wraps an object that already works. |
+| **Builder** | Makes **one** object in several steps |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Makes **several** objects that match, each in one call |
+| [Prototype](/design-patterns/creational/prototype) | Starts with a copy of a finished object |
 
 ## Quick recall
 
 <Recall q="What does Builder do, in one sentence?">
 
-Build a complex object step by step, then check it and get the finished object at the end.
+Build an object step by step, and get the finished object at the end.
 
 </Recall>
 
-<Recall q="Why check the rules in build() and not in each step?">
+<Recall q="Why do extraCheese() and topping() return $this?">
 
-Some rules involve several parts, so you can only check them when all parts are known. Checking earlier would force callers to use a fixed order.
+So you can call the next step directly on the result.
 
 </Recall>
 
-<Recall q="What does the director do, and do you always need one?">
+<Recall q="When is the Pizza created?">
 
-It runs a fixed list of steps on a builder for a common case. It is optional, because the client can call the steps itself.
+Only when you call `build()`. Before that, `PizzaBuilder` just remembers the choices.
 
 </Recall>
 

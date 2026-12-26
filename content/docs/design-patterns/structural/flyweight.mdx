@@ -15,230 +15,167 @@ Let many objects **share the data that is the same**, so they use less memory.
 
 ## Problem
 
-A hospital plans shifts for thousands of staff. The planner loads a whole year to check rest times, so it holds more than a million shifts at once.
-
-Each shift carries everything about itself:
+Your app shows a map with pins for cafés, hotels and museums. Each pin has a position and an icon:
 
 ```php
-final class Shift
+class Pin
 {
-    public int $employeeId;
-    public string $date;
-    public string $label;       // "Night"
-    public int $startHour;      // 22
-    public int $endHour;        // 6
-    public int $breakMinutes;   // 45
-    public array $requiredSkills;
+    private string $image;
+
+    public function __construct(public int $x, public int $y, string $kind)
+    {
+        $this->image = file_get_contents("$kind.png");
+    }
 }
 ```
 
-Only the employee and the date belong to one shift. The other five values repeat, because there are only a few kinds of shift. The planner stores the same details a million times and runs out of memory.
+With 20 pins, this is fine. Then the map grows to 3,000 pins. Each pin loads its own copy of the image, but there are only three different images.
+
+The same three images fill the memory again and again.
 
 ## Solution
 
-Split the data in two:
+Move the image to its own class, and let the pins share it:
 
-- **Intrinsic state** is the same wherever it appears: the label, the hours, the break and the skills.
-- **Extrinsic state** depends on the situation: who works, and when.
+```php
+$first = new Pin(10, 20, $cafeIcon);
+$second = new Pin(30, 40, $cafeIcon);
+```
 
-Move the intrinsic state into its own class, and create one object for each kind of shift. That object is the flyweight. Every night shift points to the same one.
+- The shared object, `Icon`, is the **flyweight**. There is one for each kind of place.
+- Each pin keeps only what is its own: the position.
+- A small **factory** gives out the icons. If an icon already exists, it returns that one.
 
-A factory hands them out. Ask for "night" twice, and you get the same object twice.
-
-Many shifts share a flyweight, so it must be immutable (it never changes after it is created). If it needs extrinsic data to do its work, you pass that in as an argument.
+A shared icon must never change, because a change would show on every pin that uses it.
 
 ## Real-world analogy
 
-A printed timetable marks trains with small symbols: a bicycle, a cup, a bed. A key at the bottom explains each one once. Nobody prints the full explanation next to every train.
+In a classroom, one poster hangs on the wall. All the students look at the same poster, so nobody needs their own copy. Each student has only their own notebook.
 
-Each train is a `Shift`. The symbol is its reference to a `ShiftType`, and the explanation in the key is the `ShiftType` itself.
+The poster is an `Icon`, a student is a `Pin`, and the notebook is the pin's position.
 
-**To remember it:** small symbols on a timetable, explained once in the key.
+**To remember it:** one poster on the wall for the whole class.
 
 ## Structure
 
 ```mermaid
 classDiagram
-  class Rota {
-    -Shift[] shifts
+  class Pin {
+    +int x
+    +int y
+    +Icon icon
   }
-  class Shift {
-    +int employeeId
-    +int day
-    +ShiftType type
+  class Icon {
+    +string kind
   }
-  class ShiftType {
-    +string label
-    +int startHour
-    +int hours
-    +describe(day) string
+  class IconFactory {
+    -Icon[] icons
+    +get(kind) Icon
   }
-  class ShiftTypes {
-    -ShiftType[] pool
-    +get(code) ShiftType
-  }
-  Rota o--> "0..*" Shift
-  Shift "0..*" --> "1" ShiftType
-  ShiftTypes o--> "0..*" ShiftType : shares
-  Rota ..> ShiftTypes : asks for types
+  Pin "many" --> "1" Icon : shares
+  IconFactory o--> Icon : keeps one of each kind
 ```
 
-- **Flyweight** (`ShiftType`) holds the intrinsic state. It is shared and never changes.
-- **Context** (`Shift`) holds the extrinsic state and a reference to a flyweight.
-- **Flyweight factory** (`ShiftTypes`) creates each flyweight once and returns the same one on every later request.
-- **The client** (`Rota`) gets flyweights from the factory and never creates them itself.
+| Name in books | Here | What it does |
+|---|---|---|
+| Flyweight | `Icon` | Holds the data that is the same |
+| Context | `Pin` | Holds its own data and a link to an icon |
+| Flyweight factory | `IconFactory` | Creates each icon once and returns it again |
+| Intrinsic state | The image | The data that is shared |
+| Extrinsic state | `x` and `y` | The data that is different for each pin |
 
 ## PHP example
 
-The rota covers 30 people over 28 days. It holds 840 shifts but only three shift types.
-
-```php title="rota.php"
+```php title="flyweight.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class ShiftType
+// The shared object. It never changes.
+final readonly class Icon
+{
+    public function __construct(public string $kind)
+    {
+        // A real app would load the image here.
+        echo "Loading $kind.png\n";
+    }
+}
+
+final class IconFactory
+{
+    /** @var array<string, Icon> */
+    private array $icons = [];
+
+    public function get(string $kind): Icon
+    {
+        if (!isset($this->icons[$kind])) {
+            $this->icons[$kind] = new Icon($kind);
+        }
+
+        return $this->icons[$kind];
+    }
+}
+
+final class Pin
 {
     public function __construct(
-        public string $label,
-        public int $startHour,
-        public int $hours,
+        public int $x,
+        public int $y,
+        public Icon $icon,
     ) {}
-
-    public function describe(int $day): string
-    {
-        $endHour = ($this->startHour + $this->hours) % 24;
-
-        return sprintf('Day %d, %s, %02d:00 to %02d:00', $day, $this->label, $this->startHour, $endHour);
-    }
 }
 
-final class ShiftTypes
-{
-    private const array DEFINITIONS = [
-        'early' => ['Early', 6, 8],
-        'late' => ['Late', 14, 8],
-        'night' => ['Night', 22, 8],
-    ];
+$factory = new IconFactory();
+$pins = [];
 
-    /** @var array<string, ShiftType> */
-    private array $pool = [];
-
-    public function get(string $code): ShiftType
-    {
-        return $this->pool[$code] ??= $this->create($code);
-    }
-
-    private function create(string $code): ShiftType
-    {
-        $definition = self::DEFINITIONS[$code]
-            ?? throw new InvalidArgumentException("Unknown shift type {$code}");
-
-        return new ShiftType(...$definition);
-    }
+for ($i = 1; $i <= 1000; $i++) {
+    $pins[] = new Pin($i, 10, $factory->get('cafe'));
+    $pins[] = new Pin($i, 20, $factory->get('hotel'));
+    $pins[] = new Pin($i, 30, $factory->get('museum'));
 }
 
-final readonly class Shift
-{
-    public function __construct(
-        public int $employeeId,
-        public int $day,
-        public ShiftType $type,
-    ) {}
-
-    public function describe(): string
-    {
-        return "Employee {$this->employeeId}: {$this->type->describe($this->day)}";
-    }
-}
-
-final class Rota
-{
-    /** @var list<Shift> */
-    private array $shifts = [];
-
-    public function __construct(private readonly ShiftTypes $types) {}
-
-    public function plan(int $employeeId, int $day, string $code): Shift
-    {
-        return $this->shifts[] = new Shift($employeeId, $day, $this->types->get($code));
-    }
-
-    public function shiftCount(): int
-    {
-        return count($this->shifts);
-    }
-
-    public function typeCount(): int
-    {
-        $ids = array_map(fn (Shift $shift): int => spl_object_id($shift->type), $this->shifts);
-
-        return count(array_unique($ids));
-    }
-}
-
-$rota = new Rota(new ShiftTypes());
-$codes = ['early', 'late', 'night'];
-
-for ($employeeId = 1; $employeeId <= 30; $employeeId++) {
-    for ($day = 1; $day <= 28; $day++) {
-        $shift = $rota->plan($employeeId, $day, $codes[($employeeId + $day) % 3]);
-    }
-}
-
-echo $shift->describe(), "\n";
-echo 'Shifts: ', $rota->shiftCount(), "\n";
-echo 'Shift type objects: ', $rota->typeCount(), "\n";
+echo 'Pins on the map: ' . count($pins) . "\n";
 ```
 
 ```text title="Output"
-Employee 30: Day 28, Late, 14:00 to 22:00
-Shifts: 840
-Shift type objects: 3
+Loading cafe.png
+Loading hotel.png
+Loading museum.png
+Pins on the map: 3000
 ```
 
-PHP gives you some of this for free. Assigning an object to a variable copies a handle, not the object. An enum case is a single shared instance, so a fixed set of types can often be an enum with methods.
+There are 3,000 pins, but each image is loaded only once. PHP doesn't copy an object when you pass it, so all the café pins point to the same `Icon`.
 
 ## When to use
 
-- You hold a very large number of similar objects in memory at once.
-- You have measured the memory use, and these objects are the cause.
-- Most of their data repeats, and a few shared objects could hold it.
-- No code needs each object to have its own copy of the shared part.
+- You keep a very large number of objects in memory at the same time.
+- Most of their data is the same.
+- You have measured the memory, and it is a real problem.
 
-Skip it in a typical web request that loads a page of records. It is simpler to load fewer rows, or to read them one at a time with a generator. Flyweight helps more in imports, planners and long-running workers.
+Skip it if you have only a few objects. Loading fewer objects at a time is often simpler.
 
 ## How to implement
 
-1. Measure first, and confirm that repeated data is the problem.
-2. Sort the fields into intrinsic (same everywhere) and extrinsic (depends on the situation).
-3. Move the intrinsic fields into a `readonly` class.
-4. Write a factory that keeps a pool of flyweights, with a key for each one.
-5. In the original class, replace the repeated fields with a reference to the flyweight.
-6. Pass extrinsic values as arguments to any flyweight method that needs them.
-
-In a long-running worker, make sure the pool can't grow without limit.
+1. Split the data into two parts: what is the same, and what is different for each object.
+2. Move the part that is the same into a `readonly` class.
+3. Write a factory that creates each shared object once.
+4. In the big group of objects, keep only a link to the shared object.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Much less memory when a lot of data repeats | The code is harder to follow with state in two places |
-| Shared values are defined once | No gain when the objects have little in common |
-| Immutable flyweights are safe to share | Looking up flyweights costs a little time |
+| Much less memory when a lot of data repeats | The data is split over two classes |
+| Shared data is loaded once | No gain when the objects are all different |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Flyweight** | Keeps one shared, immutable object for each distinct value. |
-| [Singleton](/design-patterns/creational/singleton) | Allows only one object of a class. |
-| [Factory Method](/design-patterns/creational/factory-method) | Usually returns a new object. A flyweight factory returns an existing one when it can. |
-| [Composite](/design-patterns/structural/composite) | Builds a tree. Identical leaves in it can be shared as flyweights. |
-| [State](/design-patterns/behavioral/state) | Gives each state its own class. State objects without data of their own can be shared too. |
-| [Strategy](/design-patterns/behavioral/strategy) | Gives each way of doing a job its own class. Strategy objects without data can be shared too. |
-
-To tell Flyweight and Singleton apart, count the objects. A singleton class has one. A flyweight class has one for each kind, such as early, late and night.
+| **Flyweight** | Shares **one object for each kind** |
+| [Singleton](/design-patterns/creational/singleton) | Allows only one object of the whole class |
+| [Factory Method](/design-patterns/creational/factory-method) | Decides which object to create, not whether to share it |
+| [Composite](/design-patterns/structural/composite) | Builds a tree of objects, and doesn't try to save memory |
 
 ## Quick recall
 
@@ -248,20 +185,20 @@ It lets many objects share the data that is the same, so they use less memory.
 
 </Recall>
 
-<Recall q="What is the difference between intrinsic and extrinsic state?">
+<Recall q="In the example, what is shared and what is not?">
 
-Intrinsic state is the same everywhere, so it can be shared. Extrinsic state depends on the situation, so it stays outside the flyweight.
-
-</Recall>
-
-<Recall q="Why must a flyweight never change?">
-
-Many objects point to it. A change made for one of them would change all of them.
+The `Icon` is shared. The position, `x` and `y`, belongs to each `Pin`.
 
 </Recall>
 
-<Recall q="When is Flyweight not worth it?">
+<Recall q="What does IconFactory do?">
 
-When you have few objects, when little of their data repeats, or when you haven't measured a memory problem.
+It creates each icon once. When you ask for the same kind again, it returns the same object.
+
+</Recall>
+
+<Recall q="Why must a shared icon never change?">
+
+Many pins use it, so a change would show on all of them.
 
 </Recall>

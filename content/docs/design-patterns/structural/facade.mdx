@@ -15,36 +15,37 @@ Give a complicated group of classes **one simple entry point**.
 
 ## Problem
 
-A company hires someone. The HR system has to create an account, add the person to payroll and reserve a laptop. Each step belongs to a different class, and the later steps need the email address from the first.
-
-The controller for the hiring form does it all:
+A customer buys a book in your online shop. The website must reserve it, take the money and send it, in that order:
 
 ```php
-$email = $directory->createAccount($name);
-$directory->addToGroup($email, $team);
-$payroll->enrol($email, $salary, $startDate);
-$equipment->reserve($email, 'laptop');
+$stock->reserve('Book');
+$payment->charge(20);
+$delivery->send('Book', '5 Hill Street');
 ```
 
-Then the CSV import needs the same steps, and so does the API. Now there are three copies:
+Then you build a mobile app, and you copy these lines. Then staff take orders by phone, and you copy them again.
 
-- Each copy has to get the order right.
-- When payroll adds a required step, one copy is easily missed.
-- Every caller depends on three classes that it doesn't care about.
+One day you must add a step, such as an invoice, and you forget one of the copies.
 
 ## Solution
 
-Write one class with a method for the whole task: `hire()`. It holds the directory, payroll and equipment objects, and calls them in the right order.
+Put the steps in one class, behind one method:
 
-The controller, the import and the API now depend on that one class. The steps are in one place, so you change them once.
+```php
+$shop->placeOrder('Book', 20, '5 Hill Street');
+```
 
-The parts stay available. Code that needs something unusual, such as moving a person to another group, can still call the directory.
+This class is the **facade**: a simple front for a group of classes.
+
+- It knows which classes to call, and in what order.
+- The website, the mobile app and the phone staff call only `placeOrder()`.
+- `Stock`, `Payment` and `Delivery` don't change. You can still use them directly.
 
 ## Real-world analogy
 
-You press the start button of a car. The battery, the fuel pump and the starter motor work in the right order. You don't need to know them, and a mechanic can still reach each part.
+You press the start button of a car. The battery, the fuel pump and the starter motor work in the right order. You don't need to know about them.
 
-The driver is `HiringController`, and the button is `Onboarding`. The parts are `StaffDirectory`, `Payroll` and `EquipmentDesk`.
+The button is `Shop`, pressing it is `placeOrder()`, and the car parts are `Stock`, `Payment` and `Delivery`.
 
 **To remember it:** one start button in a car.
 
@@ -52,159 +53,126 @@ The driver is `HiringController`, and the button is `Onboarding`. The parts are 
 
 ```mermaid
 classDiagram
-  class HiringController
-  class Onboarding {
-    -StaffDirectory directory
-    -Payroll payroll
-    -EquipmentDesk equipment
-    +hire(NewHire) string
+  class Shop {
+    +placeOrder(product, price, address)
   }
-  class StaffDirectory {
-    +createAccount(name) string
-    +addToGroup(email, group) void
+  class Stock {
+    +reserve(product)
   }
-  class Payroll {
-    +enrol(email, salary) void
+  class Payment {
+    +charge(price)
   }
-  class EquipmentDesk {
-    +reserve(email, item) void
+  class Delivery {
+    +send(product, address)
   }
-  HiringController --> Onboarding
-  Onboarding --> StaffDirectory
-  Onboarding --> Payroll
-  Onboarding --> EquipmentDesk
+  Website --> Shop
+  Shop --> Stock
+  Shop --> Payment
+  Shop --> Delivery
 ```
 
-- **Client** (`HiringController`) is the code that needs the task done. It calls the facade.
-- **Facade** (`Onboarding`) knows which parts to use and in what order.
-- **Subsystem classes** (`StaffDirectory`, `Payroll`, `EquipmentDesk`) are the parts that do the work. They don't know that the facade exists.
-
-A facade doesn't need an interface. Add one if clients should be able to swap it or fake it in tests.
+| Name in books | Here | What it does |
+|---|---|---|
+| Client | `Website`, or any code that places an order | Calls the facade |
+| Facade | `Shop` | Calls the parts in the right order |
+| Subsystem classes | `Stock`, `Payment`, `Delivery` | Do the real work |
 
 ## PHP example
 
-The subsystem classes print what they do. Real ones would call other systems.
-
-```php title="onboarding.php"
+```php title="facade.php"
 <?php
 
 declare(strict_types=1);
 
-final class StaffDirectory
+final class Stock
 {
-    public function createAccount(string $name): string
+    public function reserve(string $product): void
     {
-        $email = strtolower(str_replace(' ', '.', $name)) . '@example.com';
-        echo "Directory: created {$email}\n";
-
-        return $email;
-    }
-
-    public function addToGroup(string $email, string $group): void
-    {
-        echo "Directory: added {$email} to {$group}\n";
+        echo "Stock: $product reserved\n";
     }
 }
 
-final class Payroll
+final class Payment
 {
-    public function enrol(string $email, int $monthlySalary): void
+    public function charge(int $price): void
     {
-        echo "Payroll: enrolled {$email} at {$monthlySalary} a month\n";
+        echo "Payment: $price euros paid\n";
     }
 }
 
-final class EquipmentDesk
+final class Delivery
 {
-    public function reserve(string $email, string $item): void
+    public function send(string $product, string $address): void
     {
-        echo "Equipment: reserved a {$item} for {$email}\n";
+        echo "Delivery: $product sent to $address\n";
     }
 }
 
-final readonly class NewHire
+// The facade.
+final class Shop
 {
     public function __construct(
-        public string $name,
-        public string $team,
-        public int $monthlySalary,
-    ) {}
-}
-
-final readonly class Onboarding
-{
-    public function __construct(
-        private StaffDirectory $directory,
-        private Payroll $payroll,
-        private EquipmentDesk $equipment,
+        private Stock $stock,
+        private Payment $payment,
+        private Delivery $delivery,
     ) {}
 
-    public function hire(NewHire $person): string
+    public function placeOrder(string $product, int $price, string $address): void
     {
-        $email = $this->directory->createAccount($person->name);
-        $this->directory->addToGroup($email, $person->team);
-        $this->payroll->enrol($email, $person->monthlySalary);
-        $this->equipment->reserve($email, 'laptop');
-
-        return $email;
+        $this->stock->reserve($product);
+        $this->payment->charge($price);
+        $this->delivery->send($product, $address);
     }
 }
 
-$directory = new StaffDirectory();
-$onboarding = new Onboarding($directory, new Payroll(), new EquipmentDesk());
+$shop = new Shop(new Stock(), new Payment(), new Delivery());
 
-$email = $onboarding->hire(new NewHire('Mara Lind', 'design', 3800));
-
-// The parts are still available for less common work.
-$directory->addToGroup($email, 'fire-wardens');
+// This is all the website has to call.
+$shop->placeOrder('Book', 20, '5 Hill Street');
 ```
 
 ```text title="Output"
-Directory: created mara.lind@example.com
-Directory: added mara.lind@example.com to design
-Payroll: enrolled mara.lind@example.com at 3800 a month
-Equipment: reserved a laptop for mara.lind@example.com
-Directory: added mara.lind@example.com to fire-wardens
+Stock: Book reserved
+Payment: 20 euros paid
+Delivery: Book sent to 5 Hill Street
 ```
+
+The order of the steps is written once, in `placeOrder()`. A new step goes there too.
 
 ## When to use
 
-- Several callers repeat the same calls to the same group of classes.
+- Several places repeat the same calls to the same classes.
 - A library is large, and you need only a small part of it.
-- You want one clear entry point to a module, so other modules don't depend on its internals.
+- You want one clear way into a part of your app.
 
-Skip it when there is one caller and a couple of simple calls. A facade that only passes on single calls adds a layer and hides nothing.
+Skip it if one place makes one or two simple calls. Call the classes directly.
 
-Laravel's facades share the name but are something else. They are static-looking shortcuts to objects in the service container, and they don't have to simplify a group of classes.
+Laravel facades are something else: they are short, static-looking ways to reach one object that Laravel manages.
 
 ## How to implement
 
-1. List the tasks that callers need, not the methods of the parts.
-2. Create a class with one method for each task.
-3. Pass the parts in through the constructor.
-4. Move the calls into the method, and return only what callers need.
-5. Make the callers use the facade.
-6. If it starts to cover unrelated tasks, split it into several facades.
+1. Find the calls that several places repeat.
+2. Create a class with one method for the whole task.
+3. Pass the parts to its constructor.
+4. Move the calls into the method, in the right order.
+5. Make the other code call the facade.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Callers depend on one class instead of many | It can grow into a class that does everything |
-| The order of steps is written once | Its simple methods can't cover every need |
-| You can change the subsystem behind it | Callers can still bypass it unless you enforce the rule |
+| Other code uses one class instead of many | It can grow until it does too much |
+| The order of the steps is written once | It covers common tasks, not every special case |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Facade** | Gives a new, simple interface to many classes. |
-| [Adapter](/design-patterns/structural/adapter) | Changes the interface, so an existing class fits your code. |
-| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access to one object. |
-| [Mediator](/design-patterns/behavioral/mediator) | Also sits between objects, but they know it and talk to each other through it. |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Can hide how the parts are created. Facade hides how they are used. |
-
-To tell Facade and Mediator apart, ask whether the parts know about it. The parts behind a facade don't. The objects around a mediator do.
+| **Facade** | Gives **one simple interface to many classes** |
+| [Adapter](/design-patterns/structural/adapter) | Changes the interface of a class, so it fits your code |
+| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access |
+| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour |
+| [Mediator](/design-patterns/behavioral/mediator) | The parts know the mediator and talk through it, while parts don't know a facade |
 
 ## Quick recall
 
@@ -214,20 +182,20 @@ It gives a complicated group of classes one simple entry point.
 
 </Recall>
 
-<Recall q="Can callers still use the classes behind it directly?">
+<Recall q="In the example, what does Shop know that the website doesn't?">
 
-Yes. The facade covers the common tasks and doesn't block access to the parts.
-
-</Recall>
-
-<Recall q="How is Facade different from Mediator?">
-
-A facade calls the parts, and they don't know about it. With a mediator, the objects know it and use it to talk to each other.
+Which classes to call, and in what order: `Stock`, then `Payment`, then `Delivery`.
 
 </Recall>
 
-<Recall q="What is the main risk as a facade grows?">
+<Recall q="Can you still use Stock directly?">
 
-It can become a class that does everything. Split it by task before that happens.
+Yes. The facade doesn't block the classes behind it.
+
+</Recall>
+
+<Recall q="How is Facade different from Adapter?">
+
+Facade gives one simple interface to many classes. Adapter changes the interface of a class, so it fits your code.
 
 </Recall>
