@@ -11,29 +11,58 @@ related:
 
 ## In one line
 
-Aim for low coupling between classes and high cohesion inside each one.
+Coupling is **between** classes, and you want it low. Cohesion is **inside** a class, and you want it high.
 
 ## Why it matters
 
-A gym's `CheckInDesk` reads a member's expiry date and compares it with today to decide who may enter. The mobile app does the same comparison.
+A gym checks memberships in two places, the front desk and the mobile app. Each compares the dates itself:
 
-Then members get a grace period of three days. You update the desk and miss the app, so the app shows "expired" to members whom the desk lets in. The rule is scattered, and both classes depend on how a membership stores its data.
+```php title="The same rule in two classes"
+// CheckInDesk
+if ($today <= $membership->expiresOn) { /* let them in */ }
+
+// MobileApp
+if ($today <= $membership->expiresOn) { /* show "active" */ }
+```
+
+The gym now allows three extra days. You update the desk and forget the app. The desk lets members in while their app says "expired".
+
+Both ideas explain what went wrong:
+
+- **High coupling:** the desk and the app both depend on how a membership stores its date.
+- **Low cohesion:** the rule about memberships isn't in `Membership`.
 
 ## How it works
 
-**Coupling** is how much one class must know about another. From tight to loose:
+Think of a kitchen. Cups in the cup cupboard and tools in the toolbox is high cohesion: each place holds things that belong together. Being able to replace the kettle without rewiring the kitchen is low coupling.
 
-1. Reading or changing another object's internal data.
-2. Calling methods of a concrete class.
-3. Calling methods of a small interface.
+| | Coupling | Cohesion |
+| --- | --- | --- |
+| Where | Between classes | Inside one class |
+| Question | If I change this class, what else must change? | Do these methods belong together? |
+| Goal | Low | High |
+| Bad sign | One small change means editing many classes | A `Utils` class with dates, text and email |
+| How to fix it | Call a method instead of reading data | Move code next to the data it uses |
 
-**Cohesion** is how closely the parts of one class are related. In a cohesive class, the methods work on the same data for the same purpose. A `Utils` class with date, text and email helpers has low cohesion.
+### From tight to loose coupling
 
-The two affect each other. Move a rule next to the data it uses, and cohesion goes up. Other classes then stop needing that data, so coupling goes down.
+1. **Tightest:** you read or change another object's data.
+2. **Better:** you call a method of a specific class.
+3. **Loosest:** you call a method of a small interface.
+
+You don't always need the third step. Going from the first to the second already helps a lot.
+
+### When to think about it
+
+- **You make one change in many files.** Look for a rule that is copied and give it one home.
+- **You can't describe a class without saying "and".** It may be two classes.
+- **You can't test a class without setting up many others.** It is coupled to too much.
+
+**To remember it:** **Coupling** has the word "couple" in it, so it takes two classes. **Cohesion** sounds like "adhesive", the glue that holds one class together.
 
 ## Example
 
-The expiry rule sits in `Membership`, beside the date it needs. The other classes ask a question and never see the date.
+The rule now sits in `Membership`, beside the date it needs. The desk and the app ask a question and never see the date.
 
 ```php title="membership.php"
 <?php
@@ -48,7 +77,9 @@ final readonly class Membership
 
     public function allowsEntryOn(DateTimeImmutable $day): bool
     {
-        return $day <= $this->expiresOn->modify('+' . self::GRACE_DAYS . ' days');
+        $lastDay = $this->expiresOn->modify('+' . self::GRACE_DAYS . ' days');
+
+        return $day <= $lastDay;
     }
 }
 
@@ -83,24 +114,30 @@ foreach (['2026-05-13', '2026-05-14'] as $date) {
 2026-05-14: Please renew, expired
 ```
 
-A new grace period is now a change to one constant.
+One move improved both. `Membership` gained a method that belongs there, so cohesion went up. The other classes stopped needing the date, so coupling went down. To change the extra days, you now edit one number.
 
 ## Trade-offs
 
 - Zero coupling is impossible. Classes that work together must know something about each other. Keep it small.
-- Interfaces and events loosen coupling, but make it harder to follow what calls what. Use them where change is likely.
+- Interfaces loosen coupling but make it harder to follow what calls what. Use them where change is likely.
 
 ## Common mistakes
 
 - **Splitting too far.** If you cut one class into five that always change together, you lower cohesion and add coupling.
-- **Collecting leftovers in a helper class.** `Helpers` and `Utils` keep growing, because nothing looks out of place there.
+- **Putting unrelated methods in a helper class.** `Helpers` and `Utils` keep growing, because any method seems to fit there.
 - **Hiding coupling in an array.** If you pass `$data['expires']` around, every reader still depends on that key.
 
 ## Quick recall
 
-<Recall q="What is the difference between coupling and cohesion?">
+<Recall q="Which one is between classes, and which is inside a class?">
 
-Coupling is about the links between classes. Cohesion is about how well the contents of one class belong together.
+Coupling is between classes, and you want it low. Cohesion is inside one class, and you want it high.
+
+</Recall>
+
+<Recall q="A Utils class formats dates, trims text and sends email. Which problem is that?">
+
+Low cohesion. Its methods have nothing to do with each other.
 
 </Recall>
 
@@ -110,7 +147,7 @@ The class gains a method that belongs to its data, so cohesion rises. Other clas
 
 </Recall>
 
-<Recall q="Two classes always change in the same commit. What might that tell you?">
+<Recall q="Two classes always change together. What might that tell you?">
 
 They are tightly coupled. A rule may be spread over both, or they may really be one class.
 

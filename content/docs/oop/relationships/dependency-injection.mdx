@@ -11,117 +11,165 @@ related:
 
 ## In one line
 
-A class asks for what it needs, usually in its constructor, and someone else supplies it.
+Don't create what you need inside the class. Ask for it in the constructor.
 
 ## Why it matters
 
-A `TrialChecker` decides whether a trial has ended. Inside, it calls `new DateTimeImmutable()` to get the current time.
+A **dependency** is an object that a class needs to do its job. This `SignUp` class needs a mailer, and creates it itself:
 
-Now the result of a test depends on the day you run it. You can't ask "what happens on 10 March?" without changing the class. The dependency is also hidden: nothing outside the class shows that it reads the time.
+```php title="Without injection"
+final class SignUp
+{
+    public function register(string $email): void
+    {
+        $mailer = new SmtpMailer(); // Always this mailer.
+        $mailer->send($email, 'Welcome!');
+    }
+}
+```
+
+That causes three problems:
+
+- **You can't test it safely.** Every test sends a real email.
+- **You can't swap it.** To use another mailer, you must edit `SignUp`.
+- **It is hidden.** From outside, nothing shows that `SignUp` sends email.
 
 ## How it works
 
-A **dependency** is an object that a class needs to do its job. Injecting it means passing it in:
+Think of a lamp with a plug. The lamp needs power but doesn't contain a power station. It has a plug, and you choose the socket.
 
-- **Constructor injection** is the default. The constructor lists everything the class needs.
-- **Method injection** passes the dependency to a single method, when only that call needs it.
+The constructor is the plug:
 
-Something has to create the objects and connect them. Do that in one place, near the start of the program.
+```php title="With injection"
+final readonly class SignUp
+{
+    public function __construct(private Mailer $mailer) {}
+}
+```
 
-Three terms are easy to mix up:
+Whoever creates `SignUp` now chooses the mailer. That is all dependency injection is: **passing the object in**.
 
-| Term | What it is |
-| --- | --- |
-| Dependency injection | A technique: pass dependencies in |
-| [Dependency inversion](/solid/dependency-inversion) | A principle: business code depends on abstractions, not on technical details |
-| IoC container | A tool: it creates objects and injects their dependencies for you |
+There are two common ways to do it:
 
-The technique works without the other two. In Laravel, the tool is the [service container](/laravel/core/service-container).
+- **Constructor injection:** the whole class needs the object. This is the default.
+- **Method injection:** only one method needs it, so you pass it to that method.
+
+### When to use it
+
+| The class needs... | What to do | Why |
+| --- | --- | --- |
+| A mailer, database, payment service or clock | Inject it | It reaches outside your code, and a test needs to replace it |
+| Another service with its own logic | Inject it | You may want to swap it or test it separately |
+| A simple value, such as a date or an order line | Create it with `new`, or pass it as a normal argument | It is only data, so a test needs no fake version |
+
+### Three names that sound alike
+
+| Name | What it is | In short |
+| --- | --- | --- |
+| Dependency **injection** | A technique | Pass the object in |
+| [Dependency **inversion**](/solid/dependency-inversion) | A principle | Depend on an interface that fits your needs, not on a technical detail |
+| IoC **container** | A tool | Creates the objects and passes them in for you |
+
+You can use injection without the other two. In Laravel, the tool is the [service container](/laravel/core/service-container).
+
+**To remember it:** if you see `new` for a service inside a class, ask whether it should come through the constructor.
 
 ## Example
 
-The clock is passed in, so the example can choose the date.
+The live app would pass in an `SmtpMailer`. A test passes in a fake one that only remembers what it was asked to send.
 
-```php title="trial.php"
+```php title="sign-up.php"
 <?php
 
 declare(strict_types=1);
 
-interface Clock
+interface Mailer
 {
-    public function now(): DateTimeImmutable;
+    public function send(string $to, string $message): void;
 }
 
-final class SystemClock implements Clock
+// For the live app. A real one would contact a mail server.
+final class SmtpMailer implements Mailer
 {
-    public function now(): DateTimeImmutable
+    public function send(string $to, string $message): void
     {
-        return new DateTimeImmutable();
+        echo "Sending to $to: $message\n";
     }
 }
 
-final readonly class FixedClock implements Clock
+// For tests. It sends nothing.
+final class FakeMailer implements Mailer
 {
-    public function __construct(private string $time) {}
+    /** @var list<string> */
+    public array $sentTo = [];
 
-    public function now(): DateTimeImmutable
+    public function send(string $to, string $message): void
     {
-        return new DateTimeImmutable($this->time);
+        $this->sentTo[] = $to;
     }
 }
 
-final readonly class TrialChecker
+final readonly class SignUp
 {
-    public function __construct(private Clock $clock) {}
+    public function __construct(private Mailer $mailer) {}
 
-    public function hasEnded(DateTimeImmutable $endsAt): bool
+    public function register(string $email): void
     {
-        return $this->clock->now() >= $endsAt;
+        $this->mailer->send($email, 'Welcome!');
     }
 }
 
-$endsAt = new DateTimeImmutable('2026-03-10');
+// Live app
+$signUp = new SignUp(new SmtpMailer());
+$signUp->register('mina@example.com');
 
-// The live application would pass new SystemClock() here.
-foreach (['2026-03-09', '2026-03-10'] as $today) {
-    $checker = new TrialChecker(new FixedClock($today));
-    echo $today, ': ', $checker->hasEnded($endsAt) ? 'ended' : 'active', "\n";
-}
+// Test
+$fake = new FakeMailer();
+$signUp = new SignUp($fake);
+$signUp->register('test@example.com');
+echo 'Fake mailer remembers: ', implode(', ', $fake->sentTo), "\n";
 ```
 
 ```text title="Output"
-2026-03-09: active
-2026-03-10: ended
+Sending to mina@example.com: Welcome!
+Fake mailer remembers: test@example.com
 ```
+
+`SignUp` is the same in both cases. Only the object passed to it changed.
 
 ## Trade-offs
 
-- Dependencies become visible and easy to replace, above all in tests.
-- Whoever creates the object must supply everything. In a large application a container can take over that work.
-- Simple data objects, such as a date or an order line, don't need injecting. Create them with `new`.
+- You can see what a class needs by reading its constructor, and replace any of it in a test.
+- Whoever creates the object must supply everything. Do that in one place, near the start of the program, or let a container do it.
 
 ## Common mistakes
 
-- **Injecting the container.** A class that fetches things from the container hides its dependencies again. This is called a service locator.
-- **Adding an interface for every class.** Injecting a concrete class works too. Add an interface when you need a second implementation or want to shield business code from a detail.
+- **Injecting the container itself.** The class can then fetch anything, so its real needs are hidden again. This is called a service locator.
+- **Adding an interface for every class.** You can inject a concrete class too. Add an interface when you need a second version, such as a fake, or want to hide a technical detail.
 - **Ignoring a long constructor.** Eight dependencies usually mean that the class does too much.
 
 ## Quick recall
 
-<Recall q="Can you use dependency injection without a container?">
+<Recall q="What is dependency injection, in a few words?">
 
-Yes. Passing an object to a constructor is dependency injection. A container only automates it.
-
-</Recall>
-
-<Recall q="You inject a concrete MySQL repository into an order service. Is that injection, inversion or both?">
-
-Only injection. The service still depends on a technical detail. For inversion it would depend on an abstraction that fits its own needs.
+Passing an object what it needs, instead of letting it create that itself.
 
 </Recall>
 
-<Recall q="Why is receiving the container in a constructor a problem?">
+<Recall q="Which three problems does new SmtpMailer() inside SignUp cause?">
 
-The constructor no longer shows what the class really needs. You have to read the whole class to find out.
+Tests send real email, you can't swap the mailer without editing the class, and nothing outside shows that the class sends email.
+
+</Recall>
+
+<Recall q="How do injection, inversion and a container differ?">
+
+Injection is a technique: pass the object in. Inversion is a principle: depend on an interface that fits your needs. A container is a tool that creates and passes in the objects for you.
+
+</Recall>
+
+<Recall q="Should you inject a date or an order line?">
+
+Usually not. They are simple values with nothing to swap, so create them with `new`. The clock that tells you the current time is different: inject that, so a test can choose the time.
 
 </Recall>

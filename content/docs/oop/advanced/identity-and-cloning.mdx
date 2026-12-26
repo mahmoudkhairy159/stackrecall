@@ -11,30 +11,68 @@ related:
 
 ## In one line
 
-`=` gives you a second name for the same object, and `clone` gives you a new object with a shallow copy of its data.
+`=` gives the same object a second name. `clone` makes a new object, but the objects inside it are still shared.
 
 ## Why it matters
 
-You copy last week's shift plan: `$next = $current;`. You change the week of `$next`, and last week's plan changes too.
+You want next week's shift plan to start as a copy of this week's:
 
-So you use `clone`. The week is now separate, but renaming the supervisor in the new plan still renames them in the old one. Both bugs come from not knowing what is shared.
+```php title="Not a copy"
+$next = $current;
+$next->week = 'week 11';
+echo $current->week; // week 11. The old plan changed too.
+```
+
+So you write `$next = clone $current;`, and the week is now separate. But rename the supervisor in the new plan, and the name changes in the old plan too.
+
+Both bugs have one cause: something was shared, and you thought it was copied.
 
 ## How it works
 
-A variable doesn't contain an object. It contains a handle that points to it. Assigning the variable copies the handle, so both names lead to the same object.
+Think of a shared online document. A variable is a **link** to it, not the document itself.
 
-Two operators compare objects:
+| You write | Like | Outer object | Objects inside |
+| --- | --- | --- | --- |
+| `$b = $a` | Sending someone the link | Shared | Shared |
+| `$b = clone $a` | Making a copy, but the links in it still open the same files | New | Shared |
+| `clone`, with `__clone()` copying the inside | Copying the document and the files it links to | New | New |
 
-- `===` is true when both sides are the **same object**.
-- `==` is true when both have the same class and equal property values.
+The second row is a **shallow copy**, and the third is a **deep copy**. This is a shallow copy of a plan:
 
-`clone` creates a new object and copies each property. If a property holds an object, only the handle is copied. This is a **shallow copy**: the outer object is new, and the inner one is shared.
+```mermaid
+flowchart LR
+  current["$current"] --> plan1["ShiftPlan, week 10"]
+  next["$next"] --> plan2["ShiftPlan, week 11"]
+  plan1 --> person["Person, Lina"]
+  plan2 --> person
+```
 
-To copy the inner objects too, which is a **deep copy**, clone them in `__clone()`. PHP calls that method on the new object right after copying.
+There are two plans but one person, so both plans see a new name.
+
+For a deep copy, write a `__clone()` method that clones the inner objects. PHP calls it on the new object right after copying.
+
+### Same object or equal object?
+
+**Identity** means being the very same object, not one that only looks the same. PHP has an operator for each:
+
+- `===` asks: is it the **same object**?
+- `==` asks: does it have the **same class and equal values**?
+
+Two copies of a book are equal, but they aren't the same copy. If you write a note in one, the other stays clean.
+
+This is not the same as a database ID. If you load customer 7 twice, you may get two objects for one customer. `===` is then false, so compare their IDs instead. A customer is an [entity](/oop/advanced/immutability-and-value-objects), which is recognised by its ID.
+
+### When to use each
+
+- **`=`:** both names should always see the same changes.
+- **`clone`:** you want a separate object, and the objects inside can't change or are shared on purpose.
+- **`clone` with `__clone()`:** you want a separate object, and the objects inside can change too.
+
+**To remember it:** `=` copies the link, `clone` copies one level, and `__clone()` is where you copy the rest.
 
 ## Example
 
-`ShiftPlan` clones its supervisor along with itself.
+`ShiftPlan` clones its supervisor along with itself, so this is a deep copy.
 
 ```php title="shift-plan.php"
 <?php
@@ -50,6 +88,7 @@ final class ShiftPlan
 {
     public function __construct(public string $week, public Person $supervisor) {}
 
+    // Runs on the new object, right after the copy.
     public function __clone(): void
     {
         $this->supervisor = clone $this->supervisor;
@@ -61,9 +100,9 @@ $current = new ShiftPlan('week 10', new Person('Lina'));
 $alias = $current;
 $next = clone $current;
 
-var_dump($alias === $current);
-var_dump($next === $current);
-var_dump($next == $current);
+echo '$alias is the same object: ', $alias === $current ? 'yes' : 'no', "\n";
+echo '$next is the same object: ', $next === $current ? 'yes' : 'no', "\n";
+echo '$next has equal values: ', $next == $current ? 'yes' : 'no', "\n";
 
 $next->week = 'week 11';
 $next->supervisor->name = 'Omar';
@@ -73,32 +112,38 @@ echo "{$next->week}: {$next->supervisor->name}\n";
 ```
 
 ```text title="Output"
-bool(true)
-bool(false)
-bool(true)
+$alias is the same object: yes
+$next is the same object: no
+$next has equal values: yes
 week 10: Lina
 week 11: Omar
 ```
 
-Without `__clone()`, both plans would show Omar.
+Remove `__clone()`, and both plans would show Omar.
 
 ## Trade-offs
 
-- A shallow copy is cheap, and fine when the inner objects are shared on purpose or can't change.
+- A shallow copy is quick, but a change to an inner object shows up in both.
 - A deep copy is safer to change, but you must update `__clone()` when you add a property that holds an object.
-- [Immutable objects](/oop/advanced/immutability-and-value-objects) avoid the question. Sharing them is safe because nobody can change them.
+- [Immutable objects](/oop/advanced/immutability-and-value-objects) avoid the problem. Sharing them is safe because nobody can change them.
 
 ## Common mistakes
 
-- **Expecting `=` to copy.** Arrays and strings behave like copies when assigned. Objects don't.
+- **Expecting `=` to copy an object.** Arrays and strings behave like copies when assigned. Objects don't.
 - **Forgetting objects inside arrays.** The clone gets its own array, but the objects in it are still shared.
 - **Cloning an object with an ID.** The copy keeps the ID, so saving it may overwrite the original. Reset it in `__clone()`.
 
 ## Quick recall
 
+<Recall q="What do =, clone and __clone() each copy?">
+
+`=` copies only the link to the object. `clone` copies the object but shares the objects inside. In `__clone()`, you copy those inner objects too.
+
+</Recall>
+
 <Recall q="A function changes a property of an object it received. Does the caller see the change?">
 
-Yes. The function got a copy of the handle, and that handle leads to the same object.
+Yes. The function got a copy of the link, and it leads to the same object.
 
 </Recall>
 

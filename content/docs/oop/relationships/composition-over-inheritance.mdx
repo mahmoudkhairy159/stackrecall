@@ -11,25 +11,55 @@ related:
 
 ## In one line
 
-To reuse or vary behavior, give an object another object to work with before you reach for a parent class.
+Build a class from small parts it **has**, before you reach for a parent it **is**.
 
 ## Why it matters
 
-A `Report` class needs CSV and JSON output, and each report goes to disk or by email. With inheritance you write `CsvDiskReport`, `CsvEmailReport`, `JsonDiskReport` and `JsonEmailReport`.
+A report can be CSV or JSON, and it can go to disk or by email. With inheritance, every combination needs its own class:
 
-A third format makes it six classes. They repeat each other's code, because a PHP class can extend only one parent.
+```text title="Inheritance: one class per combination"
+CsvDiskReport     CsvEmailReport
+JsonDiskReport    JsonEmailReport
+```
+
+Add PDF, and you need two more classes. Add a third destination as well, and you have nine. Many of them repeat the same code.
+
+With composition, a report **has** a format and **has** a destination. PDF is then one new class.
 
 ## How it works
 
-Find the parts that vary independently. Here they are the format and the destination. Give each an interface, and let the main class hold one of each. A third format is then one new class, not two.
+Inheritance is like a toy carved from one piece of wood. Composition is like building bricks: to change one part, you swap one brick.
 
-[Inheritance](/oop/principles/inheritance) also ties a child to how its parent works inside, so a change in the parent can break a child that nobody touched. Composed objects only know each other's public methods.
+1. Find what varies. Here it is the format and the destination.
+2. Give each one an interface.
+3. Pass one of each to the main class, which calls them to do the work.
 
-Inheritance still fits when the child really is a kind of the parent, can stand in for it everywhere, and the parent was designed to be extended.
+| | Inheritance | Composition |
+| --- | --- | --- |
+| Say it as | A **is a** B | A **has a** B |
+| In PHP | `extends` | An object in a property |
+| Swap the behavior later | No, the parent is fixed | Yes, pass in another object |
+| How many | One parent | As many parts as you need |
+| Depends on | How the parent works inside | Only the part's public methods |
+
+The last row matters most over time. A change inside a parent can break a child that nobody touched.
+
+### When to use each
+
+- **Composition:** you want to reuse some code, mix several options, or swap behavior. Make it your first choice.
+- **[Inheritance](/oop/principles/inheritance):** the child really is a kind of the parent, works everywhere the parent does, and the parent was designed to be extended.
+
+**To remember it:** ask what can change on its own, and give the class one of each. A report **has a** format and **has a** destination.
+
+Be careful with "is a". A `CsvEmailReport` **is a** report, so the sentence sounds right, but you would still need one class for every combination.
+
+### The word "composition" has two meanings
+
+In [association, aggregation and composition](/oop/relationships/association-aggregation-composition), composition means strict ownership: the part goes when the whole goes. Here it is looser and means "built from other objects", even when they are passed in from outside.
 
 ## Example
 
-`Report` doesn't know which format or destination it has.
+`Report` has a format and a destination. It doesn't know which ones.
 
 ```php title="report.php"
 <?php
@@ -86,13 +116,19 @@ final readonly class Report
     /** @param array<string, int> $row */
     public function publish(array $row): string
     {
-        return $this->destination->send($this->format->render($row));
+        $content = $this->format->render($row);
+
+        return $this->destination->send($content);
     }
 }
 
 $row = ['visits' => 120, 'sales' => 8];
-echo (new Report(new Csv(), new Disk()))->publish($row), "\n";
-echo (new Report(new Json(), new Email()))->publish($row), "\n";
+
+$csvToDisk = new Report(new Csv(), new Disk());
+$jsonByEmail = new Report(new Json(), new Email());
+
+echo $csvToDisk->publish($row), "\n";
+echo $jsonByEmail->publish($row), "\n";
 ```
 
 ```text title="Output"
@@ -100,31 +136,37 @@ disk: 120,8
 email: {"visits":120,"sales":8}
 ```
 
-Swapping a part behind an interface like this is the [Strategy](/design-patterns/behavioral/strategy) pattern.
+One `Report` class covers every combination. Swapping a part behind an interface like this is the [Strategy](/design-patterns/behavioral/strategy) pattern.
 
 ## Trade-offs
 
-- You can combine parts freely, replace one at runtime and test each alone.
+- You can mix parts freely, swap one, and test each alone.
 - There are more objects to create and connect.
-- If `Report` should expose a method of `Format`, you have to write one that forwards the call.
+- A child gets its parent's methods for free. With composition, you write a method that passes the call on.
 
 ## Common mistakes
 
-- **Extending a class only to reuse a method.** The child also inherits every other public method, including ones that make no sense for it.
-- **Banning inheritance.** The advice is to prefer composition, not to never extend. A framework's base class is made to be extended.
+- **Extending a class only to reuse one method.** The child also gets every other public method, including ones that make no sense for it.
+- **Never using inheritance.** The advice is to prefer composition, not to ban `extends`. A framework's base class is made to be extended.
 - **Splitting what never varies.** If there is one format and no plan for another, a plain method is enough.
 
 ## Quick recall
 
-<Recall q="Why do subclasses multiply when two things vary independently?">
+<Recall q="Which two short phrases help you choose between inheritance and composition?">
 
-Each combination needs its own class. With 3 formats and 2 destinations that is 6 subclasses, while composition needs 5 small classes and one that combines them.
+"Has a" points to composition. "Is a" points to inheritance, but isn't enough alone: the child must also work everywhere the parent does, and the parent must be designed to be extended.
 
 </Recall>
 
-<Recall q="What does composition hide that inheritance exposes?">
+<Recall q="You have 3 formats and 2 destinations. How many classes does each approach need?">
 
-The inner workings. Composed objects use only each other's public methods, while a child depends on how its parent works inside.
+Inheritance needs 6, one per combination. Composition needs 5 small classes and one `Report` that combines them. Add a destination, and inheritance needs 3 more classes, while composition needs 1.
+
+</Recall>
+
+<Recall q="Why can a change in a parent class break a child?">
+
+The child depends on how the parent works inside. Composed objects use only each other's public methods.
 
 </Recall>
 
