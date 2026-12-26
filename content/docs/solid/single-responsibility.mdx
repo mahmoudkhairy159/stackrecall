@@ -1,6 +1,6 @@
 ---
 title: Single Responsibility
-description: Give each class one reason to change, so a request from one group of people is less likely to break what another group relies on.
+description: A class should do one thing, so it has only one reason to change.
 icon: Target
 level: beginner
 related:
@@ -11,7 +11,7 @@ related:
 
 ## In one line
 
-A class should have one reason to change, which means **one group of people** who ask for changes to it.
+A class should do **one thing**, so it has only **one reason to change**.
 
 ## Why it matters
 
@@ -36,12 +36,15 @@ HR never asked for a change. Their message broke because it shared a class, and 
 
 Think of an employee with three bosses. Each boss gives orders without knowing about the others, and following one order can ruin the work for another. An employee with one boss doesn't have that problem.
 
-"Responsibility" is a confusing word here. It doesn't mean "a thing the class does". It means **someone the class answers to**.
+The two halves of the rule fit together:
+
+- **One thing** is one job, such as "check the limit" or "write the file". It doesn't mean one method.
+- **One reason to change** is one boss: the team that asks for changes to that job.
 
 | People often think it means | What it means |
 | --- | --- |
-| A class does only one thing | A class changes for only one group |
-| A class has only a few methods | It can have many, if they change for the same reason |
+| One thing means one method | One thing means one job, and a job can need many methods |
+| A reason to change is any edit | It is a team that asks for a change. Fixing a bug doesn't count |
 | Always split | Split what changes for different reasons, and **keep together** what changes for the same reason |
 
 So ask who would request a change to each part, and give each group its own class:
