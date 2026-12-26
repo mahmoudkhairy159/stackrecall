@@ -1,6 +1,6 @@
 ---
 title: Dependency Inversion
-description: Important code should depend on an interface, not on a specific tool such as one database or one mail service.
+description: Depend on abstractions, such as interfaces, not on concrete classes.
 icon: Plug
 level: intermediate
 related:
@@ -12,7 +12,9 @@ related:
 
 ## In one line
 
-Important code should depend on **an interface**, not on **a specific tool**, so you can change the tool without touching the important code.
+Depend on **abstractions**, not on **concrete classes**.
+
+This means your class asks for an interface, such as `PatientNotifier`, and not for one specific class, such as `SmsGateway`.
 
 ## Why it matters
 
@@ -166,7 +168,7 @@ This interface fits any text message vendor. If the clinic might also send email
 
 <Recall q="What is the principle in one sentence?">
 
-Important code should depend on an interface, not on a specific tool, so you can change the tool without touching the important code.
+Depend on abstractions, such as interfaces, not on concrete classes.
 
 </Recall>
 

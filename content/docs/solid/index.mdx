@@ -10,10 +10,10 @@ All five principles answer one question: **how do I change this code without bre
 | | Principle | In plain words | Think of |
 | --- | --- | --- | --- |
 | **S** | [Single Responsibility](/solid/single-responsibility) | A class does one thing, so it has one reason to change | One boss per employee |
-| **O** | [Open/Closed](/solid/open-closed) | Add new features with new code, not by changing old code | A new game for a console |
-| **L** | [Liskov Substitution](/solid/liskov-substitution) | A child class works everywhere its parent works | A substitute teacher |
-| **I** | [Interface Segregation](/solid/interface-segregation) | Keep interfaces small, so no code depends on methods it doesn't need | A remote with only your buttons |
-| **D** | [Dependency Inversion](/solid/dependency-inversion) | Important code depends on an interface, not on a specific tool | A job description |
+| **O** | [Open/Closed](/solid/open-closed) | A class is open for extension but closed for modification: add to it without editing it | A new game for a console |
+| **L** | [Liskov Substitution](/solid/liskov-substitution) | Every child class can replace its parent class | A substitute teacher |
+| **I** | [Interface Segregation](/solid/interface-segregation) | A class is not forced to depend on methods it doesn't use | A remote with only your buttons |
+| **D** | [Dependency Inversion](/solid/dependency-inversion) | Depend on abstractions, such as interfaces, not on concrete classes | A job description |
 
 ### One example for all five
 
@@ -27,7 +27,7 @@ An app adds up the areas of shapes. Each principle fixes a different problem in 
 | **I** | `Shape` gets a `volume()` method, so a flat `Square` needs one too | Put `volume()` in a separate interface for solid shapes |
 | **D** | The app loads its shapes directly from a `MySqlShapes` class | Ask for a `ShapeSource` interface, and let `MySqlShapes` implement it |
 
-The idea of one shape example comes from [DigitalOcean's SOLID article](https://www.digitalocean.com/community/conceptual-articles/s-o-l-i-d-the-first-five-principles-of-object-oriented-design), which shows the code step by step.
+The definitions and the idea of one shape example come from [DigitalOcean's SOLID article](https://www.digitalocean.com/community/conceptual-articles/s-o-l-i-d-the-first-five-principles-of-object-oriented-design), which shows the code step by step.
 
 ### Which one do I need?
 

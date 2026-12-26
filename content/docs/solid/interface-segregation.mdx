@@ -1,6 +1,6 @@
 ---
 title: Interface Segregation
-description: Keep interfaces small, so no code depends on methods it doesn't need.
+description: A class should not be forced to depend on methods it doesn't use.
 icon: Scissors
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## In one line
 
-Keep interfaces **small**, so no code depends on **methods it doesn't need**.
+A class should not be **forced** to depend on **methods it doesn't use**.
+
+This means you split one big interface into small ones, and each class takes only what it needs.
 
 ## Why it matters
 
@@ -150,7 +152,7 @@ Charge soon
 
 <Recall q="What is the principle in one sentence?">
 
-Keep interfaces small, so no code depends on methods it doesn't need.
+A class should not be forced to depend on methods it doesn't use, so split big interfaces into small ones.
 
 </Recall>
 
