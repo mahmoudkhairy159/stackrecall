@@ -11,33 +11,65 @@ related:
 
 ## In one line
 
-A class should be open for extension but closed for modification.
+To add new behavior, **add** a class. Don't **edit** the ones that already work.
 
 ## Why it matters
 
-A sign-up form checks passwords in one method with a chain of `if` statements: length, then digits, then a list of banned words.
+A sign-up form checks passwords in one method:
 
-Each new rule edits that method, and every edit can break a rule that worked. When one customer wants a stricter rule, you add a condition for that customer, and the method grows further.
+```php title="Every new rule edits this method"
+public function errors(string $password): array
+{
+    $errors = [];
+    if (mb_strlen($password) < 12) {
+        $errors[] = 'Use at least 12 characters.';
+    }
+    if (!preg_match('/\d/', $password)) {
+        $errors[] = 'Add a digit.';
+    }
+    // The next rule goes here, and the next one...
+
+    return $errors;
+}
+```
+
+Each new rule means opening this method again, and each edit can break a rule that worked. The method also keeps growing.
 
 ## How it works
 
-"Open for extension" means that you can add behavior. "Closed for modification" means that you do it without editing the code that is already there.
+Think of a game console. To play a new game, you put in a new game. You don't open the console and solder something. The slot makes that possible, because every game fits it.
 
-1. Find what keeps changing. Here it is the list of rules.
-2. Put an interface in front of it.
-3. Let the stable code work with the interface only.
+The two words in the name describe the same class from two sides:
 
-A new rule is then a new class. One place still changes: the code that lists which rules are active. That is expected.
+| Word | Meaning | The console |
+| --- | --- | --- |
+| **Open** for extension | You can add behavior | You can play new games |
+| **Closed** for modification | You don't edit the existing code to do it | Nobody opens the case |
 
-Several patterns are ways to do this:
+In code, the slot is usually an interface:
 
-- [Strategy](/design-patterns/behavioral/strategy) swaps one algorithm for another.
-- [Decorator](/design-patterns/structural/decorator) wraps an object to add behavior.
-- [Observer](/design-patterns/behavioral/observer) lets new code react to an event.
+1. **Find what keeps changing.** Here it is the rules.
+2. **Put an interface in front of it.** This is the slot.
+3. **Let the rest of the code use only the interface.**
+
+One place still changes: the list that says which rules are active. That is fine. Someone has to choose the game.
+
+### When to use it
+
+| Situation | What to do |
+| --- | --- |
+| New cases of the same kind keep arriving | Add an interface, with one class for each case |
+| There is one case and no sign of a second | Keep the simple `if` |
+| The set of cases is fixed, such as the cases of an enum | Keep a short `match` |
+| The existing code has a bug | Edit it. The principle is about new behavior |
+
+These patterns are ready-made ways to do it: [Strategy](/design-patterns/behavioral/strategy) swaps one algorithm for another, [Decorator](/design-patterns/structural/decorator) wraps an object to add behavior, and [Observer](/design-patterns/behavioral/observer) lets new code react to an event.
+
+**To remember it:** new game, same console.
 
 ## Example
 
-`PasswordChecker` doesn't change when you add a rule.
+`PasswordRule` is the slot, each rule is a game and `PasswordChecker` is the console.
 
 ```php title="password-rules.php"
 <?php
@@ -56,7 +88,7 @@ final readonly class MinimumLength implements PasswordRule
 
     public function check(string $password): ?string
     {
-        return strlen($password) < $this->length ? "Use at least {$this->length} characters." : null;
+        return mb_strlen($password) < $this->length ? "Use at least {$this->length} characters." : null;
     }
 }
 
@@ -94,36 +126,42 @@ sunflower: Use at least 12 characters. Add a digit.
 sunflower-field-7: OK
 ```
 
-To ban common words, you write a `NotCommon` class and add it to the list.
+To ban common passwords, you write a `NotCommon` class and add it to the list. `PasswordChecker` and the other rules stay as they are.
 
 ## Trade-offs
 
 - Adding a case is safe, and you can test each case alone.
 - The logic is spread over more files, and the interface is one more thing to understand.
-- You can't be open to every change. A rule that also needs the user's name would change the interface and every rule.
+- You can't be open to every change. If a rule also needs the user's name, the interface changes, and so does every rule.
 
 ## Common mistakes
 
-- **Adding the interface before the second case.** With one rule and no sign of another, an `if` is clearer.
-- **Never editing a class.** Fix bugs and refactor as usual. The principle is about new behavior.
-- **Replacing every `match`.** A short `match` over a fixed set, such as the cases of an enum, is fine.
+- **Adding the interface too early.** Before the second case arrives, you are guessing what will change.
+- **Never editing a class again.** Fixing bugs and cleaning up code are still normal work.
+- **Checking the type inside the closed class.** If `PasswordChecker` asks `if ($rule instanceof MinimumLength)`, you have to edit it for new rules again.
 
 ## Quick recall
 
-<Recall q="You add a rule class and also edit the list of active rules. Did you break the principle?">
+<Recall q="What do open and closed each mean?">
 
-No. The code that uses the rules stayed as it was. Some code must choose which rules are active, and that choice is expected to change.
+Open: you can add behavior. Closed: you don't edit the existing code to do it.
 
 </Recall>
 
-<Recall q="How do you decide where to put the interface?">
+<Recall q="You add a rule class and also edit the list of active rules. Did you break the principle?">
 
-Look at what has already changed more than once, and put it in front of that part.
+No. The code that uses the rules stayed the same. Some place has to choose which rules are active.
+
+</Recall>
+
+<Recall q="When is a plain if or match better than an interface?">
+
+When there is only one case so far, or when the set of cases is fixed.
 
 </Recall>
 
 <Recall q="Why is a class never closed against every change?">
 
-An interface allows for one kind of variation. A change of another kind, such as a rule that needs more input, still means editing it.
+An interface allows one kind of change. A different kind, such as a rule that needs more input, still means editing it.
 
 </Recall>

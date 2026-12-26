@@ -4,3 +4,33 @@ description: Five principles for object-oriented code that stays easy to change.
 icon: Columns3
 template: concept
 ---
+
+All five principles answer one question: **how do I change this code without breaking something else?** Each letter handles a different cause of trouble.
+
+| | Principle | In plain words | Think of |
+| --- | --- | --- | --- |
+| **S** | [Single Responsibility](/solid/single-responsibility) | One class answers to one group of people | One boss per employee |
+| **O** | [Open/Closed](/solid/open-closed) | Add new code, don't edit code that works | A new game for a console |
+| **L** | [Liskov Substitution](/solid/liskov-substitution) | A child keeps every promise its parent made | A substitute teacher |
+| **I** | [Interface Segregation](/solid/interface-segregation) | Nobody depends on methods they don't use | A remote with only your buttons |
+| **D** | [Dependency Inversion](/solid/dependency-inversion) | The rules say what they need, and the details fit in | A job description |
+
+### Which one do I need?
+
+Start from what you see in the code:
+
+| You notice that... | Look at |
+| --- | --- |
+| A change for one team broke something for another team | **S** |
+| Each new case adds another `if` to the same method | **O** |
+| A child class throws "not supported", or callers check `instanceof` | **L** |
+| A class has empty methods or made-up return values, only to satisfy an interface | **I** |
+| Changing a vendor or database means editing your business rules | **D** |
+
+### Easy to mix up
+
+- **S and I:** S asks who requests changes to a class. I asks which methods its users have to know about.
+- **L and I:** L says a class must keep the promises it makes. I makes the promises small enough to keep.
+- **O and D:** both often use an interface. O uses it so you can add new cases. D uses it so your rules don't depend on a technical detail.
+
+These are guidelines, not laws. Use one when you feel the problem it solves. In small code that rarely changes, the simple version is often better.

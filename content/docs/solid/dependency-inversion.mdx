@@ -12,33 +12,83 @@ related:
 
 ## In one line
 
-Business rules and technical details should both depend on an abstraction, and the rules decide what it looks like.
+Your business rules say **what they need** in an interface, and the technical code fits itself to that interface.
 
 ## Why it matters
 
-A clinic's `AppointmentReminder` decides who gets a reminder and when. It creates an `SmsGateway` from a vendor's library and calls its `sendTextMessageV2()` method.
+A clinic reminds patients of their appointments by text message:
 
-The clinic changes vendor. The rules for reminders are the same, yet you must edit and retest the class that holds them.
+```php title="The rule depends on the vendor"
+final class AppointmentReminder
+{
+    public function remind(string $phone, int $hoursLeft): void
+    {
+        if ($hoursLeft <= 24) { // The business rule.
+            $gateway = new SmsGateway(); // The vendor's class.
+            $gateway->sendTextMessageV2(['to' => $phone, 'body' => '...']);
+        }
+    }
+}
+```
+
+The clinic changes vendor. The 24-hour rule is the same, yet you have to edit and retest the class that holds it.
 
 ## How it works
 
-**High-level** code holds the rules of your business. **Low-level** code does technical work, such as sending a text or running a query.
+Think of a company that needs someone to deliver letters. It writes a job description: "delivers letters". Anyone who can do that may apply. The company doesn't reorganize itself around one candidate, and it can hire another one later.
 
-Normally the rules depend on the vendor's class. With this principle, the rules define a small interface, and the low-level code implements it. The dependency now points the other way. That is the inversion.
+The **interface is the job description**. The business writes it, in its own words. The vendor's library knows nothing about it, so you write a small class that makes the library fit.
 
-The interface belongs to the business code and speaks its language: `notify()`, not `sendTextMessageV2()`.
+| Name | What it is | Here |
+| --- | --- | --- |
+| **High-level** code | The rules of your business | "Remind patients when 24 hours or less are left" |
+| **Low-level** code | The technical work | "Send a text through this vendor" |
+| **Abstraction** | The interface between them | "Can notify a patient" |
 
-Three terms sound alike:
+### What is inverted?
 
-- **Dependency inversion** is this principle. It says what your code should depend on.
-- **[Dependency injection](/oop/relationships/dependency-injection)** is a technique. It passes a dependency in from outside.
-- **An IoC container** is a tool that creates and injects objects for you, such as Laravel's [service container](/laravel/core/service-container).
+The direction of the arrow that reaches the technical code:
 
-Injection is the usual way to follow the principle, but it isn't enough. If you inject the vendor's `SmsGateway` directly, your rules still depend on the vendor.
+**Before:** the rule points at the detail.
+
+```mermaid
+flowchart LR
+  rule["AppointmentReminder"] -->|uses| sms["SmsGateway"]
+```
+
+**After:** the detail points at an interface that belongs to the rule.
+
+```mermaid
+flowchart LR
+  rule["AppointmentReminder"] -->|uses| port["PatientNotifier (interface)"]
+  sms["SmsNotifier"] -->|implements| port
+  sms -->|uses| gateway["SmsGateway"]
+```
+
+So the method is called `notify()`, a word from the clinic, and not `sendTextMessageV2()`, a word from the vendor.
+
+### Names that sound alike
+
+| Name | What it is | In short |
+| --- | --- | --- |
+| Dependency **inversion** | A principle | Depend on an interface that fits your needs |
+| [Dependency **injection**](/oop/relationships/dependency-injection) | A technique | Pass the object in from outside |
+| **Inversion of control** | A general idea | The framework calls your code, not the other way round |
+| IoC **container** | A tool | Creates objects and passes them in, such as Laravel's [service container](/laravel/core/service-container) |
+
+Injection alone is not enough. If you inject the vendor's `SmsGateway`, you pass it in from outside, but your rule still depends on the vendor.
+
+### When to use it
+
+- **Your rules meet something outside your code**, such as a database, a payment service or a mail server.
+- **You may replace that part**, or need a fake one in tests.
+- **Not for stable, simple classes.** Using `DateTimeImmutable` directly is fine.
+
+**To remember it:** the business writes the job description, and the technical code has to fit it.
 
 ## Example
 
-Only `SmsNotifier` knows the vendor's class. It is an [Adapter](/design-patterns/structural/adapter).
+Only `SmsNotifier` knows the vendor's class. It translates between the two, which makes it an [Adapter](/design-patterns/structural/adapter).
 
 ```php title="reminder.php"
 <?php
@@ -93,19 +143,20 @@ $reminder->remind('555-0102', hoursLeft: 20);
 SMS to 555-0102: Your appointment is in 20 hours.
 ```
 
-A new vendor means one new class that implements `PatientNotifier`. The 24-hour rule is not touched.
+The first patient has 48 hours left, so nothing is sent. For a new vendor, you write one new class that implements `PatientNotifier`. The 24-hour rule is not touched.
+
+This interface fits any text message vendor. If the clinic might also send email, pass a `Patient` instead of a phone number, so that each notifier can pick the contact detail it needs.
 
 ## Trade-offs
 
 - You can replace a detail, or fake it in a test, without touching the rules.
-- Every abstraction adds a file and a step when you read the code.
-- Use it where rules meet something external or likely to change. Depending directly on a stable class, such as `DateTimeImmutable`, is usually fine.
+- Every interface adds a file, and one more step when you read the code.
 
 ## Common mistakes
 
-- **Copying the vendor's methods into the interface.** The vendor then still shapes your code.
-- **Thinking that a container gives you inversion.** A container can inject concrete classes too. What matters is which types your classes ask for.
-- **Adding an interface to every class.** With one implementation and no outside detail behind it, it only adds noise.
+- **Copying the vendor's methods into the interface.** That is a job description written for one candidate, so the next vendor won't fit it.
+- **Thinking that a container is enough.** A container can also pass in a vendor's class. What matters is the type your class asks for.
+- **Adding an interface to every class.** If there is one implementation and no outside detail behind it, the interface only adds noise.
 
 ## Quick recall
 
@@ -117,12 +168,18 @@ The direction of the dependency. The business code used to depend on the technic
 
 <Recall q="Can you have dependency injection without dependency inversion?">
 
-Yes. Injecting a vendor's concrete class is injection, but your rules still depend on that vendor.
+Yes. If you inject a vendor's class, you pass it in from outside, but your rules still depend on that vendor.
 
 </Recall>
 
-<Recall q="Why should the interface use business terms?">
+<Recall q="Who should write the interface, and in whose words?">
 
-Then it describes what your rules need. An interface shaped like the vendor's API might have to change when the vendor does.
+The business code, in business words, such as `notify()`. If it copies the vendor's API, it may have to change when the vendor does.
+
+</Recall>
+
+<Recall q="Does every class need an interface?">
+
+No. Use one where your rules meet something outside your code, or something you expect to replace.
 
 </Recall>

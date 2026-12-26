@@ -11,30 +11,68 @@ related:
 
 ## In one line
 
-No class should be forced to depend on methods it doesn't use.
+Prefer several small interfaces to one big one, so that no code depends on methods it doesn't use.
 
 ## Why it matters
 
-A smart home app has a `Device` interface with `turnOff()` and `batteryLevel()`. A wireless speaker fits. A lamp that plugs into the wall has no battery.
+A smart home app has one interface for every device. A wireless speaker fits it. A lamp that plugs into the wall doesn't:
 
-So `Lamp::batteryLevel()` returns 100, because it has to return something. The battery screen then shows a full battery for a lamp that has none. Every method you add to `Device` forces the same choice on each device.
+```php title="One interface for everything"
+interface Device
+{
+    public function turnOff(): string;
+    public function batteryLevel(): int;
+}
+
+final class Lamp implements Device
+{
+    public function turnOff(): string { /* ... */ }
+
+    public function batteryLevel(): int
+    {
+        return 100; // A lamp has no battery, but we must return something.
+    }
+}
+```
+
+The battery screen now shows a full battery for a lamp that has none. Every method you add to `Device` must then be written in every device, even where it makes no sense.
 
 ## How it works
 
-Design an interface from the side of the code that uses it, which is called the **client**. Ask what each client needs:
+Think of a remote control with forty buttons. You only change the channel, but you have to find your way past all the others. The fix is a small remote with only the buttons you use. One TV can work with several remotes, just as one class can implement several interfaces.
 
-- The "leave home" button needs to turn things off.
-- The battery screen needs a battery level.
+"Segregation" only means "keeping apart". To know where to cut, look at the code that **uses** the interface, which is called the **client**:
 
-Each need becomes a small interface. A class implements the ones that apply, and PHP allows as many as you like.
+| Client | What it needs | Interface |
+| --- | --- | --- |
+| The "leave home" button | Turn things off | `Switchable` |
+| The battery screen | Read a battery level | `HasBattery` |
 
-This often repairs a [Liskov Substitution](/solid/liskov-substitution) problem too. A class needs no fake methods when it can leave out the interface.
+A class then implements the ones that are true for it. PHP allows as many as you like: `class Speaker implements Switchable, HasBattery`.
 
-If the large interface comes from a library, you can't split it. Write a small one of your own and put an [Adapter](/design-patterns/structural/adapter) between the two.
+### How it differs from its neighbours
+
+| Principle | The question it asks |
+| --- | --- |
+| **Interface Segregation** | Does this client have to know methods it doesn't use? |
+| [Single Responsibility](/solid/single-responsibility) | Do several groups of people ask for changes to this class? |
+| [Liskov Substitution](/solid/liskov-substitution) | Does this class keep the promises it makes? |
+
+They often work together. A lamp that reports a false battery level breaks a promise (Liskov). A smaller interface means it never has to make that promise.
+
+### When to split an interface
+
+- **A client uses two methods of an interface that has ten.** The other eight are buttons it never presses.
+- **A class has an empty method or a made-up return value.** The interface asks for something this class doesn't have.
+- **A fake for a test needs many methods that the test never calls.**
+
+If the big interface belongs to a library, you can't split it. Write a small one of your own and connect the two with an [Adapter](/design-patterns/structural/adapter).
+
+**To remember it:** give each user a remote with only the buttons they use.
 
 ## Example
 
-`batteryReport()` accepts only devices that have a battery, so a lamp can't get there by accident.
+`batteryReport()` accepts only devices with a battery, so a lamp can't get there by accident.
 
 ```php title="devices.php"
 <?php
@@ -95,33 +133,41 @@ Lamp off, Speaker off
 Charge soon
 ```
 
+`Lamp` has no battery method at all, so it has nothing to make up.
+
 ## Trade-offs
 
-- Classes contain no fake methods, and a test double needs only the methods that the client calls.
+- Classes contain no fake methods, and a test fake stays small.
 - There are more interfaces to name and find.
 
 ## Common mistakes
 
-- **Splitting down to one method every time.** Size is not the goal. An interface with five methods is fine if its clients need all five.
-- **Copying a class's public methods into an interface.** That describes the class, not what a client needs.
-- **Leaving empty methods in place.** An empty body or a made-up return value is the clearest sign that an interface is too wide.
+- **Always splitting down to one method.** Size is not the goal. An interface with five methods is fine if its clients use all five.
+- **Copying all public methods of a class into an interface.** That describes the class. Start from what a client needs.
+- **Splitting the class as well.** One class can implement several small interfaces. You only have to split the interface.
 
 ## Quick recall
 
-<Recall q="Who should decide what goes into an interface, the class that implements it or the code that uses it?">
+<Recall q="Who decides what goes into an interface, the class that implements it or the code that uses it?">
 
-The code that uses it. The interface should list what that client needs and nothing more.
+The code that uses it. The interface lists what that client needs and nothing more.
 
 </Recall>
 
 <Recall q="A class returns a made-up value to satisfy an interface. What does that tell you?">
 
-The interface is too wide. The method belongs in a separate interface that this class doesn't implement.
+The interface is too big. Move that method to a separate interface that this class doesn't implement.
 
 </Recall>
 
 <Recall q="How is this different from single responsibility?">
 
-Single responsibility is about why a class changes. Interface segregation is about what its clients are forced to know. One class can serve several small interfaces.
+Single responsibility is about who asks for changes to a class. Interface segregation is about which methods its clients have to know. One class can serve several small interfaces.
+
+</Recall>
+
+<Recall q="Is an interface with five methods too big?">
+
+Not if its clients use all five. The number doesn't matter. Unused methods do.
 
 </Recall>

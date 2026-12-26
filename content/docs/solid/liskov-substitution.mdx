@@ -12,29 +12,61 @@ related:
 
 ## In one line
 
-If code works with the parent type, it must keep working when you hand it any child.
+If code works with the parent, it must also work with **any child**, without knowing which one it got.
 
 ## Why it matters
 
-A document app has a `Storage` interface with `read()` and `write()`. Someone adds `ArchiveStorage`, which is read-only, and makes `write()` throw an exception.
+A document app has a `Storage` interface with `read()` and `write()`. Someone adds an archive that can only be read:
 
-PHP accepts the class, because the method signatures match. Then a nightly job that saves reports receives the archive and crashes. To fix it, someone adds `if ($storage instanceof ArchiveStorage)`. Soon every caller has to know every type of storage.
+```php title="A promise the class can't keep"
+final class ArchiveStorage implements Storage
+{
+    public function read(string $name): ?string { /* ... */ }
+
+    public function write(string $name, string $content): void
+    {
+        throw new LogicException('The archive is read-only.');
+    }
+}
+```
+
+PHP accepts this class, because its methods have the right names and types. Then a nightly job receives the archive, tries to save a report and crashes.
+
+The quick fix is `if ($storage instanceof ArchiveStorage)`. Soon every caller has to know every kind of storage.
 
 ## How it works
 
-A type also makes promises about behavior, and callers rely on them. A subtype must keep those promises:
+Think of a substitute teacher. The school can send any of them, because the lesson can go on as planned. One who says "I don't teach maths" to a group waiting for a maths lesson is not a real substitute, even with the right badge.
 
-- **Don't demand more.** If the parent accepts any text, the child can't reject empty text.
-- **Don't deliver less.** If the parent returns a sorted list, the child must too.
-- **Don't add surprises**, such as an exception that callers can't expect.
+The parent type (a class or an interface) makes **promises** to its callers. A child has to keep them:
 
-PHP checks the types in the signatures, through [covariance and contravariance](/oop/advanced/covariance-and-contravariance). It can't check the behavior. That part is up to you and your tests.
+| Rule | The parent promises | A child that breaks it |
+| --- | --- | --- |
+| **Don't ask for more** | "I accept any text" | Rejects empty text |
+| **Don't give less** | "I return a sorted list" | Returns it unsorted |
+| **Don't surprise** | "I save the file" | Throws "not supported" |
+| **Don't change what is fixed** | "My value never changes" | Adds a method that changes it |
 
-When a child can't keep a promise, split the type, so that each class promises only what it can do. A [Proxy](/design-patterns/structural/proxy) depends on this principle: it can stand in for the real object only if it behaves as callers expect.
+The other direction is fine. A child may accept **more** than its parent and promise **more** about its result.
+
+### What PHP checks, and what it doesn't
+
+- **PHP checks the types** of parameters and return values. The rules are called [covariance and contravariance](/oop/advanced/covariance-and-contravariance).
+- **PHP can't check the behavior.** "Sorted" and "saves the file" are not types. That part is up to you and your tests.
+
+### When to think about it
+
+- **You extend a class or implement an interface.** Ask whether you can keep every promise.
+- **You want to write "not supported".** Split the parent type instead, so that each class promises only what it can do.
+- **You want to write `instanceof` in a caller.** Look for a child that breaks a promise.
+
+The name comes from Barbara Liskov, the computer scientist who described the idea in 1987.
+
+**To remember it:** L is for the substitute teacher. The lesson continues, whoever comes.
 
 ## Example
 
-Reading and writing are now separate promises, and `ArchiveStorage` makes only the first.
+Reading and writing are now two separate promises. `ArchiveStorage` makes only the one it can keep.
 
 ```php title="storage.php"
 <?php
@@ -97,36 +129,42 @@ New report
 Old report
 ```
 
-`show()` works with both classes and needs no type check. Passing the archive to `saveReport()` is now a type error, which static analysis can find before the code runs.
+`show()` works with both classes and never asks which one it has. Passing the archive to `saveReport()` is now a type error, so your editor or a static analysis tool can warn you before the code runs.
 
 ## Trade-offs
 
-- Callers can trust the type and stay free of special cases.
+- Callers can trust the type and need no special cases.
 - You may need more interfaces, each with a smaller promise.
-- You have to write down promises about behavior, in a comment or in tests that every implementation runs.
+- You have to write the promises down yourself, in a comment or in tests that you run against every child.
 
 ## Common mistakes
 
-- **Throwing "not supported" from an inherited method.** The class claims an ability that it doesn't have.
-- **Checking `instanceof` in the caller.** It often means that a subtype breaks its parent's promise.
-- **Trusting everyday language.** A square is a rectangle in geometry. But if callers can set width and height separately, a `Square` class breaks what they expect of a `Rectangle`.
+- **Thinking that "PHP accepts it" is enough.** PHP compares types, not behavior.
+- **Trusting everyday language.** A square is a rectangle in geometry. But code that sets the width of a `Rectangle` expects the height to stay the same, and a `Square` has to change both.
+- **Doing nothing instead of throwing.** An empty `write()` is worse: the report is lost and nobody notices.
 
 ## Quick recall
 
-<Recall q="PHP accepts your subclass. Does that prove it can replace the parent?">
+<Recall q="PHP accepts your child class. Does that prove it can replace the parent?">
 
-No. PHP checks only the signatures. The subclass can still break a promise about behavior, for example by throwing where the parent never does.
+No. PHP checks only the types. The child can still break a promise about behavior, for example by throwing where the parent never does.
 
 </Recall>
 
-<Recall q="A child method throws because the action makes no sense for it. How do you fix the design?">
+<Recall q="Which four things must a child not do?">
+
+Ask for more, give less, surprise the caller, or change what the parent keeps fixed.
+
+</Recall>
+
+<Recall q="A child throws because a method makes no sense for it. How do you fix the design?">
 
 Split the parent type, so that the child only implements the methods it can really support.
 
 </Recall>
 
-<Recall q="May a subtype accept more input than its parent?">
+<Recall q="Why can Square be a bad child of Rectangle?">
 
-Yes. Demanding less from callers is safe. Demanding more is what breaks them.
+If callers can set the width alone, they expect the height to stay the same. A square has to change both, so it breaks that promise.
 
 </Recall>
