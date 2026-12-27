@@ -1,6 +1,6 @@
 ---
 title: Eloquent relationships
-description: Methods on a model that describe how its table is linked to others, so you can read and save related rows by name.
+description: Use the keys in your tables to choose a relationship, load lessons and enroll students without removing existing links.
 icon: Link
 level: beginner
 related:
@@ -11,31 +11,44 @@ related:
 
 ## In one line
 
-A relationship is a method on a model that tells Eloquent which foreign key connects it to another model.
+An Eloquent **relationship** is a method on a model that tells Laravel how to find related rows.
 
 ## Why it matters
 
-Tables are linked by keys. Without relationships you write the same joins and `WHERE course_id = ?` conditions all over the application. With them, `$course->lessons` says what you mean, and the key names live in one place.
+Maya teaches SQL Basics. Lina takes it. Both people have rows in `users`, so how does the app tell their roles apart?
+
+The course has a single `instructor_id` pointing to Maya. Students can take several courses, so a separate table stores one row for each enrollment. The [database design](/databases/design/relationships) tells you which Eloquent methods to use.
 
 ## How it works
 
-The table that holds the foreign key decides which method to use:
+### Find the foreign key
 
-| Situation | Method |
-|---|---|
-| A lesson has a `course_id` column | `Lesson` uses `belongsTo` |
-| One course has many lessons | `Course` uses `hasMany` |
-| One user has one profile | `User` uses `hasOne` |
-| Courses and students link through a `course_student` table | Both use `belongsToMany` |
+| Starting point | Relationship | Where the link lives |
+| --- | --- | --- |
+| A lesson's course | `belongsTo` | Course ID on the lesson |
+| A course's lessons | `hasMany` | Course ID on each lesson |
+| A user's one profile | `hasOne` | Unique user ID on the profile |
+| A course's students | `belongsToMany` | One row per enrollment |
 
-The table in the last row is a **pivot table**. Its default name is both singular model names in alphabetical order.
+The enrollment table is called a **pivot table**. By default Laravel combines the two singular model names in alphabetical order. `Course` and `User` give us `course_user`, even when the method is called `students()`.
 
-You can use a relationship in two ways:
+```mermaid
+flowchart TD
+  course["SQL Basics · 10"] -->|instructor_id| maya["Maya · 7"]
+  link["Enrollment"] -->|course_id| course
+  link -->|user_id| lina["Lina · 1"]
+```
 
-- `$course->lessons` is a property. It loads the rows once and gives you a collection.
-- `$course->lessons()` is a method. It returns a query you can add conditions to.
+### Choose between the property and the method
+
+- `$course->lessons` gives you the collection. It uses the loaded result or normally fetches it on first access.
+- `$course->lessons()` gives you a relationship you can query. Add conditions or call `count()` to ask the database for a number.
+
+**Memory tip.** Use the property for the result. Use the parentheses to ask a new question.
 
 ## Example
+
+Add these methods to the [Course model](/laravel/eloquent/models). The pivot table has `course_id`, `user_id` and both timestamp columns.
 
 ```php title="app/Models/Course.php"
 <?php
@@ -44,12 +57,18 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['title'])]
 class Course extends Model
 {
+    public function instructor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'instructor_id');
+    }
+
     public function lessons(): HasMany
     {
         return $this->hasMany(Lesson::class);
@@ -57,56 +76,58 @@ class Course extends Model
 
     public function students(): BelongsToMany
     {
-        return $this->belongsToMany(Student::class)
-            ->withPivot('progress')
-            ->withTimestamps();
+        return $this->belongsToMany(User::class)->withTimestamps();
     }
 }
 ```
 
-```php title="Using the relationships"
-$course = Course::with('lessons')->findOrFail($id);
+On the other side, `Lesson::course()` can return `$this->belongsTo(Course::class)`. In `User::courses()`, return `$this->belongsToMany(Course::class)->withTimestamps()` to find the courses a student has joined.
 
-// Fills in course_id for you.
+Suppose Omar, user 2, already takes SQL Basics. Add Lina, user 1, and a new lesson. The `Lesson` model allows mass assignment of `title` and `minutes`.
+
+```php title="Adding links to course 10"
+use App\Models\Course;
+
+$course = Course::findOrFail(10);
+
+$course->students()->syncWithoutDetaching([1]);
 $course->lessons()->create(['title' => 'Joins', 'minutes' => 12]);
 
-// Adds a row to course_student.
-$course->students()->attach($student->id, ['progress' => 0]);
-
-$longLessons = $course->lessons()->where('minutes', '>', 30)->get();
-
-// Courses that have at least one student.
-$active = Course::has('students')->get();
+$studentCount = $course->students()->count();
+$shortLessons = $course->lessons()->where('minutes', '<=', 15)->get();
 ```
 
-`Lesson` lists `title` and `minutes` as fillable. `with('lessons')` loads the lessons up front. Leaving it out in a loop causes the [N+1 problem](/laravel-performance/n-plus-one-queries).
+The count is **2**. Omar keeps his place, and Lina joins him. Creating Joins through `lessons()` sets `course_id` to 10 automatically. The 12-minute lesson appears in the filtered result.
 
 ## Common mistakes
 
-- **Swapping `hasOne` and `belongsTo`.** The model whose table has the foreign key uses `belongsTo`.
-- **Attaching the same row twice.** `attach()` doesn't check for an existing link. Use `syncWithoutDetaching()`, and add a unique index on the two keys.
-- **Calling `sync()` to add one item.** `sync([5])` also removes every link that isn't in the array.
+- **Replacing a whole list by accident.** `sync([1])` keeps only user 1. Use `syncWithoutDetaching([1])` to add Lina while preserving other enrollments.
+- **Assuming a link is unique.** `attach()` attempts an insert. Enforce a unique pair of IDs in the [migration](/laravel/eloquent/migrations) to protect concurrent requests too.
+- **Reading a stale collection.** If you already loaded `lessons`, creating a lesson doesn't refresh that collection. Call `$course->load('lessons')` to reload it.
+- **Fetching lessons inside a loop.** For a course list that needs lessons, use `Course::with('lessons')->get()` to avoid [N+1 queries](/laravel-performance/n-plus-one-queries).
 
 ## Quick recall
 
-<Recall q="How do you decide which model gets belongsTo?">
+<Recall q="The lessons table has course_id. Which model gets belongsTo?">
 
-Look for the foreign key. The model whose table contains it belongs to the other one.
-
-</Recall>
-
-<Recall q="What is the difference between $course->lessons and $course->lessons()?">
-
-The property loads the rows and returns a collection. The method returns a query that you can still filter, sort or count.
+`Lesson` holds the foreign key, so it belongs to `Course`. The course has many lessons.
 
 </Recall>
 
-<Recall q="A student is enrolled in courses 1 and 2. You call sync([3]) on their courses. What is left?">
+<Recall q="Why does Maya appear as instructor even though both Maya and Lina are users?">
 
-Only course 3. `sync()` makes the links match the array exactly.
+The instructor relationship follows `courses.instructor_id`. The students relationship uses enrollment rows in `course_user`.
 
 </Recall>
 
-## Further reading
+<Recall q="All lessons are already loaded. How do you count them without a new query?">
 
-- [Eloquent: Relationships](https://laravel.com/docs/13.x/eloquent-relationships)
+Use `$course->lessons->count()`. Calling `lessons()->count()` would ask the database again.
+
+</Recall>
+
+<Recall q="Omar is user 2. What happens if you call sync([1]) on the students relationship?">
+
+Only Lina stays linked to the course. Omar's enrollment is removed, but his user account remains.
+
+</Recall>

@@ -1,6 +1,6 @@
 ---
 title: Collections
-description: An object around an array with chainable methods to filter, group and sum items that are already in memory.
+description: Choose whether SQL or PHP should do the work, then filter, group and summarize a course outline.
 icon: Layers
 level: beginner
 related:
@@ -11,80 +11,109 @@ related:
 
 ## In one line
 
-A collection wraps an array and lets you transform it with a chain of small methods instead of loops.
+A **collection** holds a group of items in PHP and gives you methods to filter, rearrange or summarize them.
 
 ## Why it matters
 
-Turning rows into a report with `foreach` needs temporary arrays and nested conditions, and the intent gets lost. A chain such as `groupBy()->map()->sortDesc()` reads in the order it happens.
+Lina opens SQL Basics. The page needs the full outline, a list of lessons she can finish in 15 minutes and the total study time. Can one query supply all three?
 
-The catch is that collections work on data PHP has already loaded. Used in the wrong place, they do in memory what the database does far better.
+Yes. The page needs every lesson in this course anyway. Load them once, then use the same small collection three ways.
 
 ## How it works
 
-- `get()` on an Eloquent query returns a collection of models. `collect([...])` wraps any array.
-- Most methods return a new collection and leave the original alone. `transform()`, `push()` and a few others change it.
-- `map`, `filter`, `groupBy`, `keyBy`, `pluck`, `sum` and `partition` cover most needs.
-- Everything before `get()` is SQL. Everything after it is PHP.
+### Find the point where rows enter PHP
 
-```php
-Ticket::where('status', 'open')->get();  // the database filters
-Ticket::all()->where('status', 'open');  // loads every ticket, then PHP filters
+```php title="Two ways to find short lessons"
+$short = $course->lessons()->where('minutes', '<=', 15)->get();
+
+$all = $course->lessons()->get();
+$short = $all->where('minutes', '<=', 15);
 ```
 
-Both lines return the same tickets. The second gets slower and uses more memory with every ticket ever written.
+In the first version, the database filters rows before sending them. In the second, `get()` loads every lesson for this course. The collection then filters those objects in PHP.
+
+**Memory tip.** If you need only the matching rows, filter before `get()`. If you already need the full list, reuse it.
+
+### Choose a method by its result
+
+`collect([...])` wraps an ordinary array. An Eloquent query's `get()` returns a collection of models with the same basic tools.
+
+| What you need | Method |
+| --- | --- |
+| Keep matching items | `filter()` |
+| Split matches and the rest | `partition()` |
+| Produce one result per item | `map()` |
+| Read one field from every item | `pluck()` |
+| Make groups of items | `groupBy()` |
+| Look up one item per key | `keyBy()` |
+| Add up a field | `sum()` |
+
+Most transformations return a new collection. Methods such as `push()` and `transform()` change the collection you call them on.
 
 ## Example
 
-A support team wants the average answer time per agent for this week.
+SQL Basics has three lessons in this order. Predict the short list before reading the code.
 
-```php title="app/Http/Controllers/SupportReportController.php"
-$tickets = Ticket::with('agent:id,name')
-    ->where('closed_at', '>=', now()->startOfWeek())
-    ->whereNotNull('agent_id')
-    ->get();
+| ID | Title | Minutes |
+| --- | --- | --- |
+| 101 | Tables | 8 |
+| 102 | Queries | 25 |
+| 103 | Joins | 12 |
 
-$report = $tickets
-    ->groupBy(fn (Ticket $ticket) => $ticket->agent->name)
-    ->map(fn ($group) => [
-        'closed' => $group->count(),
-        'average_minutes' => round($group->avg('minutes_to_answer')),
-    ])
-    ->sortByDesc('closed');
+```php title="Building the course outline"
+use App\Models\Lesson;
 
-[$late, $onTime] = $tickets->partition(
-    fn (Ticket $ticket) => $ticket->minutes_to_answer > 60,
+$lessons = Lesson::where('course_id', 10)
+    ->orderBy('id')
+    ->get(['id', 'title', 'minutes']);
+
+[$short, $long] = $lessons->partition(
+    fn (Lesson $lesson) => $lesson->minutes <= 15
 );
+
+$outline = $lessons->pluck('title');
+$quickPicks = $short->map(fn (Lesson $lesson) => [
+    'title' => $lesson->title,
+    'minutes' => $lesson->minutes,
+])->values();
+
+$total = $lessons->sum('minutes');
 ```
 
-The query limits the rows to one week. The collection shapes those rows and uses them twice.
+- The outline still contains **Tables, Queries and Joins**.
+- The quick picks contain **Tables and Joins**. Queries goes into `$long`.
+- The total is **45 minutes**. The original collection still holds all three lessons.
+
+`partition()` preserves the original keys. Tables and Joins had positions 0 and 2. Calling `values()` resets them to 0 and 1 so JSON encodes the result as a list.
 
 ## Common mistakes
 
-- **Counting with the property.** `$agent->tickets->count()` loads all the tickets to count them. `$agent->tickets()->count()` asks the database.
-- **Expecting a clean list after `filter()`.** It keeps the original keys, so the JSON can turn into an object. Add `->values()`.
-- **Loading a huge table into one collection.** Use [chunks or lazy collections](/laravel-performance/large-datasets).
+- **Loading rows just to add numbers.** If the page only shows the total, use `$course->lessons()->sum('minutes')` to let SQL do it.
+- **Losing items with repeated keys.** `keyBy('course_id')` keeps just the last lesson for each course. Use `groupBy('course_id')` to keep them all.
+- **Loading an entire catalog.** For [large datasets](/laravel-performance/large-datasets), process a batch at a time. A collection callback that reads an unloaded relationship can also [trigger extra queries](/laravel-performance/n-plus-one-queries).
 
 ## Quick recall
 
-<Recall q="How do you tell which part of a chain runs in the database?">
+<Recall q="The page needs just the 12-minute and 8-minute lessons. Where should the filter go?">
 
-Find `get()`, `all()` or another method that runs the query. What comes before it becomes SQL, what comes after runs in PHP.
-
-</Recall>
-
-<Recall q="When is a collection the better place to group rows?">
-
-When the rows are already loaded and few, or when you need them in several shapes. For totals over a large table, use SQL.
+Before `get()`. SQL can return just those two rows.
 
 </Recall>
 
-<Recall q="An API returned a JSON list until you added filter(), and now it returns an object. Why?">
+<Recall q="How can you show both short and long lessons without filtering the list twice?">
 
-`filter()` keeps the old keys, so there are gaps. Call `values()` to renumber them.
+Use `partition()`. The first result holds the matches, the second holds the rest.
 
 </Recall>
 
-## Further reading
+<Recall q="Why did the quick picks turn into a JSON object when Queries was left out?">
 
-- [Collections](https://laravel.com/docs/13.x/collections)
-- [Eloquent: Collections](https://laravel.com/docs/13.x/eloquent-collections)
+The remaining keys were 0 and 2. Use `values()` to reset them to consecutive numbers starting at zero.
+
+</Recall>
+
+<Recall q="You group three lessons under course 10 with keyBy. How many survive?">
+
+Only the last one. `groupBy` keeps a whole collection for each course ID.
+
+</Recall>

@@ -1,6 +1,6 @@
 {
   "title": "Application structure",
-  "description": "Where code goes as an application grows.",
+  "description": "Keep enrollment rules in one place and decide when to run emails, reports and other work.",
   "pages": [
     "service-layer",
     "repositories",

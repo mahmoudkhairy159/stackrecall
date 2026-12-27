@@ -1,6 +1,6 @@
 ---
 title: Working through large datasets
-description: Process a big table in small batches, so memory stays flat however many rows there are.
+description: Process a large table in batches and see why updating rows can make an offset skip half the work.
 icon: Boxes
 level: intermediate
 related:
@@ -11,95 +11,106 @@ related:
 
 ## In one line
 
-When a script must touch every row, read the table in small batches instead of loading it at once.
+When a task needs every row, **process one batch at a time** and keep a stable way to find the next batch.
 
 ## Why it matters
 
-A nightly command loads all subscriptions with `get()`. It works for a year. Then the table reaches 400,000 rows and the command dies with "Allowed memory size of 134217728 bytes exhausted". Every row became an object, and all of them were in memory together.
+An import added thousands of courses. Each needs a short outline built from its lesson titles. Loading every course and lesson with `get()` can exhaust the command's memory. Splitting the work into pages helps, but the way you turn the page matters.
+
+Imagine four courses still need outlines. You process two at a time. Each saved course disappears from the list of unfinished work.
+
+| Step | Unfinished IDs | Next result |
+| --- | --- | --- |
+| Start | 10, 20, 30, 40 | Take 10 and 20 |
+| Skip two rows | 30, 40 | Nothing left after the skip |
+| Instead, ask for IDs above 20 | 30, 40 | Take 30 and 40 |
+
+**An offset counts positions. An ID marks a place.** The remaining rows moved, but their IDs stayed the same.
 
 ## How it works
 
-**To see it,** print `memory_get_peak_usage(true)` at the end of the command. If it grows with the table, you load too much at once.
+### Choose the smallest operation
 
-| Tool | What it does | Use it when |
-|---|---|---|
-| One `update()` query | The database changes all rows itself | The change needs no PHP |
-| `chunkById(500, ...)` | Passes batches of models to a closure | You work per batch |
-| `lazyById(500)` | Same batches, but as one stream for `foreach` | You work per row |
-| `cursor()` | One query, one model at a time | Simple exports without relationships |
+- **One SQL statement** works when the same change applies to every matching row. A mass update skips individual model events.
+- **`chunkById`** gives a callback a batch of models. Use it when one API call or file write handles a batch.
+- **`lazyById`** fetches batches and lets you loop through individual models. You can eager load relations for each batch.
+- **`cursor`** uses one query and yields one model at a time. It can't eager load relations, and the database driver may still buffer raw results.
 
-The "ById" versions ask for `WHERE id > last_seen_id`. Plain `chunk()` uses an offset, which has a trap. If your loop changes the column you filter on, rows leave the result and the next offset jumps over others.
+Use an ID that stays unique and unchanged throughout the run. For each new batch, the ID methods ask for rows beyond the last ID they saw.
 
 ## Example
 
-Subscriptions that have ended must expire, and each customer gets a message.
+Suppose `courses.outline` is a nullable text column. A missing outline is `NULL`. An empty course gets the text "No lessons yet". This one-time backfill runs in a console command.
 
-```php title="app/Console/Commands/ExpireSubscriptions.php"
+```php title="app/Console/Commands/BuildOutlines.php"
 <?php
 
 namespace App\Console\Commands;
 
-use App\Jobs\SendExpiryNotice;
-use App\Models\Subscription;
+use App\Models\Course;
 use Illuminate\Console\Command;
 
-class ExpireSubscriptions extends Command
+class BuildOutlines extends Command
 {
-    protected $signature = 'subscriptions:expire';
-
-    protected $description = 'Expire subscriptions that have ended';
+    protected $signature = 'courses:build-outlines';
 
     public function handle(): int
     {
-        $subscriptions = Subscription::query()
-            ->where('status', 'active')
-            ->where('ends_at', '<', now())
-            ->lazyById(500);
+        $courses = Course::query()
+            ->whereNull('outline')
+            ->with(['lessons' => fn ($query) => $query
+                ->select(['id', 'course_id', 'title'])
+                ->orderBy('id')])
+            ->lazyById(200);
 
-        foreach ($subscriptions as $subscription) {
-            $subscription->update(['status' => 'expired']);
-            SendExpiryNotice::dispatch($subscription);
+        foreach ($courses as $course) {
+            $course->outline = $course->lessons->isEmpty()
+                ? 'No lessons yet'
+                : $course->lessons->pluck('title')->implode(' / ');
+
+            $course->saveOrFail();
         }
+
+        $this->info('Peak bytes: '.memory_get_peak_usage(true));
 
         return self::SUCCESS;
     }
 }
 ```
 
-Only 500 models are loaded at a time. If the command stops halfway, run it again. It continues with the rows that are still active.
+For the lessons in [Collections](/laravel/eloquent/collections), the outline becomes **Tables / Queries / Joins**. On a restart, the query skips courses whose outlines were already saved. For a quick test, set the batch size to two and confirm that all four sample courses get outlines.
 
-Without the message, no loop is needed:
-
-```php
-Subscription::where('status', 'active')->where('ends_at', '<', now())->update(['status' => 'expired']);
-```
+The batch size limits the number of **courses** fetched per query. A course with thousands of lessons can still make a batch large. Compare peak memory with different batch sizes using the same data.
 
 ## Common mistakes
 
-- **Updating the filtered column inside `chunk()`.** Some rows are skipped without an error. Use `chunkById()` or `lazyById()`.
-- **Collecting results while you loop.** Adding each row to an array fills the memory again. Write to a file or the database as you go.
-- **Expecting `cursor()` to eager load.** It can't, so relationships cause one query per row. Use `lazyById()` with `with()`.
+- **Changing the filtered column with ordinary `chunk`.** As rows leave the result, its next offset can jump past unfinished work.
+- **Saving every model in a results array.** Write each result as you go so previous batches can be released.
+- **Treating a batch as a snapshot.** Other processes may add rows while the command runs. If the import has a fixed boundary, filter by its import ID.
+- **Running overlapping copies.** Two workers can select the same missing outlines. Use [scheduling controls](/laravel/architecture/task-scheduling) or coordinate how workers claim rows.
 
 ## Quick recall
 
-<Recall q="Why can chunk() skip rows when the loop updates the column in the where clause?">
+<Recall q="After saving IDs 10 and 20, the unfinished list is 30 and 40. What does an offset of two return?">
 
-Updated rows drop out of the result, so the remaining ones move up. The next offset then passes over rows that were never processed.
-
-</Recall>
-
-<Recall q="How does chunkById avoid that?">
-
-It continues from the last ID it saw instead of counting an offset, so rows that drop out don't move the position.
+Nothing. It skips both remaining rows. The condition `id > 20` would find both.
 
 </Recall>
 
-<Recall q="When do you not need a loop at all?">
+<Recall q="A partner accepts 100 records in each upload. Which method fits?">
 
-When the change is the same for every row or can be written in SQL. One `update()` query is faster and simpler.
+`chunkById(100, ...)` gives the callback a batch to send together.
 
 </Recall>
 
-## Further reading
+<Recall q="Why use lazyById instead of cursor for the outline command?">
 
-- [Eloquent: Chunking results](https://laravel.com/docs/13.x/eloquent#chunking-results)
+It lets the command eager load the lessons for each batch. A cursor can't eager load those relationships.
+
+</Recall>
+
+<Recall q="Will a batch size of 200 guarantee that only 200 models are in memory?">
+
+No. The batch can also contain all the related lesson models, plus any objects the code keeps from earlier batches.
+
+</Recall>

@@ -1,6 +1,37 @@
 ---
 title: Laravel
-description: How the framework works, and how to structure an application built on it.
+description: Follow a course enrollment from the first HTTP request to the database, the confirmation email and the tests.
 icon: Flame
 template: guide
+furtherReading: false
 ---
+
+### Follow one enrollment
+
+Lina wants to join SQL Basics. Maya teaches the course. Pick a question to follow one part of their story through a Laravel 13 application.
+
+<Recall q="Lina opens a course page. What runs before the controller?">
+
+Follow the [request lifecycle](/laravel/core/request-lifecycle) to see how [routing](/laravel/core/routing) selects an action and [middleware](/laravel/core/middleware) decides whether the request can continue.
+
+</Recall>
+
+<Recall q="How does the app know Maya teaches the course and Lina takes it?">
+
+Both are users. The course stores Maya's instructor ID. Lina's enrollment links her user ID to the course in a separate table. See [relationships](/laravel/eloquent/relationships) for the model methods and [migrations](/laravel/eloquent/migrations) for the database rules.
+
+</Recall>
+
+<Recall q="Why can Lina get a seat even if the mail server is down?">
+
+The [enrollment service](/laravel/architecture/service-layer) saves the seat and the enrollment together. Once they commit, a [listener](/laravel/architecture/events-and-listeners) can put the email on a [queue](/laravel/architecture/queues-and-jobs) for a worker to send.
+
+</Recall>
+
+<Recall q="How can Maya rename the course while Lina can only read it?">
+
+[Authentication](/laravel/security/authentication) identifies each user. An [authorization policy](/laravel/security/authorization) checks who teaches the course. The [feature tests](/laravel/security/testing) check both the successful edit and the denied request.
+
+</Recall>
+
+If the catalog is slow, start with [Laravel performance](/laravel-performance).

@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: How Laravel finds out who is making a request, and when to use sessions, Sanctum or JWT.
+description: Follow a browser login from password to session, then compare sessions with Sanctum tokens and signed JWTs.
 icon: KeyRound
 level: intermediate
 related:
@@ -11,96 +11,116 @@ related:
 
 ## In one line
 
-Authentication answers "who is this?", using a session cookie or a token that the client sends with every request.
+**Authentication** answers "Who is making this request?" Laravel can recognize the user from a session cookie or an API token.
 
 ## Why it matters
 
-HTTP has no memory. Each request arrives alone, so the client must prove who it is every time. The way it does that decides how safe a login is and whether you can cancel it.
+Lina signs in once, then opens three lessons. Each click sends a new HTTP request. How does the third lesson know it's still Lina without asking for her password again?
+
+Her browser sends a session cookie with the request. Laravel uses the session to identify Lina. [Authorization](/laravel/security/authorization) then checks whether she can open that lesson.
 
 ## How it works
 
-| Client | Use | Why |
-|---|---|---|
-| Pages rendered by Laravel | Session | Built in, and JavaScript can't read the cookie |
-| Your own browser app on the same top-level domain | Sanctum with cookies | Same session, plus CSRF protection |
-| Mobile app or script | Sanctum token | Simple, and you can revoke one device |
-| Several services that must check a token themselves | JWT | They verify the signature without asking your database |
+### Follow a browser login
 
-- A **session** keeps the login on the server. The browser only holds a cookie with the session id.
-- A **Sanctum token** is a random string. Laravel stores its hash and looks it up on each request. Delete the row and the token stops working.
-- A **JWT** is signed data with the user id and an expiry time. It stays valid until it expires, unless you keep a list of blocked tokens. You need a package for it.
+1. Lina submits her email and password over HTTPS. The login form includes a CSRF token.
+2. `Auth::attempt()` asks the configured user **provider** to find the account and check the password against the stored hash.
+3. On success, the session **guard** signs her in. Regenerate the session ID when the login succeeds.
+4. On the next request, the guard uses the session to identify Lina. The `auth` [middleware](/laravel/core/middleware) requires a signed-in user, and `$request->user()` returns that user.
 
-Start with sessions or Sanctum. Then protect routes with the `auth` middleware. `auth:sanctum` accepts a token, and also the cookie of your own browser app once you call `statefulApi()` on the middleware in `bootstrap/app.php`.
+**Memory tip.** The guard decides how to recognize the request. The provider retrieves the account.
+
+### Match the login method to the client
+
+| Client | Usual choice | What travels with each request |
+| --- | --- | --- |
+| Laravel web pages | Session | Browser cookie |
+| Your own single-page app on the same parent domain | Sanctum in session mode | Browser cookie |
+| A mobile app or script | Sanctum API token | Bearer token |
+
+For your own single-page app, configure Sanctum's stateful domains and `statefulApi()`, allow credentialed requests and initialize CSRF protection at `/sanctum/csrf-cookie` before login. Protect the API routes with `auth:sanctum`.
+
+A **JWT** is a token format. A signed JWT can suit several services that verify tokens from a shared issuer. Use an established integration that validates the signature, issuer, audience and expiration. If each service checks tokens independently, immediate revocation needs extra coordination.
 
 ## Example
 
-A mobile app sends an email and password, and gets a token. First run `php artisan install:api` and add the `HasApiTokens` trait to the `User` model.
+Lina uses the school website. Assume there is a sign-in form at the named `login` route. In a Blade form, include `@csrf` on each POST.
 
-```php title="routes/api.php"
+```php title="routes/web.php"
 <?php
 
-use App\Models\User;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Validation\ValidationException;
 
 Route::post('/login', function (Request $request) {
-    $data = $request->validate([
+    $credentials = $request->validate([
         'email' => ['required', 'email'],
         'password' => ['required', 'string'],
-        'device' => ['required', 'string', 'max:100'],
     ]);
 
-    $user = User::firstWhere('email', $data['email']);
-
-    if (! $user || ! Hash::check($data['password'], $user->password)) {
-        throw ValidationException::withMessages(['email' => 'These details are not correct.']);
+    if (! Auth::attempt($credentials)) {
+        return back()->withErrors(['email' => 'Invalid login details.'])
+            ->onlyInput('email');
     }
 
-    return ['token' => $user->createToken($data['device'])->plainTextToken];
-})->middleware('throttle:5,1');
+    $request->session()->regenerate();
 
-Route::middleware('auth:sanctum')->group(function () {
-    Route::get('/me', fn (Request $request) => $request->user());
+    return redirect()->intended('/my-courses');
+})->middleware(['guest', 'throttle:5,1']);
 
-    Route::post('/logout', function (Request $request) {
-        $request->user()->currentAccessToken()->delete();
+Route::post('/logout', function (Request $request) {
+    Auth::logout();
+    $request->session()->invalidate();
+    $request->session()->regenerateToken();
 
-        return response()->noContent();
-    });
-});
+    return redirect('/login');
+})->middleware('auth');
 ```
 
-The app sends the token as `Authorization: Bearer <token>`. `throttle:5,1` allows five attempts per minute, which slows down password guessing. A wrong email and a wrong password give the same message, so nobody can use it to look for accounts.
+If Lina originally requested a protected lesson, `intended()` takes her back there. Otherwise she goes to [her courses](/laravel/core/request-lifecycle) at `/my-courses`. Logout ends that browser session and renews the CSRF token.
+
+### What changes on Lina's phone?
+
+For a native app, install Sanctum with `php artisan install:api` and add `HasApiTokens` to `User`. After verifying Lina's credentials, issue a separate token for the phone.
+
+```php title="Issuing a seven-day token to a verified user"
+$token = $user->createToken('Lina phone', ['courses:read'], now()->addDays(7));
+
+return ['token' => $token->plainTextToken];
+```
+
+The app stores the token securely and sends it as a bearer token over HTTPS. Sanctum keeps a hash of it. To revoke one device, delete that token through the user's `tokens()` relationship. Her browser session can stay active.
 
 ## Common mistakes
 
-- Leaving login without a rate limit.
-- Calling a protected API route without the `Accept: application/json` header. Instead of a 401, you get a 500 with `Route [login] not defined.`, because Laravel tries to redirect to a login page.
-- Assuming tokens expire. Sanctum tokens don't by default. Set `expiration` in `config/sanctum.php`.
+- **Forgetting login limits.** The example limits attempts and gives the same error for an unknown email and a wrong password.
+- **Assuming token expiry.** Sanctum personal access tokens have no default expiry. Set a lifetime deliberately.
+- **Confusing a token with permission.** Check the required token ability and the user's permission for the specific course.
+- **Expecting every guest to see the same result.** A protected web page normally redirects to login. A request that expects JSON normally receives 401.
 
 ## Quick recall
 
-<Recall q="A phone is stolen. How do you log out only that device with Sanctum, and why is it harder with JWT?">
+<Recall q="Why can Lina open a second lesson without submitting her password again?">
 
-Delete that device's token row. A JWT isn't looked up in a table, so it works until it expires unless you add a block list.
-
-</Recall>
-
-<Recall q="Your own browser app calls your API on the same domain. Why use cookies and not a token?">
-
-JavaScript can't read the session cookie, so an injected script can't steal it. A token in local storage can be read.
+Her browser sends the session cookie. Laravel uses the session to recognize her account.
 
 </Recall>
 
-<Recall q="Why does the login route return the same message for a wrong email and a wrong password?">
+<Recall q="Lina replaces her phone. How can you revoke just that device?">
 
-So that nobody can use it to find out which emails have an account.
+Delete its personal access token from Lina's tokens. Her other tokens and browser sessions are independent.
 
 </Recall>
 
-## Further reading
+<Recall q="Does Sanctum always require a bearer token?">
 
-- [Laravel docs: Authentication](https://laravel.com/docs/13.x/authentication)
-- [Laravel docs: Sanctum](https://laravel.com/docs/13.x/sanctum)
+No. Your own properly configured single-page app can authenticate through Laravel's session cookie.
+
+</Recall>
+
+<Recall q="Lina is signed in. What decides whether she can rename SQL Basics?">
+
+An authorization rule, such as the course policy. Authentication establishes her identity.
+
+</Recall>

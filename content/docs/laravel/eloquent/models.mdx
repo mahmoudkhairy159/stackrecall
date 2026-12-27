@@ -1,6 +1,6 @@
 ---
 title: Eloquent models
-description: A class that stands for a database table, where each object is one row you can read, change and save.
+description: Read, create and change a course with Eloquent, and control which fields a form can fill.
 icon: Box
 level: beginner
 related:
@@ -11,24 +11,44 @@ related:
 
 ## In one line
 
-An Eloquent model is a PHP class for one table, and each instance of it is one row.
+An **Eloquent model** is a PHP class for a database table. One saved instance represents one row.
 
 ## Why it matters
 
-Without models, every query returns plain data and every place that touches a table repeats its column names, types and rules. A model keeps those in one class. It also protects you when a request sends fields you never meant to accept.
+Maya creates SQL Basics. She chooses the title, the app knows she's the instructor, and the course starts as a draft. All three values belong in the same row. Should all three come from the form?
+
+Only the title needs to come from Maya's input. The server can assign the instructor and initial status. A model gives you a place to say which fields can be filled together.
 
 ## How it works
 
-- **Naming.** `Book` maps to the `books` table, with an `id` primary key and `created_at` and `updated_at` columns. Follow the convention and there is nothing to configure.
-- **Reading.** `Book::find(1)` returns a model or `null`. `Book::where(...)->get()` returns a collection. The class is a starting point for the query builder.
-- **Writing.** Change properties and call `save()`, or pass an array to `create()` or `update()`. Eloquent only updates the columns that changed.
-- **Mass assignment.** `create()` and `update()` fill many columns from one array. Eloquent only accepts the columns you list as fillable, so a visitor can't add `is_featured=1` to a form and have it saved.
+### From a class to a row
+
+By convention, `Course` uses the `courses` table. Eloquent expects a primary key called `id` and maintains `created_at` and `updated_at` when you save. A [migration](/laravel/eloquent/migrations) creates those columns.
+
+| What you want | What to call |
+| --- | --- |
+| Start a new, unsaved course | `new Course()` |
+| Look up course 10 or get `null` | `Course::find(10)` |
+| Require course 10 or raise an exception | `Course::findOrFail(10)` |
+| Fetch all rows matching a query | `get()` returns a [collection](/laravel/eloquent/collections) |
+
+On a normal HTTP request, an uncaught missing-model exception becomes a **404** response.
+
+### From an array to attributes
+
+**Mass assignment** means setting several attributes from an array. The model's fillable list tells Eloquent which keys it can accept this way.
+
+- `fill($data)` updates the object in memory. Call `save()` to write it.
+- `Course::create($data)` fills and saves a new course in one call.
+- `$course->update($data)` fills and saves an existing course.
+
+**Memory tip.** [Validation](/laravel/core/validation) checks the value. Fillable controls the array keys. [Authorization](/laravel/security/authorization) decides who may perform the action.
 
 ## Example
 
-A library lets staff add books. `is_featured` is left out of the fillable list on purpose.
+This course form accepts just a title. The model also treats the instructor ID as an integer when you read it.
 
-```php title="app/Models/Book.php"
+```php title="app/Models/Course.php"
 <?php
 
 namespace App\Models;
@@ -36,56 +56,74 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['title', 'isbn', 'copies'])]
-class Book extends Model
+#[Fillable(['title'])]
+class Course extends Model
 {
     protected function casts(): array
     {
-        return [
-            'copies' => 'integer',
-            'is_featured' => 'boolean',
-        ];
+        return ['instructor_id' => 'integer'];
     }
 }
 ```
 
-```php title="app/Http/Controllers/BookController.php"
-$book = Book::create($request->validated());
+Suppose the app has already authorized Maya, user 7, to create a course.
 
-$book->copies = 3;
-$book->save();
+```php title="Creating a draft"
+use App\Models\Course;
 
-$available = Book::where('copies', '>', 0)->orderBy('title')->get();
+$data = $request->validate([
+    'title' => ['required', 'string', 'max:120'],
+]);
+
+$course = new Course();
+$course->fill($data);
+$course->instructor_id = $request->user()->id;
+$course->status = 'draft';
+$course->save();
 ```
 
-To feature a book, set the property yourself: `$book->is_featured = true`. Fillable only limits arrays.
+Suppose the database assigns ID 10. The result is one row.
+
+| id | title | instructor_id | status |
+| --- | --- | --- | --- |
+| 10 | SQL Basics | 7 | draft |
+
+```php title="Renaming the same draft"
+$course = Course::findOrFail(10);
+$course->title = 'SQL for Beginners';
+$course->save();
+```
+
+The first `save()` inserts a row. The second updates the title on row 10 and maintains its timestamp. Its instructor stays the same.
 
 ## Common mistakes
 
-- **Passing `$request->all()` to `create()`.** Pass `$request->validated()`, so only fields you checked get through.
-- **Wondering why a column isn't saved.** By default Eloquent drops non-fillable keys without an error. Call `Model::preventSilentlyDiscardingAttributes()` in development to get an exception instead.
-- **Using `find()` and forgetting `null`.** `findOrFail()` throws, and Laravel turns that into a 404 response.
+- **Trusting every input.** Pass validated fields to `fill()`. Direct property assignments and bulk query updates bypass the fillable list.
+- **Losing a new field silently.** Eloquent normally ignores keys outside the list shown here. Enable `Model::preventSilentlyDiscardingAttributes()` in local development to spot mistakes.
+- **Forgetting to save.** Changing a property alone changes the PHP object. Another request still sees the old value until the write succeeds.
 
 ## Quick recall
 
-<Recall q="What does the fillable list protect you from?">
+<Recall q="Lina searches for a course that may have been removed. Which lookup lets you handle a missing row yourself?">
 
-A request that contains extra fields, such as `is_admin`. Only listed columns are accepted from an array.
-
-</Recall>
-
-<Recall q="A column is not fillable. Can your own code still change it?">
-
-Yes. Set the property and call `save()`. The list only applies to mass assignment.
+`Course::find($id)` returns `null` when there is no match. Use `findOrFail()` if a missing course should normally produce a 404.
 
 </Recall>
 
-<Recall q="A new field in the form is never saved and there is no error. What do you check first?">
+<Recall q="The form includes an instructor ID. Who becomes the instructor in the example?">
 
-Whether the column is in the fillable list. Eloquent discards the others silently by default.
+Maya. Only the title is taken from the form. The app sets the instructor ID from the signed-in user.
 
 </Recall>
 
-## Further reading
+<Recall q="Why can the app set status when only title is fillable?">
 
-- [Eloquent: Getting started](https://laravel.com/docs/13.x/eloquent)
+The fillable list applies to mass assignment. Trusted code can assign `$course->status` directly.
+
+</Recall>
+
+<Recall q="The title changed in a debugger but stayed the same after a refresh. What would you check?">
+
+Check that the code saved the change successfully. Calling `fill()` alone leaves it in memory.
+
+</Recall>

@@ -1,6 +1,6 @@
 {
   "title": "Core concepts",
-  "description": "What happens between a request and a response.",
+  "description": "Trace a request, see how Laravel builds a controller and check what a student submits.",
   "pages": [
     "request-lifecycle",
     "service-container",

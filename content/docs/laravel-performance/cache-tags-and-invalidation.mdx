@@ -1,6 +1,6 @@
 ---
 title: Cache tags and invalidation
-description: Remove cached data when the source changes, by exact key or by a tag that covers a whole group.
+description: Decide when to let a result expire, forget one key or refresh a whole group after a course changes.
 icon: Tags
 level: advanced
 related:
@@ -11,112 +11,132 @@ related:
 
 ## In one line
 
-Invalidation means removing cached data once it is out of date, and a tag lets you remove a group of keys together.
+**Invalidation** stops the app from reusing an outdated result. A **cache tag** gives related entries a shared name so you can clear them together.
 
 ## Why it matters
 
-A recipe site caches its lists for a day. An editor fixes a wrong oven temperature, and visitors keep seeing the old one until tomorrow. The recipe appears in many cached lists: by category, by page, by search. You can't easily name every key to remove.
+Maya renames SQL Basics to SQL Foundations. The course page shows the new title, but the old title still appears on page two of the catalog and on the instructor list.
+
+Each list is a separate cached answer. Saving the course doesn't tell the cache which answers now contain the wrong title.
 
 ## How it works
 
-**To see it,** change a record and reload the pages that show it. If the old value is still there, nothing clears that key.
+### Start with the smallest change that works
 
-There are three ways to keep a cache honest. Start with the first that is good enough:
+| Situation | Approach |
+| --- | --- |
+| A short delay is acceptable | Set an expiry and let the next visit rebuild the value. |
+| You know the exact key | Call `Cache::forget` with that key after the write commits. |
+| One change affects many lists | Give the lists a shared tag and flush that tag after commit. |
 
-1. **Expiry.** Give each value a short lifetime. A list that may be 60 seconds old needs no other work.
-2. **Forget the key.** When you know it exactly, call `Cache::forget("recipe.{$id}")` after the change.
-3. **Tags.** When one change affects many keys, store them under a tag and flush the tag.
+A key identifies **one answer**. A tag identifies **a group of answers**. Keep a lifetime on tagged items too, in case an update misses the invalidation step.
 
-Tags need a store that supports them, such as Redis or Memcached. The `database` store, the default in new applications, doesn't. It throws "This cache store does not support tagging."
+### Check the store and the timing
 
-A tagged value can only be read through the same tags in the same order.
+Redis and Memcached support tags. The database and file stores don't. On those stores, use explicit keys or a short expiry.
+
+Wait for the [transaction](/databases/transactions/transactions-and-acid) to commit before clearing the cache. Otherwise a second request can miss the cache, read the old title from the database and save it again. A rollback would also clear a perfectly good entry.
 
 ## Example
 
-Every cached list gets the `recipes` tag. The key holds the filters.
+The public catalog has many pages. This version uses a configured Redis cache store, one tag for all public catalog pages and a different key for each page. Assume the caller supplies a positive page number.
 
-```php title="app/Services/RecipeLists.php"
+```php title="app/Services/CatalogPages.php"
 <?php
 
 namespace App\Services;
 
-use App\Models\Recipe;
+use App\Models\Course;
 use Illuminate\Support\Facades\Cache;
 
-class RecipeLists
+class CatalogPages
 {
-    public function byCategory(int $categoryId, int $page): array
+    public function page(int $page): array
     {
-        return Cache::tags(['recipes'])->remember(
-            "category.{$categoryId}.page.{$page}",
-            now()->addHour(),
-            fn () => Recipe::where('category_id', $categoryId)
-                ->latest()
+        return Cache::store('redis')->tags(['public-catalog'])->remember(
+            "page:{$page}",
+            300,
+            fn () => Course::query()
+                ->where('status', 'published')
+                ->orderBy('title')
+                ->orderBy('id')
                 ->forPage($page, 20)
-                ->get(['id', 'title', 'minutes'])
-                ->toArray(),
+                ->pluck('title', 'id')
+                ->all(),
         );
     }
 
-    public function flush(): void
+    public function invalidate(): void
     {
-        Cache::tags(['recipes'])->flush();
+        Cache::store('redis')->tags(['public-catalog'])->flush();
     }
 }
 ```
 
-```php title="app/Observers/RecipeObserver.php"
+A title change can move a course from one page to another. Clear the group with a separate [model observer](/laravel/architecture/observers) that runs after commit.
+
+```php title="app/Observers/CatalogObserver.php"
 <?php
 
 namespace App\Observers;
 
-use App\Services\RecipeLists;
+use App\Models\Course;
+use App\Services\CatalogPages;
 use Illuminate\Contracts\Events\ShouldHandleEventsAfterCommit;
 
-class RecipeObserver implements ShouldHandleEventsAfterCommit
+class CatalogObserver implements ShouldHandleEventsAfterCommit
 {
-    public function __construct(private RecipeLists $lists) {}
+    public function __construct(private CatalogPages $pages) {}
 
-    public function saved(): void
+    public function saved(Course $course): void
     {
-        $this->lists->flush();
+        $this->pages->invalidate();
     }
 
-    public function deleted(): void
+    public function deleted(Course $course): void
     {
-        $this->lists->flush();
+        $this->pages->invalidate();
     }
 }
 ```
 
-The flush waits for the commit. If it ran earlier, another request could read the old row and cache it again.
+Register it once in `AppServiceProvider::boot()`.
+
+```php
+\App\Models\Course::observe(\App\Observers\CatalogObserver::class);
+```
+
+Load pages 1 and 2, rename course 10 and commit. The next visit to either page rebuilds it. An unrelated cached report stays in place. The [untagged instructor list](/laravel-performance/caching-data) still needs its own key removed if it must refresh immediately.
 
 ## Common mistakes
 
-- **No expiry because "we flush it".** One missed flush then stays wrong forever. Always set a lifetime as a safety net.
-- **Bulk updates.** `Recipe::where(...)->update(...)` fires no model events. Flush by hand after it.
-- **A tag that is too broad.** If every edit clears a tag used by the whole site, the cache is mostly empty.
+- **Reading with a different tag list.** Use the same store, key and tags in the same order on every read and write.
+- **Treating multiple tags as an intersection.** Flushing two tags can remove entries belonging to either group. Use a dedicated tag for a narrower group.
+- **Assuming every write triggers an observer.** Query-level updates and deletes skip model events. Arrange invalidation after a bulk change too.
+- **Clearing the entire store.** An unscoped `Cache::flush()` can remove unrelated applications' data from a shared store. Even one broad tag can be expensive if it changes constantly.
 
 ## Quick recall
 
-<Recall q="When is a short expiry enough, without any invalidation code?">
+<Recall q="A renamed course may move between pages. Why is forgetting its old page risky?">
 
-When slightly old data does no harm. A 60-second lifetime limits both the load and the age.
-
-</Recall>
-
-<Recall q="Why flush the cache after the commit and not inside the transaction?">
-
-Until the commit, other requests still read the old row. One of them could put it back in the cache right after the flush.
+Its new page and the pages in between can also change. A shared catalog tag covers all of them.
 
 </Recall>
 
-<Recall q="What do you check before using cache tags?">
+<Recall q="Does flushing a tag immediately rerun every query?">
 
-That the cache store supports them. Redis and Memcached do. The database and file stores throw an exception.
+No. With `remember`, the next request for each missing entry rebuilds that value.
 
 </Recall>
 
-## Further reading
+<Recall q="What happens to these cached pages if the edit rolls back?">
 
-- [Cache tags](https://laravel.com/docs/13.x/cache#cache-tags)
+The after-commit observer doesn't run. The original title is still correct.
+
+</Recall>
+
+<Recall q="The application uses a database cache store. How could you refresh one instructor list?">
+
+Use a known key and call `forget` after commit. A database cache store doesn't support tags.
+
+</Recall>

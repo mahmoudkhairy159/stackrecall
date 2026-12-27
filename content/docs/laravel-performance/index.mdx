@@ -1,8 +1,35 @@
 ---
 title: Laravel performance
-description: Find out what makes a Laravel application slow, and fix it.
+description: Measure a slow page, choose a fix and check whether it saves time or memory.
 icon: Gauge
 template: guide
+furtherReading: false
 ---
 
-Measure first. Most slow Laravel pages are slow because of their queries.
+### What feels slow?
+
+Start by [measuring one request](/laravel-performance/finding-slow-code). Use the symptom to choose the next check.
+
+<Recall q="Showing ten more courses adds ten more queries. Why?">
+
+The page may load each instructor inside a loop. Check for [N+1 queries](/laravel-performance/n-plus-one-queries). If the cards only need lesson counts, [fetch the counts](/laravel-performance/selecting-less-data) without loading all the lessons.
+
+</Recall>
+
+<Recall q="One query is slow even though it returns ten lessons. What should I check?">
+
+Read the plan to see how much work happens before the limit. Test an [index in a migration](/laravel-performance/indexes-in-migrations). If many visitors still repeat the same expensive read, consider [caching the result](/laravel-performance/caching-data) and decide [when to refresh it](/laravel-performance/cache-tags-and-invalidation).
+
+</Recall>
+
+<Recall q="A large export keeps the browser waiting and runs out of memory. Will a queue solve both?">
+
+A [queue](/laravel-performance/queues-for-slow-work) lets the browser receive a tracking number quickly. The worker still needs to [process the export in batches](/laravel-performance/large-datasets) to keep memory use under control.
+
+</Recall>
+
+<Recall q="What if starting Laravel takes up much of the request?">
+
+Check the [deployment caches](/laravel-performance/deployment-caches) first. If startup still takes a significant share of the time, learn how [Octane](/laravel-performance/octane) reuses the application and what must stay separate between requests.
+
+</Recall>

@@ -1,6 +1,6 @@
 ---
 title: Task scheduling
-description: Define in code which tasks run at what time, with a single cron entry on the server.
+description: Schedule a course report, avoid duplicate runs on multiple servers and find out why an expected report is missing.
 icon: CalendarClock
 level: beginner
 related:
@@ -10,81 +10,102 @@ related:
 
 ## In one line
 
-The scheduler lets you list recurring tasks in PHP, and one cron entry runs whatever is due.
+The **scheduler** checks which tasks are due and starts them at the times you define in Laravel.
 
 ## Why it matters
 
-Cron is the Linux tool that starts commands at set times. With one cron line per task, your schedule lives on a server. It isn't in version control, nobody reviews it, and it is lost when the server is replaced. The scheduler moves that list into your code.
+Maya wants an enrollment report every Monday at 06:00. The school also checks for overdue reminders every hour. Adding a separate server setting for each task makes it hard to see the full schedule.
+
+Keep the timetable in `routes/console.php`. On a typical Linux server, one cron entry asks Laravel what is due each minute. Cron is the system tool that runs commands on a schedule.
 
 ## How it works
 
-- You define tasks in `routes/console.php` with the `Schedule` facade.
-- Cron runs `php artisan schedule:run` every minute. Laravel checks which tasks are due and starts them.
-- Tasks that are due in the same minute run one after another. A slow one delays the rest.
+### Separate timing from execution
 
-Three methods prevent most problems:
+| Part | Its job |
+| --- | --- |
+| Cron | Start `schedule:run` each minute |
+| Laravel scheduler | Check which tasks are due and start them |
+| Queue worker | Run work that the scheduler sent to an asynchronous queue |
 
-- `withoutOverlapping()` skips a run while the previous one is still busy.
-- `onOneServer()` runs the task once when several servers share the schedule. It needs a cache they all share, such as Redis or the database.
-- `Schedule::job()` only puts a job on the queue, so the scheduler is free again at once.
+Tasks due at the same time normally run one after another. A long command can delay later tasks. Use [a queued job](/laravel/architecture/queues-and-jobs) if the scheduler only needs to start the work.
+
+### Choose the right lock
+
+- **Two servers reach 06:00 together.** `onOneServer()` lets one server claim that scheduled occurrence. Both servers need a shared cache that supports the lock, such as the same Redis store.
+- **One run lasts into the next hour.** `withoutOverlapping()` skips a new run while the earlier run holds the lock. The lock expires after 24 hours by default. Choose a suitable expiry if the task can run longer.
+
+These solve separate problems. A long command on several servers can need both.
 
 ## Example
 
-A gym sends renewal reminders and cleans up old bookings.
+Suppose the application has a `courses:remind` command and a `BuildEnrollmentReport` job that implements `ShouldQueue`. The job's constructor accepts a course ID. The times below use UTC.
 
 ```php title="routes/console.php"
 <?php
 
-use App\Jobs\BuildAttendanceReport;
+use App\Jobs\BuildEnrollmentReport;
 use Illuminate\Support\Facades\Schedule;
 
-Schedule::command('memberships:remind')
-    ->dailyAt('09:00')
-    ->timezone('Africa/Cairo')
-    ->onOneServer();
-
-Schedule::command('bookings:prune')
+Schedule::command('courses:remind')
     ->hourly()
+    ->onOneServer()
     ->withoutOverlapping();
 
-Schedule::job(new BuildAttendanceReport)
-    ->weeklyOn(1, '06:00');
+Schedule::job(new BuildEnrollmentReport(10), 'exports')
+    ->name('weekly-course-10')
+    ->weeklyOn(1, '06:00')
+    ->timezone('UTC')
+    ->onOneServer();
 ```
 
-The server needs this one cron entry:
+Point cron at the application directory. Replace the path with your deployment path.
 
-```bash title="crontab"
-* * * * * cd /var/www/gym && php artisan schedule:run >> /dev/null 2>&1
+```bash title="Server crontab"
+* * * * * cd /var/www/school && php artisan schedule:run
 ```
 
-`php artisan schedule:list` shows every task and when it runs next. On your own machine, `php artisan schedule:work` replaces cron.
+A worker listening on `exports` must also be running. Here's what happens on a Monday when the 05:00 reminder command takes 80 minutes.
+
+| Time | What happens |
+| --- | --- |
+| 05:00 | One server starts the reminder command |
+| 06:00 | The reminder is still running, so the scheduler skips that occurrence |
+| 06:00 | One server queues the report for SQL Basics |
+| 06:20 | The original reminder command finishes and releases its lock |
+| 07:00 | The reminder command can run again |
+
+The report's scheduled time is its **dispatch time**. If the worker is busy, the report can finish later.
 
 ## Common mistakes
 
-- **Forgetting the cron entry.** Nothing runs, and there is no error. Check this first when a task never starts.
-- **Heavy work in `Schedule::call()`.** It blocks the tasks after it. Queue a job, or add `runInBackground()` to a command.
-- **Assuming a task ran.** A server can be down at 09:00, and the run is not repeated. Let the command find everything that is still due, not only what is due today.
+- **Defining a schedule without running it.** Check `php artisan schedule:list` for the next due time. Use `php artisan schedule:work` locally and verify cron in production.
+- **Locking only the dispatch.** A scheduler lock can end as soon as a job is queued. If two copies of the actual report must never run together, use job middleware such as `WithoutOverlapping` keyed by course.
+- **Assuming a missed minute is replayed.** If the server was down, the next run should find overdue work. Track what has already been sent.
+- **Forgetting the time zone.** A local time can occur twice or disappear during a daylight saving change. Decide whether a fixed UTC time or a local clock time is required.
 
 ## Quick recall
 
-<Recall q="Why does cron run schedule:run every minute if your tasks are daily?">
+<Recall q="Why ask Laravel every minute about a weekly report?">
 
-Cron only wakes Laravel up. Laravel then decides which tasks are due in that minute.
-
-</Recall>
-
-<Recall q="You add a second web server and customers get two reminders. What is missing?">
-
-`onOneServer()`, with a cache store that both servers share.
+Cron starts the scheduler. Laravel decides which tasks are due, so changing the weekly schedule only requires a code change.
 
 </Recall>
 
-<Recall q="An hourly task sometimes takes 80 minutes. How do you stop two copies running together?">
+<Recall q="Two servers both reach Monday at 06:00. What prevents two report dispatches?">
 
-Add `withoutOverlapping()`. The next run is skipped while the lock is held.
+`onOneServer()` uses a shared cache lock so one server claims that occurrence.
 
 </Recall>
 
-## Further reading
+<Recall q="The 05:00 reminder runs for 80 minutes. When is the next scheduled opportunity after it finishes?">
 
-- [Task scheduling](https://laravel.com/docs/13.x/scheduling)
+07:00. The lock caused the scheduler to skip 06:00. It doesn't start that missed run at 06:20.
+
+</Recall>
+
+<Recall q="The scheduler dispatched the report but Maya hasn't received it. Where do you look next?">
+
+Check for a worker listening on the `exports` queue, then inspect the queue backlog and failed jobs.
+
+</Recall>

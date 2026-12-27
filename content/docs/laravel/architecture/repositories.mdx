@@ -1,6 +1,6 @@
 ---
 title: Repositories
-description: A class that owns the queries for one kind of data, so the rest of the code asks for results by name.
+description: Decide when a query deserves a name of its own, then reuse it for a student's dashboard and weekly email.
 icon: Archive
 level: intermediate
 related:
@@ -11,94 +11,113 @@ related:
 
 ## In one line
 
-A repository collects the queries for one kind of data behind methods with clear names.
+A **repository** is a class that answers data questions through named methods, such as "Which courses can Lina open?"
 
 ## Why it matters
 
-The list of active countries needs a join, a language and a sort order. Three controllers need that list. If each builds its own query, one of them will forget to skip inactive countries.
+Lina's dashboard and her weekly email both show her published courses with a lesson count. The dashboard filters out drafts. The email forgets that filter, so Lina gets a link she can't open.
 
-A repository gives the query one home. But Eloquent is already a good way to reach the data, so a repository has to earn its place.
+If both callers ask the same method for the list, a change to the filter or the order reaches them both.
 
 ## How it works
 
-- Each method answers one question: `activeInLanguage('ar')`, not `getAll()` with ten options.
-- Methods take plain arguments and return finished results. A method that returns a query builder lets every caller change the query again.
-- Business rules and transactions stay in the [service](/laravel/architecture/service-layer).
+### Choose the smallest useful tool
 
-Pick the lightest tool that works:
+| What you need | Where it fits |
+| --- | --- |
+| Find one course by ID | A direct Eloquent lookup |
+| Reuse the published filter in different queries | A [local scope](/laravel/eloquent/scopes-and-casts) |
+| Reuse the same filtered, counted and sorted list | A repository method |
+| Check seats and enroll a student | A [service](/laravel/architecture/service-layer) |
 
-| Need | Use |
-|---|---|
-| A condition you reuse | A [scope](/laravel/eloquent/scopes-and-casts) on the model |
-| A long query used in several places | A repository method |
-| Data that may come from an API instead of your database | A repository behind an interface |
-| `Country::find($id)` | Eloquent, directly |
+A scope gives you a query you can keep building. This repository gives you the **finished list**. Both approaches use Eloquent. Laravel doesn't require a repository for every model.
+
+### Define the result before writing the query
+
+Lina is user 1. The dashboard should include a course only if **both** the enrollment and publication checks pass.
+
+| Course | Lina joined? | Status | Show? |
+| --- | --- | --- | --- |
+| SQL Basics | Yes | Published | Yes |
+| Web Design | Yes | Draft | No |
+| PHP Basics | No | Published | No |
 
 ## Example
 
-Adapted from [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter), written without a repository package. Country names are stored per language in a second table.
+The `Course` model has a `students` relationship through `course_user` and a `lessons` relationship. The caller supplies the student ID.
 
-```php title="app/Repositories/CountryRepository.php"
+```php title="app/Repositories/CourseRepository.php"
 <?php
 
 namespace App\Repositories;
 
-use App\Models\Country;
+use App\Models\Course;
 use Illuminate\Database\Eloquent\Collection;
 
-class CountryRepository
+class CourseRepository
 {
-    /** @return Collection<int, Country> */
-    public function activeInLanguage(string $locale): Collection
+    /** @return Collection<int, Course> */
+    public function publishedForStudent(int $studentId): Collection
     {
-        return Country::query()
-            ->join('country_translations', 'country_translations.country_id', '=', 'countries.id')
-            ->where('country_translations.locale', $locale)
-            ->where('countries.is_active', true)
-            ->orderBy('country_translations.name')
-            ->get(['countries.id', 'countries.code', 'country_translations.name']);
+        return Course::query()
+            ->published()
+            ->whereHas('students', fn ($users) => $users->whereKey($studentId))
+            ->withCount('lessons')
+            ->orderBy('title')
+            ->orderBy('id')
+            ->get();
     }
 }
 ```
 
-```php title="app/Http/Controllers/CountryController.php"
-public function index(CountryRepository $countries)
-{
-    return CountryResource::collection(
-        $countries->activeInLanguage(app()->getLocale()),
-    );
+- `published` reuses the course model's filter for courses visible to students.
+- `whereHas` keeps a course if the student is one of its members.
+- `withCount` adds `lessons_count` without loading every lesson into PHP.
+- Sorting by ID after title gives courses with identical titles a consistent order.
+
+```php title="Using the same method in the dashboard or email"
+foreach ($courses->publishedForStudent($student->id) as $course) {
+    echo $course->title.' · '.$course->lessons_count.' lessons';
 }
 ```
 
-The language comes in as an argument, so a command or a test can ask for any language.
+Here `$courses` is a `CourseRepository` supplied by the [container](/laravel/core/service-container). If SQL Basics has three lessons, Lina sees one entry.
+
+```text title="Result"
+SQL Basics · 3 lessons
+```
+
+The controller gets the student from the signed-in user. The email job gets the student from its job data. Both use the same query.
 
 ## Common mistakes
 
-- **Wrapping every Eloquent method.** `find()`, `create()` and `delete()` that only forward the call add code and no value.
-- **Reading `request()` inside the repository.** The result then depends on something the caller can't see. Pass the filters in.
-- **An interface for each repository, just in case.** Add it when there is a second implementation. Tests can use a real test database.
+- **Copying Eloquent's API.** A method that only forwards `find($id)` adds another place to look without explaining a rule.
+- **Reading the current user inside the repository.** A background worker has no browser session. Pass the ID explicitly.
+- **Returning an unrestricted builder for a fixed list.** A caller can change the agreed filters. Return results when the method promises a particular answer.
+- **Adding an interface by habit.** If callers need interchangeable implementations, define what each must return and bind the interface in the container. Otherwise a concrete class can be enough.
 
 ## Quick recall
 
-<Recall q="When does a repository earn its place in a Laravel application?">
+<Recall q="Which condition removes Web Design from Lina's list?">
 
-When a complex query is used in several places, or the data may come from a source other than Eloquent.
-
-</Recall>
-
-<Recall q="Why return results and not a query builder?">
-
-A builder lets callers add conditions, so the query is spread over the code again. Finished results keep it in one place.
+The publication filter. Lina joined it, but the course is still a draft.
 
 </Recall>
 
-<Recall q="You only need to reuse where is_active is true. What is simpler than a repository?">
+<Recall q="The card displays only a lesson count. Why use withCount?">
 
-A local scope on the model.
+It returns a count on each course without creating a PHP model for each lesson or running a separate query in the loop.
 
 </Recall>
 
-## Further reading
+<Recall q="Three unrelated queries need the same published filter. What would you extract?">
 
-- [Database: Query builder](https://laravel.com/docs/13.x/queries)
-- [Binding interfaces to implementations](https://laravel.com/docs/13.x/container#binding-interfaces-to-implementations)
+A local scope. Each caller can then add its own conditions, ordering or pagination.
+
+</Recall>
+
+<Recall q="Should this repository decide whether Lina can claim the last seat?">
+
+The enrollment service makes that decision. The repository can help fetch data the service needs.
+
+</Recall>

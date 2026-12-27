@@ -1,6 +1,6 @@
 ---
 title: Migrations
-description: PHP files that describe each change to the database, so every environment can reach the same structure.
+description: Create an enrollment table, keep duplicate sign-ups out and understand what each migration command changes.
 icon: DatabaseBackup
 level: beginner
 related:
@@ -11,26 +11,36 @@ related:
 
 ## In one line
 
-A migration is a file in version control that applies one change to the database structure, and can usually undo it.
+A **migration** is a versioned set of instructions for changing the database structure.
 
 ## Why it matters
 
-If you add a column by hand, your code works on your machine and fails on the server with "Unknown column". Migrations travel with the code. Anyone who pulls the branch runs one command and has the right tables.
+Lina joins SQL Basics twice by clicking **Enroll** twice. A check in PHP can miss the duplicate if two requests arrive together. A unique pair of IDs in the database enforces the rule for every request.
+
+How do you make sure a teammate's database, the test database and the live site all have that rule? Put it in a migration and ship it with the code.
 
 ## How it works
 
-- `php artisan make:migration create_orders_table` creates a file with a timestamp in its name. The timestamps set the order.
-- `up()` applies the change. `down()` reverses it.
-- `php artisan migrate` runs the files that haven't run yet. Laravel records them in a `migrations` table.
-- `php artisan migrate:rollback` undoes the last batch, which is everything the last `migrate` ran.
+### Follow a migration from file to database
 
-Once a migration has run anywhere else, treat it as finished. To change the table again, write a new migration.
+1. Create a file with `php artisan make:migration create_course_user_table`. The timestamp in its name determines its order.
+2. Write the change in `up()` and its reverse in `down()`. The `users` and `courses` tables must exist before this migration adds links to them.
+3. Run the pending changes. Laravel records each completed migration in the `migrations` table.
+
+| Artisan command | What happens |
+| --- | --- |
+| `migrate:status` | Lists completed and pending files |
+| `migrate --pretend` | Shows the SQL Laravel would run |
+| `migrate` | Runs pending migrations in order |
+| `migrate:rollback` | Reverses the last batch, which may contain several files |
+
+Run these with `php artisan`. To undo just the most recent migration, use `php artisan migrate:rollback --step=1`. Check its `down()` method first. Reversing a structural change can delete data.
 
 ## Example
 
-Adapted from [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks). An order must survive the deletion of its customer, so the foreign key becomes `null`.
+An enrollment links one course and one student. The [relationship](/laravel/eloquent/relationships) uses a pivot table named `course_user`. Here an enrollment should disappear if either its course or its user is permanently deleted.
 
-```php title="database/migrations/2026_03_01_100000_create_orders_table.php"
+```php title="database/migrations/2026_04_10_090000_create_course_user_table.php"
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -41,60 +51,71 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('orders', function (Blueprint $table) {
-            $table->id();
-            $table->string('order_number')->unique();
-            $table->foreignId('user_id')->nullable()->constrained()->nullOnDelete();
-            $table->decimal('total_amount', 10, 2);
-            $table->unsignedTinyInteger('status')->default(0);
-            $table->json('order_address')->nullable();
+        Schema::create('course_user', function (Blueprint $table) {
+            $table->foreignId('course_id')->constrained()->cascadeOnDelete();
+            $table->foreignId('user_id')->constrained()->cascadeOnDelete();
+            $table->unique(['course_id', 'user_id']);
             $table->timestamps();
         });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('orders');
+        Schema::dropIfExists('course_user');
     }
 };
 ```
 
-A later change gets its own file:
+`constrained()` connects each ID to its parent row by convention. `timestamps()` adds the two columns Eloquent uses with `withTimestamps()`. The **unique pair** is what prevents duplicate enrollments.
 
-```php title="database/migrations/2026_04_10_090000_add_notes_to_orders_table.php"
-Schema::table('orders', function (Blueprint $table) {
-    $table->text('notes')->nullable();
+| Course | User | Result, in order |
+| --- | --- | --- |
+| 10 | 1 | Lina joins SQL Basics |
+| 10 | 2 | Omar joins the same class |
+| 10 | 1 | Rejected as a duplicate |
+| 20 | 1 | Lina joins Web Design |
+
+### Change an existing table
+
+Later the school wants to record completion dates. Add a **new migration**. Existing enrollments have no completion date yet.
+
+```php title="Inside the new migration's up method"
+Schema::table('course_user', function (Blueprint $table) {
+    $table->timestamp('completed_at')->nullable();
 });
 ```
 
-The new column is nullable because existing orders have no value for it.
+Its `down()` method can use `$table->dropColumn('completed_at')` inside `Schema::table()`. That removes any completion dates already recorded.
 
 ## Common mistakes
 
-- **Editing a migration that already ran.** Your teammates and the server won't run it again. The databases drift apart.
-- **Running `migrate:fresh` on real data.** It drops every table first. Keep it for local work.
-- **Losing modifiers with `change()`.** Repeat everything you want to keep, such as `default()` and `nullable()`. What you leave out is removed.
+- **Editing a shared migration.** A database that has recorded it already will skip the file. Create another migration.
+- **Choosing the wrong delete rule.** A cascade removes related rows. If the row should survive with an empty link, use a nullable foreign key with `nullOnDelete()`. Call `nullable()` before `constrained()`.
+- **Dropping a modifier.** When altering a column with `change()`, repeat any modifiers you want to keep, such as a default value.
+- **Treating a reset as a rollback.** `migrate:fresh` drops all tables on the target connection before rebuilding. Reserve it for disposable databases.
 
 ## Quick recall
 
-<Recall q="How does Laravel know which migrations to run?">
+<Recall q="Why would making just course_id unique be a problem?">
 
-It compares the files with the names recorded in the `migrations` table and runs the missing ones in timestamp order.
-
-</Recall>
-
-<Recall q="A column in a deployed table is too short. Why not fix the original migration?">
-
-It is already recorded as run, so the server would skip it. A new migration is the only change every environment will apply.
+After Lina joined course 10, Omar couldn't join it. Only the combination of course and user must be unique.
 
 </Recall>
 
-<Recall q="Why make a new column nullable or give it a default?">
+<Recall q="The table already exists on the server. How should you add completed_at?">
 
-The table already has rows, and they need a valid value for the new column.
+Create another migration with `Schema::table()`. Make the column nullable so existing rows have a meaningful starting value.
 
 </Recall>
 
-## Further reading
+<Recall q="Three migrations ran in one ordinary migrate command. What would the default rollback undo?">
 
-- [Database: Migrations](https://laravel.com/docs/13.x/migrations)
+The whole last batch, so all three migrations. Inspect their `down()` methods before running it.
+
+</Recall>
+
+<Recall q="A course is deleted permanently. What does the cascade remove?">
+
+It deletes that course's enrollment rows. The student accounts and their enrollments in other courses remain.
+
+</Recall>

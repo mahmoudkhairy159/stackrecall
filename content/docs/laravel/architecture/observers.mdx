@@ -1,6 +1,6 @@
 ---
 title: Model observers
-description: A class whose methods run automatically when a model is created, updated, deleted or restored.
+description: Trim titles before Eloquent saves a course and learn which writes skip model events.
 icon: Eye
 level: intermediate
 related:
@@ -11,94 +11,114 @@ related:
 
 ## In one line
 
-An observer groups the code that must run whenever a certain model is saved or deleted.
+An **observer** groups methods that run at particular points in an Eloquent model's life, such as before saving or after deleting it.
 
 ## Why it matters
 
-Every new user needs a profile row with default settings. Users are created by the sign-up form, an admin screen and an import. If each has to remember the profile, one will forget. An observer makes it happen for all of them.
+Maya types `"  SQL Basics  "` into an editing form. A spreadsheet import can also supply a title with extra spaces. If only the form trims the value, course titles depend on how they got into the database.
 
-The price is that the code is invisible where the user is created. Keep observers small and unsurprising.
+Both paths can share a small rule if both call `save()` on a `Course` model. A bulk import that writes rows directly needs a different approach.
 
 ## How it works
 
-- Eloquent fires events as it works, such as `creating`, `created`, `updated`, `deleted` and `restored`.
-- An observer has a method named after each event it cares about. The method receives the model.
-- Events ending in "-ing" run before the write. The others run after it.
-- `#[ObservedBy]` on the model connects the two.
+### Pick the moment
 
-Observers only see changes that go through a model. `User::where(...)->update([...])` runs one SQL statement and fires no `updated` event.
+| Operation | Before | After |
+| --- | --- | --- |
+| Insert | `creating` | `created` |
+| Change an existing row | `updating` | `updated` |
+| Save a model | `saving` | `saved` |
+| Delete a model | `deleting` | `deleted` |
+| Restore a soft-deleted model | `restoring` | `restored` |
+
+`saving` and `saved` cover both inserts and updates, even a save where nothing changed. Use `isDirty('title')` before saving to check for a pending change and `wasChanged('title')` just after an update to check what was written.
+
+### Choose between an observer and a listener
+
+An observer can react to a **model change** such as a course title being edited. An [event listener](/laravel/architecture/events-and-listeners) can react to a **business event** such as Lina enrolling. Editing the course description should never trigger a confirmation email.
 
 ## Example
 
-Adapted from [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter). `User` and `Profile` both use soft deletes, so a deleted user can come back with their profile.
+Use `saving` so one method covers a new course and an edit. Assigning the title here lets the original write save the cleaned value.
 
-```php title="app/Observers/UserObserver.php"
+```php title="app/Observers/CourseObserver.php"
 <?php
 
 namespace App\Observers;
 
-use App\Models\User;
+use App\Models\Course;
 
-class UserObserver
+class CourseObserver
 {
-    public function created(User $user): void
+    public function saving(Course $course): void
     {
-        $user->profile()->create(['mode' => 'light', 'language' => 'en']);
-    }
-
-    public function deleted(User $user): void
-    {
-        $user->profile()->delete();
-    }
-
-    public function restored(User $user): void
-    {
-        $user->profile()->onlyTrashed()->restore();
+        if ($course->isDirty('title') && is_string($course->title)) {
+            $course->title = trim($course->title);
+        }
     }
 }
 ```
 
-```php title="app/Models/User.php"
-use App\Observers\UserObserver;
-use Illuminate\Database\Eloquent\Attributes\ObservedBy;
+Register it once in the `boot` method of a [service provider](/laravel/core/service-providers).
 
-#[ObservedBy(UserObserver::class)]
-class User extends Authenticatable
+```php title="AppServiceProvider.php"
+public function boot(): void
 {
-    use SoftDeletes;
-
-    // ...
+    \App\Models\Course::observe(\App\Observers\CourseObserver::class);
 }
 ```
 
-These steps write to the same database, so they should share a transaction with the user. An observer that sends email should implement `ShouldHandleEventsAfterCommit`, which delays it until the commit.
+Alternatively, put `#[ObservedBy(CourseObserver::class)]` on the model with the appropriate imports. Choose one registration method.
+
+```php title="Editing course 10"
+$course = Course::findOrFail(10);
+$course->title = '  SQL Basics  ';
+$course->save();
+
+echo '['.$course->refresh()->title.']';
+```
+
+```text title="Result"
+[SQL Basics]
+```
+
+Now compare a direct write.
+
+```php title="A query that skips the observer"
+Course::whereKey(10)->update(['title' => '  SQL Basics  ']);
+```
+
+Even though this query affects **one row**, Eloquent never loads a course model to save. The spaces reach the database. If imports use bulk queries, clean their values before writing.
 
 ## Common mistakes
 
-- **Expecting events from bulk queries.** `update()` and `delete()` on a query skip the observer. So does `insert()`.
-- **Saving the same model in `updated()`.** That fires `updated` again and can loop. Set the value in `updating()` instead, before the write.
-- **Reading `request()` in an observer.** The model may be created by a job or a command, where there is no form input. Use defaults, or let the service pass the data.
+- **Calling `save()` inside `saved()`.** The second save fires the observer again. Make edits in `saving()` when possible.
+- **Confusing a completed write with a committed transaction.** An `updated` handler can run before rollback. For reactions that must wait, use a separate observer implementing `ShouldHandleEventsAfterCommit`. Keep pre-write edits immediate.
+- **Relying on an observer for every write.** Query-level updates, deletes and direct inserts skip individual model events. `saveQuietly()` also suppresses them.
+- **Treating trimming as validation.** A title made entirely of spaces becomes empty. [Validate](/laravel/core/validation) required input as well.
 
 ## Quick recall
 
-<Recall q="An import uses User::insert() and the new users have no profile. Why?">
+<Recall q="Which event lets one method clean a course title on both creation and editing?">
 
-`insert()` writes rows directly and doesn't create models. No `created` event fires, so the observer never runs.
-
-</Recall>
-
-<Recall q="When is an observer a better choice than a service method?">
-
-When something must happen however the model is saved, and it is small and expected. Steps of one business action belong in a service.
+`saving`. It runs before the write, so the changed value goes into the same SQL statement.
 
 </Recall>
 
-<Recall q="Why use updating and not updated to change a value on the same model?">
+<Recall q="Why does an update filtered to one course ID still skip the observer?">
 
-`updating` runs before the write, so the value is saved with it. In `updated` you would need a second save, which fires the event again.
+The query updates the row directly without saving a model instance. The number of rows doesn't decide whether observers run.
 
 </Recall>
 
-## Further reading
+<Recall q="How can you tell whether this save is about to change the title?">
 
-- [Eloquent: Observers](https://laravel.com/docs/13.x/eloquent#observers)
+Call `isDirty('title')` before the save. To inspect the update immediately afterward, use `wasChanged('title')`.
+
+</Recall>
+
+<Recall q="Should every course update send Lina an enrollment confirmation?">
+
+No. Send it in response to the specific `StudentEnrolled` event. A course can change for many unrelated reasons.
+
+</Recall>

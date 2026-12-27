@@ -103,7 +103,11 @@ for (const page of pages.filter((page) => page.file.startsWith(only))) {
     continue;
   }
   const found = sections(page.body);
-  const expectedSections = required[category.data.template ?? 'concept'];
+  const template = category.data.template ?? 'concept';
+  const needsReading = template === 'guide' && category.data.furtherReading !== false;
+  const expectedSections = template === 'guide' && !needsReading
+    ? required.guide.filter((name) => name !== 'Further reading')
+    : required[template];
   const missing = expectedSections.filter((name) => !found.includes(name));
   if (missing.length > 0) report(page.file, `missing sections: ${missing.join(', ')}`);
   else if (found.filter((name) => expectedSections.includes(name)).join() !== expectedSections.join())
@@ -114,7 +118,7 @@ for (const page of pages.filter((page) => page.file.startsWith(only))) {
 
   if (category.data.template === 'guide') {
     if (!/^```/m.test(page.body)) report(page.file, 'has no code example');
-    if (!page.body.split(/^## Further reading$/m)[1]?.split(/^## /m)[0].includes('](https:')) report(page.file, 'has no link under Further reading');
+    if (needsReading && !page.body.split(/^## Further reading$/m)[1]?.split(/^## /m)[0].includes('](https:')) report(page.file, 'has no link under Further reading');
     for (const [, code] of page.body.matchAll(/^```php[^\n]*\n(<\?php[\s\S]*?)^```/gm)) examples.push({ file: page.file, code });
     continue;
   }

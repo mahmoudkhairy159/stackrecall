@@ -14,4 +14,6 @@ export const topicSchema = pageSchema.extend({
   related: z.array(z.string().startsWith('/')).default([]),
   /** Category index pages only: which template and required sections its topics use. */
   template: z.enum(templates).optional(),
+  /** Guide categories can omit the Further reading section. */
+  furtherReading: z.boolean().optional(),
 });

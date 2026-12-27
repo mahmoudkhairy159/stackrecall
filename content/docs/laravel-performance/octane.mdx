@@ -1,6 +1,6 @@
 ---
 title: Laravel Octane
-description: Keep the started application in memory between requests, and write code that doesn't carry data from one to the next.
+description: Estimate what reusing a Laravel worker can save and keep one student's data out of the next request.
 icon: Zap
 level: advanced
 related:
@@ -11,99 +11,116 @@ related:
 
 ## In one line
 
-Octane starts your application once and uses it for many requests, instead of starting it again for each one.
+**Octane** boots Laravel once per worker and lets that worker serve many HTTP requests from the same running application.
 
 ## Why it matters
 
-With PHP-FPM, the usual way to run PHP, each request starts Laravel, answers and throws everything away. On a fast endpoint, that start can be a large part of the total time. Octane removes it.
+Lina opens her dashboard. Omar opens his a moment later. If the same worker handles both requests, it can reuse the booted framework. It must still find the correct student for each request.
 
-The price is that memory now survives. A value left in a static property or singleton is still there for the next request, which may belong to another user.
+Two questions decide whether the change is worthwhile. **How much time does startup take?** And **which values could survive into another request?**
 
 ## How it works
 
-- Octane runs on an application server: FrankenPHP, Swoole, Open Swoole or RoadRunner.
-- It starts several **workers**, one per CPU core by default. Each holds a started application and handles one request after another.
-- Service providers run once per worker, not once per request.
-- A worker is replaced after 500 requests by default, which limits slow memory leaks.
+### Compare the lifetimes
 
-**To see if it helps,** compare a route that does almost nothing with the slow one. The time of the empty route is about what Octane can save. If your page spends 800 ms in queries, fix those first.
+| What happens | Typical PHP-FPM app | Octane |
+| --- | --- | --- |
+| Laravel boots | On each request | Once per worker |
+| Providers register and boot | For each application startup | When the worker starts |
+| A static array in application code | Resets on the next request | Can grow across requests |
+
+PHP-FPM can reuse its PHP processes. The difference here is how long the **booted Laravel application** lives. Octane runs on an application server such as FrankenPHP, RoadRunner, Swoole or Open Swoole.
+
+### Check what dominates the response time
+
+Suppose two endpoints both spend 15 ms starting Laravel.
+
+| Endpoint | Total | Startup share |
+| --- | --- | --- |
+| Small course list | 30 ms | 50% |
+| Dashboard with a slow query | 300 ms | 5% |
+
+Even eliminating all 15 ms would leave the dashboard at 285 ms. Investigate its [query time](/laravel-performance/finding-slow-code) first. These numbers illustrate the calculation. Compare the same requests under similar load before and after enabling Octane.
 
 ## Example
 
-An application stores the current team for each request. As a singleton, this object would keep the team of the previous visitor.
+Several classes in one request need the current student's ID. For a single method, pass the ID directly. For shared request data, ask the [container](/laravel/core/service-container) for a **scoped** object.
 
-```php title="app/Support/CurrentTeam.php"
+```php title="app/Support/CurrentStudent.php"
 <?php
 
 namespace App\Support;
 
-use App\Models\Team;
 use Illuminate\Container\Attributes\Scoped;
 
 #[Scoped]
-class CurrentTeam
+class CurrentStudent
 {
-    private ?Team $team = null;
+    public ?int $id = null;
+}
+```
 
-    public function set(Team $team): void
-    {
-        $this->team = $team;
-    }
+Run this middleware after authentication on student routes. Resolve the scoped object inside `handle()` for the current request.
 
-    public function get(): ?Team
+```php title="app/Http/Middleware/IdentifyStudent.php"
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Support\CurrentStudent;
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+class IdentifyStudent
+{
+    public function handle(Request $request, Closure $next): Response
     {
-        return $this->team;
+        app(CurrentStudent::class)->id = $request->user()->id;
+
+        return $next($request);
     }
 }
 ```
 
-`#[Scoped]` gives you one shared object within a request and a new one for the next. It works the same way for queued jobs.
+A controller can now type-hint `CurrentStudent` to get the same object. Observe what happens when the same worker serves two requests.
 
-A static array has no such protection:
+| Request | Before middleware | After middleware |
+| --- | --- | --- |
+| Lina opens her dashboard | `null` | 1 |
+| Omar opens his dashboard | `null` | 2 |
 
-```php
-class PriceFormatter
-{
-    private static array $seen = [];
-
-    public function format(int $cents): string
-    {
-        self::$seen[] = $cents; // grows with every request
-
-        return number_format($cents / 100, 2);
-    }
-}
-```
-
-After a deploy, run `php artisan octane:reload`, because workers keep the old code in memory.
+The important value is the **second** `null`. Even before Omar's ID is assigned, the new object has no memory of Lina. Laravel also clears scoped instances between [queue jobs](/laravel/architecture/queues-and-jobs).
 
 ## Common mistakes
 
-- **Request data in a singleton.** Use a scoped binding, or pass the value to the method that needs it.
-- **Injecting `Request` into a singleton's constructor.** It can keep an old request. Controller methods are safe, and so is the `request()` helper.
-- **Using Octane to hide slow queries.** It only saves the start of the framework.
+- **Capturing the request during startup.** A singleton built at boot can retain the first request it received. Pass current values into a method or resolve them within the request.
+- **Storing a scoped object in a long-lived singleton.** The singleton keeps a reference to the old instance even after the container starts a new scope.
+- **Appending to a static array on every visit.** Memory grows with traffic. Workers normally restart after 500 requests, but recycling only limits the damage. Remove the accumulating state.
+- **Deploying without reloading.** Use `php artisan octane:reload` after deployment so workers load the new application code.
 
 ## Quick recall
 
-<Recall q="Why is a singleton that holds the current user harmless with PHP-FPM but dangerous with Octane?">
+<Recall q="If startup takes 15 ms of a 300 ms request, what share is startup?">
 
-PHP-FPM discards all memory after each request. An Octane worker keeps the object, so the next visitor can get the previous user.
-
-</Recall>
-
-<Recall q="What does a scoped binding do differently from a singleton?">
-
-It is shared within one request or job, and created again for the next.
+5%. Most of the time is spent elsewhere, so find that work before changing servers.
 
 </Recall>
 
-<Recall q="A page spends 90% of its time in one query. How much will Octane help?">
+<Recall q="Why is the student ID null at the start of Omar's request?">
 
-Very little. It removes the framework start, not the query time.
+The scoped binding gives each request a fresh instance, even when the same worker handled Lina's request.
 
 </Recall>
 
-## Further reading
+<Recall q="Where should you put a student ID that only one method needs?">
 
-- [Laravel Octane](https://laravel.com/docs/13.x/octane)
-- [Scoped bindings](https://laravel.com/docs/13.x/container#binding-scoped)
+Pass it as an argument. That makes the dependency clear and avoids carrying extra state.
+
+</Recall>
+
+<Recall q="The new code is on disk but Octane still returns the old result. What do you check?">
+
+Check that the workers reloaded after deployment. A running worker can still be serving the application it booted earlier.
+
+</Recall>

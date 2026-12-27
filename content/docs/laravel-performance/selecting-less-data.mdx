@@ -1,6 +1,6 @@
 ---
 title: Selecting less data
-description: Fetch only the rows and columns a page shows, and let the database do the counting.
+description: Build a course card with just the rows, columns and totals it displays, and keep the keys Eloquent needs.
 icon: Scissors
 level: beginner
 related:
@@ -11,82 +11,104 @@ related:
 
 ## In one line
 
-Ask the database for what the page shows, not for whole tables that PHP then throws away.
+Use **filters** to choose rows, **select** to choose columns and **aggregates** to calculate answers in the database.
 
 ## Why it matters
 
-A blog index shows a title and a comment count. `Article::with('comments')->get()` loads every article with its full text, and every comment as an object. The page needs a few kilobytes and loads megabytes.
+Lina's catalog shows 20 course cards. Each displays a title, instructor and lesson count. Imagine each course has 50 lessons.
+
+```php
+$courses = Course::with(['instructor', 'lessons'])->limit(20)->get();
+```
+
+Eager loading prevents a query per course, but PHP now has **1,000 lesson objects** just to print 20 numbers. A page can use few queries and still run out of memory.
 
 ## How it works
 
-**To see it,** look at the memory used by the request in Telescope. High memory with few queries means too much data. Then check three things:
+### Decide what the screen needs
 
-- **Rows.** Never call `get()` on a list that can grow without a limit. Use `paginate()`. If you don't need page numbers, `simplePaginate()` skips the query that counts the total. For very long lists, see [pagination](/databases/performance/pagination).
-- **Columns.** `select()` skips the ones you don't show. This pays off when a table has long text or JSON columns, and hardly matters for small ones.
-- **Numbers.** Don't load rows to count them. `withCount()`, `withSum()`, `count()` and `exists()` return only the answer.
+| What the user sees | What to ask for |
+| --- | --- |
+| Published courses | Filter on `status` before fetching rows. |
+| A title and a link | Select `title` and `id`. |
+| An instructor's name | Keep `instructor_id` and fetch the user's ID and name. |
+| Number of lessons | Use `withCount('lessons')`. |
+| Total teaching time | Use `withSum('lessons', 'minutes')`. |
+| Whether one course has lessons | Ask its relation with `exists()`. |
+
+The database may still examine many lesson rows. The saving is in what travels to PHP and becomes an object.
+
+### Choose how to move between pages
+
+- **Numbered pages** need a total. `paginate(20)` normally runs a count query.
+- **Previous and Next** can use `simplePaginate(20)`. It requests an extra row to tell whether another page exists.
+- **Long feeds** can use `cursorPaginate(20)` with a unique, stable ordering such as `id`. The cursor remembers a position in that order. See [pagination](/databases/performance/pagination).
 
 ## Example
 
-```php title="app/Http/Controllers/ArticleController.php"
-<?php
+Keep the same course cards as in [N+1 queries](/laravel-performance/n-plus-one-queries). This time the design only calls for Previous and Next.
 
-namespace App\Http\Controllers;
+```php title="Course catalog query"
+use App\Models\Course;
 
-use App\Models\Article;
-use Illuminate\View\View;
-
-class ArticleController extends Controller
-{
-    public function index(): View
-    {
-        $articles = Article::query()
-            ->select(['id', 'title', 'slug', 'author_id', 'published_at'])
-            ->with('author:id,name')
-            ->withCount('comments')
-            ->whereNotNull('published_at')
-            ->latest('published_at')
-            ->simplePaginate(20);
-
-        return view('articles.index', ['articles' => $articles]);
-    }
-}
+$courses = Course::query()
+    ->where('status', 'published')
+    ->select(['id', 'title', 'instructor_id'])
+    ->with('instructor:id,name')
+    ->withCount('lessons')
+    ->orderBy('id')
+    ->simplePaginate(20);
 ```
 
-Each article now has a `comments_count`, and no comment was loaded. `author_id` must be in the list, or Eloquent can't match authors to articles.
+A course with three lessons gives the view these values.
 
-For a yes or no question, stop at the first match:
+```text title="One course card"
+id                 10
+title              SQL Basics
+instructor_id      7
+instructor.name    Maya
+lessons_count      3
+```
+
+Eloquent matches **course instructor 7** to **user 7**. The view can print `$course->lessons_count` without creating any lesson models. For a populated page with instructors, this example uses two queries.
+
+If the editor only wants to know whether a course is empty, ask that question directly for the selected course.
 
 ```php
-$hasDrafts = $user->articles()->whereNull('published_at')->exists();
+$hasLessons = $course->lessons()->exists();
 ```
+
+For a list, use `withExists('lessons')` on the course query and read `lessons_exists` on each result. Running `exists()` in a loop brings back the extra queries.
 
 ## Common mistakes
 
-- **Leaving out a key.** Without `author_id` in the select, or `id` in `author:id,name`, the relationship is `null`.
-- **Calling `select()` after `withCount()`.** It replaces the column list and removes the count. Put `select()` first.
-- **Reading a column you didn't select.** You get `null` with no error. `Model::preventAccessingMissingAttributes()` turns that into an exception during development.
+- **Dropping the linking columns.** Keep both `instructor_id` on each course and `id` on each instructor. For a list of lessons, keep the lesson's `course_id` too.
+- **Calling `select` after `withCount`.** It replaces the selected expressions, including your count. Choose the columns first.
+- **Relying on missing fields.** A property that wasn't selected may read as `null`. Turn on `Model::preventAccessingMissingAttributes()` in development to catch unexpected reads.
+- **Filtering after `get()`.** A [collection](/laravel/eloquent/collections) can remove drafts from the result, but PHP has already loaded them.
 
 ## Quick recall
 
-<Recall q="You only need the number of comments per article. What replaces with('comments')?">
+<Recall q="Twenty courses have 50 lessons each. How many lesson objects does withCount create?">
 
-`withCount('comments')`. The database counts, and no comment is loaded.
-
-</Recall>
-
-<Recall q="After you add select(), every author is null. What is missing?">
-
-The foreign key `author_id`. Eloquent needs it to match each article with its author.
+Zero. The database returns 20 counts alongside the 20 course rows.
 
 </Recall>
 
-<Recall q="When is choosing columns not worth the effort?">
+<Recall q="Instructor names disappear after adding select. Which two keys do you check?">
 
-When the rows are small and few. Limiting rows usually saves much more than skipping short columns.
+The course's `instructor_id` and the instructor's `id`. Eloquent matches those values.
 
 </Recall>
 
-## Further reading
+<Recall q="Why might simplePaginate ask for 21 rows when the page displays 20?">
 
-- [Eloquent: Counting related models](https://laravel.com/docs/13.x/eloquent-relationships#counting-related-models)
-- [Database: Pagination](https://laravel.com/docs/13.x/pagination)
+The extra row tells Laravel whether there is a next page without counting every result.
+
+</Recall>
+
+<Recall q="Every card needs a badge if lessons exist. How do you avoid an extra query per card?">
+
+Use `withExists('lessons')` on the list query. Read `lessons_exists` to decide whether to display the badge.
+
+</Recall>

@@ -35,6 +35,7 @@ The sidebar, home page, category page and search pick the topic up on their own.
 | `level` | `beginner`, `intermediate` or `advanced` |
 | `related` | Topics to study next, such as `/design-patterns/behavioral/state` |
 | `template` | Category pages only: `pattern`, `concept` or `guide`. Sets the template and the sections its topics must have |
+| `furtherReading` | Set to `false` on a guide category to omit the Further reading section when creating and checking lessons. Defaults to `true`. |
 
 ### Writing a topic
 

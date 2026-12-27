@@ -1,6 +1,6 @@
 ---
 title: Service layer
-description: Plain classes that carry out one business action, so controllers, commands and jobs can share it.
+description: Put the rules for claiming a course seat in one place so every way to enroll follows the same steps.
 icon: Workflow
 level: intermediate
 related:
@@ -11,119 +11,131 @@ related:
 
 ## In one line
 
-A service is an ordinary class that performs a business action, such as placing an order, without knowing about HTTP.
+A **service** is a PHP class that carries out a business action, such as enrolling a student in a course.
 
 ## Why it matters
 
-Placing an order checks stock, creates rows and empties the cart. Written in a controller, that logic is locked behind one route. When an admin screen or an import command needs it, someone copies it, and the copies drift apart. You also can't test it without making a request.
+SQL Basics has one seat left. Lina clicks **Enroll** just as an administrator imports a list of students. Both paths need to check availability, record the enrollment and reduce the number of seats.
+
+A check in the controller protects only the web form. A shared service gives the import the same rules. A [transaction](/databases/transactions/transactions-and-acid) keeps the seat count and the enrollment together if a write fails.
 
 ## How it works
 
-Each part has one job:
+### Decide who does what
 
-- **The controller** handles HTTP. It takes validated input, calls the service and returns a response.
-- **The service** handles the rules and the order of the steps. It takes models and plain values, and returns a result or throws.
-- **The transaction** lives in the service, because the service knows which steps must succeed together.
+| Part | Question it answers |
+| --- | --- |
+| Controller | Who sent this request, and what response should I return? |
+| Service | What steps make an enrollment valid? |
+| Model or [repository](/laravel/architecture/repositories) | How do I find and save the data? |
 
-There is nothing to register. Type-hint the service and the [container](/laravel/core/service-container) builds it.
+Use plain arguments so a command or a job can call the same method. The [service container](/laravel/core/service-container) can build this class automatically. A **service provider** is a different kind of class that sets up the application.
+
+### Decide what must succeed together
+
+1. Lock the course row so competing requests using this method take turns.
+2. Check membership **before** checking capacity. A repeat click from someone already enrolled should work even when the class is full.
+3. If a seat is available, link the student and reduce the count. Commit both writes together.
 
 ## Example
 
-Adapted and shortened from the purchase service in [laravel-tasks](https://github.com/mahmoudkhairy159/laravel-tasks). Prices are in cents.
+In this example `courses` has a `seats_left` column. The [published scope](/laravel/eloquent/scopes-and-casts) excludes drafts. The [students relationship](/laravel/eloquent/relationships) writes to `course_user`, which has a unique constraint on the course and user IDs. Assume a database with row locks, such as PostgreSQL.
 
-```php title="app/Services/PurchaseOrderService.php"
+```php title="app/Services/EnrollStudent.php"
 <?php
 
 namespace App\Services;
 
-use App\Events\OrderPlaced;
-use App\Exceptions\CannotPlaceOrder;
-use App\Models\Cart;
-use App\Models\Order;
-use App\Models\Product;
+use App\Models\Course;
+use App\Models\User;
+use DomainException;
 use Illuminate\Support\Facades\DB;
 
-class PurchaseOrderService
+class EnrollStudent
 {
-    public function purchase(Cart $cart): Order
+    public function enroll(User $student, int $courseId): bool
     {
-        return DB::transaction(function () use ($cart) {
-            $items = $cart->items()->lockForUpdate()->get();
-            if ($items->isEmpty()) {
-                throw new CannotPlaceOrder('The cart is empty.');
-            }
-
-            $products = Product::whereKey($items->pluck('product_id'))
-                ->orderBy('id')
+        return DB::transaction(function () use ($student, $courseId) {
+            $course = Course::query()
+                ->published()
                 ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
+                ->findOrFail($courseId);
 
-            $order = Order::create(['user_id' => $cart->user_id, 'total' => 0]);
-
-            foreach ($items as $item) {
-                $product = $products[$item->product_id];
-                if ($product->stock < $item->quantity) {
-                    throw new CannotPlaceOrder("Not enough stock for {$product->name}.");
-                }
-
-                $order->items()->create([
-                    'product_id' => $product->id,
-                    'quantity' => $item->quantity,
-                    'price' => $product->price,
-                ]);
-                $order->total += $product->price * $item->quantity;
-                $product->decrement('stock', $item->quantity);
+            if ($course->students()->whereKey($student->id)->exists()) {
+                return false;
             }
 
-            $order->save();
-            $cart->items()->delete();
-            OrderPlaced::dispatch($order);
+            if ($course->seats_left < 1) {
+                throw new DomainException('Course is full.');
+            }
 
-            return $order;
+            $course->students()->attach($student->id);
+            $course->decrement('seats_left');
+
+            return true;
         });
     }
 }
 ```
 
-```php title="app/Http/Controllers/OrderController.php"
-public function store(Request $request, PurchaseOrderService $orders)
-{
-    $order = $orders->purchase($request->user()->cart);
+The [form request](/laravel/core/validation) checks the input for `POST /enrollments`. After [authorization](/laravel/security/authorization), the controller passes the current user and the validated course ID to the service. A full course is a conflict with its current state.
 
-    return new OrderResource($order);
+```php title="EnrollmentController.php"
+public function store(StoreEnrollmentRequest $request, EnrollStudent $service)
+{
+    try {
+        $created = $service->enroll(
+            $request->user(),
+            (int) $request->validated('course_id'),
+        );
+    } catch (\DomainException $error) {
+        return response()->json(['message' => $error->getMessage()], 409);
+    }
+
+    return response()->json(['enrolled' => true], $created ? 201 : 200);
 }
 ```
 
-If any step throws, the transaction undoes all of them. `lockForUpdate()` makes a second buyer wait until the stock is updated.
+If Lina gets the [lock](/databases/transactions/locks-and-deadlocks) first, the results look like this.
+
+| Request | Result | Seats left |
+| --- | --- | --- |
+| Lina enrolls in course 10 | 201 · Enrolled | 0 |
+| Lina clicks again | 200 · Already enrolled | 0 |
+| Omar tries to join | 409 · Full | 0 |
+
+If either write throws, Laravel rolls back the transaction. Starting with one free seat, a failed first enrollment leaves **one free seat and no new enrollment**.
 
 ## Common mistakes
 
-- **Passing the `Request` into the service.** A command or job has no request. Pass the values it needs.
-- **One `OrderService` with 30 methods.** Name services after actions, and split them as they grow.
-- **A service for everything.** If the method only calls `Book::create($data)`, the controller can do that.
+- **Checking capacity before acquiring the lock.** Two requests can both see the last seat. Read the current count while holding the lock.
+- **Forgetting cancellations.** The stored count must also change when a student leaves. Remove the link and return the seat together, including when an account is deleted.
+- **Passing the whole request.** A scheduled command has no signed-in browser user. Pass the student and course ID directly.
+- **Adding a service for every read.** A simple lookup can stay in the controller. Extract a service when there are rules to coordinate or reuse.
+- **Sending mail inside the transaction.** The mail can leave before a rollback. Dispatch an [event after commit](/laravel/architecture/events-and-listeners).
 
 ## Quick recall
 
-<Recall q="Why should a service not read from the request?">
+<Recall q="Why check membership before the seat count?">
 
-Then only HTTP code could use it. With plain arguments, a job, a command or a test can call it too.
-
-</Recall>
-
-<Recall q="Why does the transaction belong in the service and not the controller?">
-
-The service knows which writes must succeed or fail together. Every caller then gets that protection.
+Lina may have taken the last seat herself. A second click should confirm her existing enrollment.
 
 </Recall>
 
-<Recall q="When is a service class not worth it?">
+<Recall q="What protects the class if the seat count update fails after the student is linked?">
 
-When the action is a single simple write with no rules. The extra class would only forward the call.
+The transaction rolls back the link as well. The lock solves a separate problem by making competing writers take turns.
 
 </Recall>
 
-## Further reading
+<Recall q="Can an import command reuse this service?">
 
-- [Service container](https://laravel.com/docs/13.x/container)
-- [Database transactions](https://laravel.com/docs/13.x/database#database-transactions)
+Yes. It can supply a user and a course ID without constructing an HTTP request.
+
+</Recall>
+
+<Recall q="Where does the 409 response belong?">
+
+In the HTTP layer. The service reports that the course is full. An import can record the same outcome in a report.
+
+</Recall>

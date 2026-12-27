@@ -1,102 +1,159 @@
 ---
 title: Service container
-description: The object that creates your classes and passes in the dependencies they ask for.
+description: See how a controller gets the objects it needs and decide when Laravel should reuse an instance.
 icon: Container
 level: intermediate
 related:
   - /laravel/core/service-providers
   - /laravel/core/facades
+  - /laravel-performance/octane
   - /design-patterns/creational/singleton
 ---
 
 ## In one line
 
-The service container builds objects for you: you type-hint what a class needs, and the container creates it and passes it in.
+The **service container** builds objects and supplies the other objects they need. Passing those dependencies in is called **dependency injection**.
 
 ## Why it matters
 
-Without it, a controller has to build its own dependencies: `new InvoiceSender(new SmtpMailer($host, $port))`. Every class that sends invoices then knows about SMTP. Changing the mailer means editing all of them, and a test can't replace it.
+The SQL Basics page shows how many students are enrolled. The controller needs a count. Today the school counts rows in the database. Later it might read a cached number.
 
-With the container, the controller only says what it needs. One place decides which object it gets.
+If every controller creates its own database counter, changing how the school counts students means editing every caller. Instead, ask for an `EnrollmentCounter` and choose its implementation in one place.
 
 ## How it works
 
-The container reads the types in a constructor and creates each one, including the dependencies of those dependencies. For ordinary classes this needs no setup.
+### What can Laravel work out?
 
-It needs your help when it can't guess:
+When Laravel builds a controller, it looks at the constructor's parameter types. For each type, it tries to find or create an object. This is called **resolving** the type.
 
-- **An interface.** It can't be instantiated, so you bind it to a class.
-- **A plain value**, such as an API key. You bind a closure that builds the object.
+| Constructor asks for | What the container needs |
+| --- | --- |
+| A concrete class | Usually nothing extra if it can build all the dependencies |
+| An interface | A **binding** that says which implementation to use |
+| A required value such as `int $limit` | A supplied value, for example from a factory function that reads configuration |
 
-There are two main ways to bind:
+The same idea works in controller methods and a queued job's `handle()` method. If you call `new` yourself, you supply the arguments.
 
-- `bind()` creates a new object each time one is requested.
-- `singleton()` creates it once and then returns the same object.
+### How long should the object live?
 
-Laravel uses the container to create controllers, middleware, listeners and more, so you can type-hint dependencies in their constructors. Controller methods and a job's `handle()` method get them too.
+| Registration | When to reuse the object |
+| --- | --- |
+| `bind()` | Normally build a fresh instance each time the container resolves this type |
+| `scoped()` | Share it within one HTTP request or queue job |
+| `singleton()` | Share it for the lifetime of this application instance |
+
+Imagine one [Octane worker](/laravel-performance/octane) serves Lina and then Omar. A scoped object starts fresh for Omar. A singleton can still hold Lina's data. Keep user-specific state out of shared objects.
 
 ## Example
 
-A shop converts prices with rates from an external service. The controller depends on an interface.
+### Define what the controller needs
 
-```php title="app/Http/Controllers/PriceController.php"
+The interface names the operation. Its implementation counts students through the [course relationship](/laravel/eloquent/relationships).
+
+```php title="app/Contracts/EnrollmentCounter.php"
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Contracts;
 
-use App\Contracts\ExchangeRates;
-use Illuminate\Http\JsonResponse;
+use App\Models\Course;
 
-class PriceController extends Controller
+interface EnrollmentCounter
 {
-    public function __construct(private ExchangeRates $rates) {}
+    public function total(Course $course): int;
+}
+```
 
-    public function show(string $currency): JsonResponse
+```php title="app/Services/DatabaseEnrollmentCounter.php"
+<?php
+
+namespace App\Services;
+
+use App\Contracts\EnrollmentCounter;
+use App\Models\Course;
+
+class DatabaseEnrollmentCounter implements EnrollmentCounter
+{
+    public function total(Course $course): int
     {
-        return response()->json(['rate' => $this->rates->for($currency)]);
+        return $course->students()->count();
     }
 }
 ```
 
-The binding goes in the `register()` method of a service provider:
+### Connect the two types
 
-```php title="app/Providers/AppServiceProvider.php"
-public function register(): void
+Add this line to `register()` in `AppServiceProvider`. The [provider example](/laravel/core/service-providers) shows the full class and imports.
+
+```php title="AppServiceProvider::register"
+$this->app->bind(EnrollmentCounter::class, DatabaseEnrollmentCounter::class);
+```
+
+### Ask for the counter
+
+The constructor gets the counter from the container. The `show` method gets a specific course from [route model binding](/laravel/core/routing). The model [casts the status](/laravel/eloquent/scopes-and-casts) to a `CourseStatus` enum so we can check that the course is published.
+
+```php title="app/Http/Controllers/CourseController.php"
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Contracts\EnrollmentCounter;
+use App\Enums\CourseStatus;
+use App\Models\Course;
+use Illuminate\Http\JsonResponse;
+
+class CourseController extends Controller
 {
-    $this->app->singleton(ExchangeRates::class, fn () => new HttpExchangeRates(
-        apiKey: config('services.rates.key'),
-    ));
+    public function __construct(private EnrollmentCounter $counter) {}
+
+    public function show(Course $course): JsonResponse
+    {
+        abort_unless($course->status === CourseStatus::Published, 404);
+
+        return response()->json([
+            'title' => $course->title,
+            'students' => $this->counter->total($course),
+        ]);
+    }
 }
 ```
 
-A test can call `$this->app->instance(ExchangeRates::class, $fake)` and the controller stays the same.
+If course 10 is published and Lina and Omar are enrolled, `GET /courses/10` returns the following JSON.
+
+```json title="Response"
+{"title":"SQL Basics","students":2}
+```
+
+To try a different counting strategy, change the binding. For a test, register a prepared object with `$this->app->instance(EnrollmentCounter::class, $fake)` before making the request.
 
 ## Common mistakes
 
-- Binding every class. A class whose dependencies are concrete classes needs no binding.
-- Forgetting to bind an interface. The error is `Target [App\Contracts\ExchangeRates] is not instantiable while building [...]`.
-- Calling `app(Something::class)` inside your methods. It hides the dependency. Ask for it in the constructor instead.
+- **Binding every concrete class.** Start with a type hint. Add configuration when Laravel needs help or when you want to control the lifetime.
+- **Forgetting the interface binding.** A message saying the interface is *not instantiable* means Laravel needs a concrete implementation.
+- **Looking up everything with `app()`.** Constructor parameters let a reader see the class's dependencies before opening any methods.
 
 ## Quick recall
 
-<Recall q="Why can the container build most classes with no binding, but not an interface?">
+<Recall q="Why can Laravel build DatabaseEnrollmentCounter directly but need help with EnrollmentCounter?">
 
-It can read a constructor and create each concrete class. An interface has no code to instantiate, so you must say which class to use.
-
-</Recall>
-
-<Recall q="Two classes ask for the same type in one request. What do they get with bind, and what with singleton?">
-
-With `bind()`, each gets its own object. With `singleton()`, both get the same one.
+The first is a concrete class. The second is an interface. A binding tells the container which class should do the counting.
 
 </Recall>
 
-<Recall q="What do you gain when a controller asks for an interface instead of creating the class itself?">
+<Recall q="Where does the controller get the counter and where does course 10 come from?">
 
-You can swap the implementation in one place, including for a fake in tests, without editing the controller.
+The service container supplies the counter. Route model binding looks up the course using the value from the URL.
 
 </Recall>
 
-## Further reading
+<Recall q="Two jobs use the same worker. How do you share an object within a job but start fresh on the next one?">
 
-- [Laravel docs: Service Container](https://laravel.com/docs/13.x/container)
+Use `scoped()`. Laravel clears scoped instances between jobs.
+
+</Recall>
+
+<Recall q="A feature test needs the count to be 12 without counting rows. What could you replace?">
+
+Register a fake `EnrollmentCounter` that returns 12. The controller still calls `total()` as usual.
+
+</Recall>

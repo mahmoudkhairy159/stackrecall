@@ -1,6 +1,6 @@
 ---
 title: Adding indexes in migrations
-description: Find the query that needs an index, add it in a migration, and avoid blocking a live table.
+description: Turn a slow lesson search into a two-column index, ship it with a migration and check what changed.
 icon: ListTree
 level: intermediate
 related:
@@ -11,39 +11,56 @@ related:
 
 ## In one line
 
-Add an index in a migration for a query you have measured, with its columns in the order the query needs.
+A **migration** gives every environment the same index. A **query plan** shows whether the database actually uses it.
 
 ## Why it matters
 
-A clinic's calendar filters appointments by clinic and date. Without an index, the database reads every appointment of every clinic for each page view. The fix is one line, but on a large live table a careless version of that line can block bookings while the index is built.
+Lina wants a lesson she can finish in 15 minutes. The catalog shows the shortest lessons in SQL Basics first.
+
+```php title="The query to measure"
+use App\Models\Lesson;
+
+$query = Lesson::query()
+    ->where('course_id', 10)
+    ->where('minutes', '<=', 15)
+    ->orderBy('minutes')
+    ->limit(10);
+
+$plan = (clone $query)->explain();
+$lessons = $query->get();
+```
+
+The limit caps the answer at ten lessons. The database might still read and sort thousands of rows to choose those ten.
 
 ## How it works
 
-**To see it,** call `explain()` on the query with realistic data. In MySQL, `type: ALL` means it reads the whole table. In PostgreSQL, look for `Seq Scan`.
+### Follow the order of the search
 
-**To fix it,** put columns compared with `=` first and the range or sort column last. The reason is explained in [indexes](/databases/performance/indexes).
+A [composite index](/databases/performance/indexes) sorts by the first column, then by the second within each group.
 
-Some indexes already exist:
+| Index starts with | What sits together |
+| --- | --- |
+| Course only | All lessons in one course, in no particular duration order |
+| Minutes only | Short lessons from every course |
+| Course, then minutes | Each course's lessons in duration order |
 
-- `id()` and `unique()` create one.
-- `foreignId()->constrained()` creates one in MySQL, because InnoDB indexes foreign keys. PostgreSQL doesn't, so add `->index()` there.
+Try **course first, duration second**. The database can find course 10, start at its shortest lesson and stop at 10 matches or when the duration exceeds 15 minutes.
 
-**On a large live table,** building an index can block writes. `online()` avoids that in PostgreSQL. In MySQL, use `->inplace()->lock('none')`, which fails with an error if it can't avoid the lock.
+### Check what already exists
+
+Inspect the table with `php artisan db:table lessons`. Primary and unique keys already have indexes. Foreign keys need a closer look. InnoDB creates a suitable index on the referencing columns if needed. PostgreSQL leaves that choice to you.
+
+An index on `course_id` alone may already narrow the search to a few rows. If that is fast enough, an extra index may only add storage and work on writes.
 
 ## Example
 
-The query to speed up:
+Assume the original plan shows an expensive scan and sort on a large PostgreSQL table. Add a new [migration](/laravel/eloquent/migrations) so an existing installation can apply the change.
 
-```php
-Appointment::where('clinic_id', $clinic->id)
-    ->whereBetween('starts_at', [$from, $to])
-    ->orderBy('starts_at')
-    ->get();
+```bash
+php artisan make:migration add_course_duration_index_to_lessons_table
 ```
 
-The migration, for PostgreSQL:
-
-```php title="database/migrations/2026_05_02_080000_add_calendar_index_to_appointments_table.php"
+```php title="New migration in database/migrations"
 <?php
 
 use Illuminate\Database\Migrations\Migration;
@@ -56,51 +73,87 @@ return new class extends Migration
 
     public function up(): void
     {
-        Schema::table('appointments', function (Blueprint $table) {
-            $table->index(['clinic_id', 'starts_at'])->online();
+        Schema::table('lessons', function (Blueprint $table) {
+            $table->index(['course_id', 'minutes'], 'lessons_course_minutes')
+                ->online();
         });
     }
 
     public function down(): void
     {
-        Schema::table('appointments', function (Blueprint $table) {
-            $table->dropIndex(['clinic_id', 'starts_at']);
+        Schema::table('lessons', function (Blueprint $table) {
+            $table->dropIndex('lessons_course_minutes');
         });
     }
 };
 ```
 
-`online()` becomes `CREATE INDEX CONCURRENTLY`. PostgreSQL refuses to run that inside a transaction, and Laravel wraps PostgreSQL migrations in one, so the property turns it off.
+Here `online()` requests a concurrent index build. PostgreSQL can keep accepting ordinary writes during the build, but it does extra work and may wait on existing transactions. It also forbids this operation inside a transaction. That explains `$withinTransaction = false`. The ordinary drop in `down` can still block writes.
 
-Run `explain()` again afterwards. The plan should now name `appointments_clinic_id_starts_at_index`.
+On MySQL, a supported InnoDB operation can request `->inplace()->lock('none')` instead. Check support on the target version. An unsupported request can fail, and short metadata locks are still possible.
+
+### Check the result
+
+In a test environment, run `php artisan migrate`, then rerun the original query. Compare the [execution plans](/databases/performance/execution-plans) and time the actual reads with realistic data.
+
+A useful change might replace a table scan and sort with an index scan on `lessons_course_minutes`. Verify the course, durations and order in the returned rows. If lessons of equal length need a predictable order, add `id` as a tie-breaker and test the plan again.
+
+### Try the same search in SQLite
+
+If you're using SQLite locally, ask for its shorter plan format. Use the same `$query` from the start of the lesson and keep the filter values in the bindings.
+
+```php title="Reading a SQLite plan"
+$steps = $query->getConnection()->select(
+    'EXPLAIN QUERY PLAN '.$query->toSql(),
+    $query->getBindings(),
+);
+
+foreach ($steps as $step) {
+    echo $step->detail, PHP_EOL;
+}
+```
+
+With the three [sample lessons](/laravel/eloquent/collections) and no other index on the search columns, the plan can change like this.
+
+```text title="Before"
+SCAN lessons
+USE TEMP B-TREE FOR ORDER BY
+```
+
+```text title="After"
+SEARCH lessons USING INDEX lessons_course_minutes (course_id=? AND minutes<?)
+```
+
+Both versions return **Tables (8 minutes)** and **Joins (12 minutes)**. The second plan can skip the separate sort. Three rows illustrate the plan, but you'll need realistic data to measure a speedup.
 
 ## Common mistakes
 
-- **One index per column.** Separate indexes on `clinic_id` and `starts_at` help this query much less than one on both.
-- **Keeping an index that is now redundant.** An index on `(clinic_id, starts_at)` also serves queries on `clinic_id` alone.
-- **Indexing just in case.** Each index slows down every insert. Start from a slow query.
+- **Treating a scan as a bug.** Reading a small table can be cheaper than following an index.
+- **Changing an old migration.** Environments that already ran it won't pick up the extra index.
+- **Testing only the read.** Allow for build time, disk space, extra write cost and the effect of a rollback on a live table.
 
 ## Quick recall
 
-<Recall q="A query filters by clinic_id and a range of starts_at. In what order do the columns go in the index?">
+<Recall q="Why can LIMIT 10 still involve thousands of rows?">
 
-`clinic_id` first, then `starts_at`. Equality narrows the search, and the dates are sorted within each clinic.
-
-</Recall>
-
-<Recall q="Why does the example set withinTransaction to false?">
-
-PostgreSQL can't create an index concurrently inside a transaction, and Laravel runs PostgreSQL migrations in one by default.
+The database must identify the first ten matches in the requested order. Without a suitable index it may sort a much larger set.
 
 </Recall>
 
-<Recall q="How do you know the new index helped?">
+<Recall q="Which column comes first when the course is fixed and the duration varies?">
 
-Run `explain()` before and after on realistic data. The plan should use the index instead of reading the whole table.
+Try `course_id` first so the lessons are together, then `minutes` to order that course's lessons.
 
 </Recall>
 
-## Further reading
+<Recall q="Why does this PostgreSQL migration opt out of a transaction?">
 
-- [Migrations: Indexes](https://laravel.com/docs/13.x/migrations#indexes)
-- [PostgreSQL: Building indexes concurrently](https://www.postgresql.org/docs/current/sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY)
+The concurrent index build can't run inside one. This setting is specific to how the index is built.
+
+</Recall>
+
+<Recall q="Does seeing the new index in the plan prove the page got faster?">
+
+No. Measure the same request with the same inputs before and after, and confirm it still gives the right result.
+
+</Recall>

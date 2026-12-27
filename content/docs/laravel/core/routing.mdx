@@ -1,89 +1,115 @@
 ---
 title: Routing
-description: How Laravel matches a URL and HTTP method to the code that answers it.
+description: Read a route from left to right, follow a course ID into a controller and tell two kinds of 404 apart.
 icon: Signpost
 level: beginner
 related:
   - /laravel/core/request-lifecycle
+  - /laravel/core/middleware
   - /laravel/core/service-container
-  - /laravel/core/facades
+  - /laravel/eloquent/models
 ---
 
 ## In one line
 
-A route connects an HTTP method and a URL to a controller method.
+A **route** matches an HTTP method and a path to the function or controller action that should answer.
 
 ## Why it matters
 
-The route files are the map of your application. A reader opens them to see what it can do and which code does it.
+Lina clicks **Popular courses**. The browser requests `GET /courses/popular`, but the app tries to find a course with the ID `popular` and returns 404.
 
-Order matters too. Laravel uses the first route that matches, so a badly placed route can hide another one, and you get a confusing 404.
+A route like `/courses/{course}` can match any single path segment by default. A specific path can get lost behind it. Give each URL a clear meaning and limit what the parameter can match.
 
 ## How it works
 
-- **Files.** `routes/web.php` is for pages, with sessions and CSRF protection. `routes/api.php` is for stateless APIs, and its URLs start with `/api`. A new application has no API file. `php artisan install:api` creates it.
-- **Parameters.** In `/countries/{country}`, the last part of the URL is passed to your method.
-- **Route model binding.** If the method has a parameter `Country $country`, named like the `{country}` segment, Laravel loads the model for you. It returns a 404 when the row doesn't exist.
-- **Resource routes.** `Route::apiResource()` creates the five usual API routes: `index`, `store`, `show`, `update` and `destroy`.
-- **Names.** Give a route a name and build its URL with `route('countries.show', $country)`. The URL can then change in one place.
-- **Groups.** A group shares a prefix, a name prefix, a controller or middleware between routes.
+### Pick the route file
+
+| File | Typical use | What Laravel applies by default |
+| --- | --- | --- |
+| `routes/web.php` | Browser pages and forms | Sessions and CSRF protection |
+| `routes/api.php` | A stateless API | The `api` middleware group and `/api` URL prefix |
+
+In a new application, `php artisan install:api` creates the API route file and installs Sanctum. You can return JSON from either file. Choose based on how the request should be handled.
+
+### Match a route, then find the model
+
+1. **Match the request.** `GET /courses/10` matches `GET /courses/{course}`. The value of `{course}` is `10`.
+2. **Resolve the model.** With a controller parameter named `Course $course`, Laravel looks up the model using its route key, normally `id`. This is **implicit route model binding**.
+3. **Run the action.** If course 10 exists and the other checks pass, the method receives the loaded object. If the row is missing, Laravel returns 404 before the action runs.
+
+For URLs such as `/courses/sql-basics`, use `{course:slug}` with a unique `slug` column and remove any numeric constraint. By default, binding skips soft-deleted rows.
 
 ## Example
 
-This is shortened from the Area module of [laravel-modular-api-starter](https://github.com/mahmoudkhairy159/laravel-modular-api-starter). Countries can be soft deleted, so there are extra routes to list and restore deleted ones.
+Group the course URLs under one path prefix and one name prefix. Assume `popular` lists published courses and `show` uses the [course controller](/laravel/core/service-container) from the container lesson.
 
-```php title="routes/api.php"
+```php title="routes/web.php"
 <?php
 
-use App\Http\Controllers\CountryController;
+use App\Http\Controllers\CourseController;
+use App\Http\Controllers\EnrollmentController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('v1')->group(function () {
-    Route::controller(CountryController::class)
-        ->prefix('countries')
-        ->name('countries.')
-        ->group(function () {
-            Route::get('/trashed', 'trashed')->name('trashed');
-            Route::post('/{id}/restore', 'restore')->name('restore');
-        });
+Route::prefix('courses')->name('courses.')->group(function () {
+    Route::get('/popular', [CourseController::class, 'popular'])
+        ->name('popular');
 
-    Route::apiResource('countries', CountryController::class);
+    Route::get('/{course}', [CourseController::class, 'show'])
+        ->whereNumber('course')
+        ->name('show');
 });
+
+Route::post('/enrollments', [EnrollmentController::class, 'store'])
+    ->middleware('auth')
+    ->name('enrollments.store');
 ```
 
-The `/trashed` route comes before the resource on purpose. `apiResource` adds `GET /countries/{country}`, which also matches `/countries/trashed`. If it came first, Laravel would look for a country with the id `trashed` and return a 404.
+`whereNumber('course')` checks for digits. It doesn't query the database. In this example, course 10 is SQL Basics and course 99 doesn't exist.
 
-The `restore` route takes a plain `{id}`, because model binding skips soft-deleted rows by default.
+| Request | What happens |
+| --- | --- |
+| `GET /courses/popular` | The fixed route calls `popular` |
+| `GET /courses/10` | Binding finds SQL Basics and passes it to `show` |
+| `GET /courses/abc` | No course route accepts that path, so 404 |
+| `GET /courses/99` | The route matches but binding finds no row, so 404 |
+| `GET /enrollments` | Only POST is defined for that path, so 405 |
 
-Run `php artisan route:list` to see every route.
+Build links from **route names**. If you later change the path prefix to `classes`, this expression follows the change.
+
+```php title="Generate a relative URL"
+route('courses.show', ['course' => 10], false); // /courses/10
+```
+
+For a standard set of API actions, `Route::apiResource('courses', CourseController::class)` creates routes for `index`, `store`, `show`, `update` and `destroy`. Declare extra fixed paths before a resource that could match them. Use `php artisan route:list -v` to inspect methods, names, actions and middleware.
 
 ## Common mistakes
 
-- Putting a fixed URL after a parameter that also matches it, such as `/countries/trashed` after `/countries/{country}`.
-- Naming the variable differently from the segment. With `{country}` and `Country $item`, you get an empty model instead of the row.
-- Writing URLs by hand in views and redirects. Use route names.
+- **Using different parameter names.** For implicit binding, pair `{course}` with `Course $course` in the controller.
+- **Writing `/api` twice.** The default API prefix is already applied to `routes/api.php`.
+- **Confusing a match with permission.** Binding finds a course. A [policy](/laravel/security/authorization) decides whether the current user may edit it.
 
 ## Quick recall
 
-<Recall q="GET /countries/trashed returns 404, although the route exists. What is the likely cause?">
+<Recall q="Why can the same 404 mean two different things for courses abc and 99?">
 
-A route with a parameter, `/countries/{country}`, was declared earlier and matched first.
-
-</Recall>
-
-<Recall q="What two things must be right for Laravel to load a model from the URL for you?">
-
-The parameter must be type-hinted with the model, and its name must match the route segment.
+`abc` fails the numeric path constraint, so no route matches. `99` passes the constraint, but the database has no matching course.
 
 </Recall>
 
-<Recall q="Why use route names instead of writing the URL?">
+<Recall q="What stops the word popular from being looked up as a course ID?">
 
-You can change the URL in the route file, and every link built from the name follows.
+The fixed route appears first, and `whereNumber('course')` also rules out letters. Either protects this path.
 
 </Recall>
 
-## Further reading
+<Recall q="Why does opening the enrollment URL in a browser tab return 405 here?">
 
-- [Laravel docs: Routing](https://laravel.com/docs/13.x/routing)
-- [Laravel docs: Resource controllers](https://laravel.com/docs/13.x/controllers#resource-controllers)
+Opening a URL sends GET. The enrollment route accepts POST, which is the method the form should send.
+
+</Recall>
+
+<Recall q="If the URL moves to /classes/10, which part of the group changes?">
+
+Change the path prefix to `classes`. Keep the name prefix `courses.` so calls to `route('courses.show', ...)` still work.
+
+</Recall>

@@ -1,6 +1,6 @@
 ---
 title: Finding slow code
-description: Measure a slow request first, so you fix the part that takes the time and not the part you suspect.
+description: Break a slow request into database time, outside calls and other work so you know what to fix first.
 icon: Gauge
 level: beginner
 related:
@@ -11,93 +11,102 @@ related:
 
 ## In one line
 
-Before you change anything, find out which request is slow and where its time goes.
+**Measure where a request spends its time**, change one thing and repeat the measurement with the same data.
 
 ## Why it matters
 
-A page takes 3 seconds. You add a cache, and it takes 2.9. The time was spent in a call to a payment provider, and now you also have a cache to maintain. One measurement would have shown that.
+Lina waits a second for the course catalog. Should you add an index, cache the results or move some work to a queue?
+
+Imagine two requests, both taking 1,000 ms. In these examples the steps run one after another.
+
+| Time spent | Request A | Request B |
+| --- | --- | --- |
+| Database | 720 ms | 80 ms |
+| External service | 80 ms | 720 ms |
+| Other work | 200 ms | 200 ms |
+
+Even cutting database time in half saves only **40 ms on B**. The same improvement saves **360 ms on A**. Start with the part that accounts for the wait.
 
 ## How it works
 
-Work from the outside in:
+### Find the request
 
-1. **Which request?** Look for the slowest and the busiest routes. Laravel Pulse shows these for a live application.
-2. **Where does the time go?** Laravel Telescope lists the queries, jobs and outgoing HTTP calls of each request during development.
-3. **Why?** Match what you see to a cause.
+1. **Choose a route.** If you use Laravel Pulse, look for slow requests and how often they occur. A delay on every catalog visit may matter more than a slower monthly report.
+2. **Reproduce it.** Use a representative number of courses and the same page, filters and user. Record the response time, query count, total query time and peak memory.
+3. **Inspect one request.** In a development environment, Laravel Telescope can show the queries, outgoing HTTP calls and jobs behind that request. Look for repeated work as well as long individual calls.
 
-| What you see | Likely cause | Fix |
-|---|---|---|
-| The same query many times | N+1 | [Eager loading](/laravel-performance/n-plus-one-queries) |
-| One query that takes long | Missing index, too many rows | Read the [execution plan](/databases/performance/execution-plans) |
-| Few queries, high memory | Too much data loaded | [Select less](/laravel-performance/selecting-less-data) |
-| Mail or API calls in the request | Work the user shouldn't wait for | [A queue](/laravel-performance/queues-for-slow-work) |
+### Read the evidence
 
-4. **Measure again** after the fix, with the same data.
+| What you observe | What to check next |
+| --- | --- |
+| One similar query per course | Look for a [relationship loaded in a loop](/laravel-performance/n-plus-one-queries). |
+| One query uses most of the time | Read the [execution plan](/databases/performance/execution-plans) with the actual filters. |
+| Few queries, high memory | Check how many [rows and columns](/laravel-performance/selecting-less-data) become PHP objects. |
+| Sending a receipt takes most of the time | If it can wait until after the response, try a [queued job](/laravel-performance/queues-for-slow-work). |
 
 ## Example
 
-This logs a warning when one request spends more than 500 ms in the database.
+You want a warning when queries on a connection take **more than 500 ms together** during a request. Add this callback to your service provider's `boot` method.
 
 ```php title="app/Providers/AppServiceProvider.php"
-<?php
-
-namespace App\Providers;
-
 use Illuminate\Database\Connection;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\ServiceProvider;
 
-class AppServiceProvider extends ServiceProvider
-{
-    public function boot(): void
-    {
-        DB::whenQueryingForLongerThan(500, function (Connection $connection, QueryExecuted $event) {
-            Log::warning('Slow database time in one request', [
-                'url' => request()->path(),
-                'total_ms' => $connection->totalQueryDuration(),
-                'last_query' => $event->sql,
-            ]);
-        });
-    }
-}
+// Inside boot()
+DB::whenQueryingForLongerThan(500, function (Connection $db, QueryExecuted $query) {
+    Log::warning('Database time exceeded 500 ms', [
+        'route' => request()->route()?->getName(),
+        'total_ms' => $db->totalQueryDuration(),
+        'last_ms' => $query->time,
+    ]);
+});
 ```
 
-The last query is only the one that crossed the limit. It may not be the slow one. To check a query you suspect, ask the database for its plan:
+Suppose three queries take 300, 190 and 20 ms. Their running totals are 300, 490 and **510 ms**. The third query triggers the warning, even though it's the fastest.
+
+If the first query loads the catalog, inspect its plan in a development environment.
 
 ```php title="php artisan tinker"
-Order::where('status', 1)->latest()->limit(20)->explain()->dd();
+App\Models\Course::query()
+    ->where('status', 'published')
+    ->orderBy('id')
+    ->limit(20)
+    ->explain();
 ```
+
+Test one change. Run the request several times before and after, compare typical times and check that Lina sees the same courses in the same order.
 
 ## Common mistakes
 
-- **Testing with 50 rows.** Every query is fast on a tiny table. Fill your local database to a realistic size.
-- **Logging full queries with their values.** They can contain emails and tokens. Log `$event->sql`, which has placeholders.
-- **Fixing the slowest page nobody opens.** A route that takes 300 ms and runs constantly may matter more.
+- **Timing only the last query.** Twenty small calls can add up. Record the count and the total together.
+- **Comparing different conditions.** A first visit with an empty cache and a later cache hit measure different things. Test both cases separately.
+- **Recording private data.** Prefer route names, timings and counts in operational logs. Query bindings and full URLs can contain personal information.
+- **Treating fewer queries as the goal.** A single query that loads every lesson can cost more time and memory than two smaller queries.
 
 ## Quick recall
 
-<Recall q="A request is slow. What do you do before changing code?">
+<Recall q="A 20 ms query triggered the 500 ms warning. How is that possible?">
 
-Measure where the time goes: queries, outgoing calls or PHP itself. The fix depends on the answer.
-
-</Recall>
-
-<Recall q="Telescope shows 80 almost identical queries of 1 ms each. Is a slow query the problem?">
-
-No. The number of queries is the problem, which points to N+1. Each one is already fast.
+The connection had already spent 490 ms on earlier queries. The last one pushed the total to 510 ms.
 
 </Recall>
 
-<Recall q="Why can a page be fast locally and slow in production with the same code?">
+<Recall q="A one-second request spends 80 ms in SQL. How much can a database change alone save?">
 
-Production has far more rows. Full table scans and unbounded lists only hurt at that size.
+At most 80 ms in this example, even if all database work disappears. Measure the other 920 ms.
 
 </Recall>
 
-## Further reading
+<Recall q="The catalog makes 21 queries with 20 courses and 41 with 40. What should you inspect?">
 
-- [Monitoring cumulative query time](https://laravel.com/docs/13.x/database#monitoring-cumulative-query-time)
-- [Laravel Telescope](https://laravel.com/docs/13.x/telescope)
-- [Laravel Pulse](https://laravel.com/docs/13.x/pulse)
+Look for a relationship read or a query inside a loop. One extra query per course suggests an N+1 problem.
+
+</Recall>
+
+<Recall q="What should stay the same when comparing two versions of a request?">
+
+Use the same input, data size, cache state and environment. Check the result as well as the time.
+
+</Recall>

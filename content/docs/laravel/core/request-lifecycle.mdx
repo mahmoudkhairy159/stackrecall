@@ -1,92 +1,114 @@
 ---
 title: Request lifecycle
-description: The path every HTTP request takes, from public/index.php to the response and back out.
+description: Follow Lina's request from the web server to her course list and find the step that can stop it.
 icon: ArrowRightLeft
 level: beginner
 related:
+  - /laravel/core/routing
+  - /laravel/core/middleware
   - /laravel/core/service-providers
   - /laravel/core/service-container
-  - /design-patterns/behavioral/chain-of-responsibility
 ---
 
 ## In one line
 
-Laravel builds the application, boots its service providers, passes the request through middleware to a route, and sends the response back out the same way.
+The **request lifecycle** is the sequence of steps Laravel takes to turn an incoming HTTP request into a response.
 
 ## Why it matters
 
-When something fails, the lifecycle tells you where to look. A few examples:
+Lina opens **My courses**. Yesterday she saw SQL Basics. Today the browser sends her to the login page, and the code that loads her courses never runs.
 
-- A controller never runs, because a middleware returned a response first.
-- A route middleware does nothing for an unknown URL, because no route matched.
-- A binding is missing, because its provider was never registered.
-
-If you know the order, you check one place instead of five.
+Where would you look first? Laravel can answer a request **before the controller action runs**. Here, the `auth` middleware noticed that Lina's session had expired.
 
 ## How it works
 
-1. **Entry.** The web server sends every request to `public/index.php`. It loads Composer's autoloader and gets the application from `bootstrap/app.php`.
-2. **Bootstrap.** The HTTP kernel, the framework class that handles requests, loads the environment and configuration. Then it calls `register()` on all service providers, and after that `boot()` on all of them.
-3. **Global middleware.** The request passes through the middleware that runs for every request.
-4. **Routing.** The router finds the matching route. If there is none, the result is a 404.
-5. **Route middleware.** The middleware of that route runs, such as `auth`.
-6. **Your code.** The controller or closure returns a response.
-7. **The way back.** The response travels back through the same middleware in reverse order, and Laravel sends it.
+### Follow the request in
 
-You rarely touch the kernel. You configure these steps in `bootstrap/app.php`, and list your own providers in `bootstrap/providers.php`.
+```mermaid
+flowchart TD
+  entry["Start Laravel"] --> globalChecks["Global middleware"]
+  globalChecks --> match["Match a route"]
+  match --> checks["Route middleware"]
+  checks -->|Signed in| action["Load courses"]
+  checks -->|Guest| login["Redirect to login"]
+  action --> out["Return the response"]
+  login --> out
+```
+
+1. **Start Laravel.** For a typical PHP-FPM request, `public/index.php` loads Composer's autoloader and gets the application from `bootstrap/app.php`.
+2. **Prepare the application.** The HTTP kernel loads configuration. Laravel registers the startup [service providers](/laravel/core/service-providers), then calls their `boot()` methods.
+3. **Run global middleware.** A maintenance check can stop the request before Laravel looks for a route.
+4. **Match a [route](/laravel/core/routing).** Laravel uses the HTTP method and path. Here it finds `GET /my-courses`.
+5. **Run route middleware.** The `web` group starts the session. The `auth` check uses it to identify Lina.
+6. **Run the action.** If the checks pass, the route's function or controller method loads the courses.
+
+### Follow the response out
+
+The response passes back through the middleware that let the request through, in reverse order. A layer can now add a header or save the session. Laravel then sends the response to the client.
+
+**Memory tip.** A request goes in through the checks. The response comes back through them.
 
 ## Example
 
-This is the file that ties the steps together. Each call configures one part of the journey.
+Suppose the app has a named `login` route and a `courses()` [relationship](/laravel/eloquent/relationships) on the user. Lina is enrolled in SQL Basics. The [published scope](/laravel/eloquent/scopes-and-casts) keeps drafts off her list.
 
-```php title="bootstrap/app.php"
+```php title="routes/web.php"
 <?php
 
-use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Configuration\Exceptions;
-use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
-return Application::configure(basePath: dirname(__DIR__))
-    ->withRouting(
-        web: __DIR__.'/../routes/web.php',
-        commands: __DIR__.'/../routes/console.php',
-        health: '/up',
-    )
-    ->withMiddleware(function (Middleware $middleware): void {
-        // Steps 3 and 5: add or change middleware.
-    })
-    ->withExceptions(function (Exceptions $exceptions): void {
-        // How exceptions become responses.
-    })
-    ->create();
+Route::get('/my-courses', function (Request $request) {
+    $titles = $request->user()->courses()->published()->pluck('courses.title');
+
+    return response()->json(['courses' => $titles]);
+})->middleware('auth');
 ```
+
+Try the same address in three situations. Assume the route matches and the app uses its default authentication responses.
+
+| Request | Result | Course query? |
+| --- | --- | --- |
+| Lina is signed in | 200 with her courses | Yes |
+| Guest browser asking for HTML | 302 to login | No |
+| Guest asking for JSON | 401 | No |
+
+Lina's successful response contains just the course titles.
+
+```json title="Response"
+{"courses":["SQL Basics"]}
+```
+
+The last two requests reached the right route. Both stopped at the same middleware. The requested response format explains the different status codes.
 
 ## Common mistakes
 
-- Looking for `app/Http/Kernel.php`. New applications don't have it. Middleware is configured in `bootstrap/app.php`.
-- Putting a check that must run for every URL, even unknown ones, in route middleware. Use global middleware for that.
-- Doing slow work, such as an API call, in a provider's `boot()` method. It runs on every request in a normal PHP-FPM setup.
+- **Debugging the query first.** Check whether the action ran. A redirect to login gives you a reason to inspect the session.
+- **Putting a site-wide check on one route.** Route middleware runs only after a match. A request for an unknown path can still reach global middleware.
+- **Assuming startup repeats for every request.** With [Octane](/laravel-performance/octane), a worker keeps the application in memory and serves multiple requests.
 
 ## Quick recall
 
-<Recall q="A request for an unknown URL returns 404. Did your global middleware run? Did your route middleware?">
+<Recall q="A guest gets a redirect from My courses. Did the function that reads the titles run?">
 
-The global middleware ran, because it comes before routing. The route middleware didn't, because no route matched.
-
-</Recall>
-
-<Recall q="Why does Laravel register all providers before it boots any of them?">
-
-So that code in `boot()` can rely on every binding, whichever provider registered it.
+No. The `auth` middleware stopped the request before the route function ran.
 
 </Recall>
 
-<Recall q="A middleware changes a response header. At which point of the lifecycle does that happen?">
+<Recall q="An unknown path returns 404. Which middleware could have seen it?">
 
-On the way back, after the controller has returned the response and before Laravel sends it.
+Global middleware runs before route matching. The middleware on My courses needs a matching route.
 
 </Recall>
 
-## Further reading
+<Recall q="Two middleware layers let the request through, first A and then B. Which gets the response first?">
 
-- [Laravel docs: Request Lifecycle](https://laravel.com/docs/13.x/lifecycle)
+B gets it first. Its response goes back to A, reversing the order of entry.
+
+</Recall>
+
+<Recall q="Why can a provider use another provider's binding during boot?">
+
+Laravel registers the startup providers before it begins booting them, so their bindings are available.
+
+</Recall>

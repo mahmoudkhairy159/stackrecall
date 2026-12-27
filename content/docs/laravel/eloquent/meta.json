@@ -1,6 +1,6 @@
 {
   "title": "Eloquent and data",
-  "description": "Working with the database and shaping what you return.",
+  "description": "Connect users, courses and lessons, then choose what the student sees in the response.",
   "pages": [
     "models",
     "relationships",

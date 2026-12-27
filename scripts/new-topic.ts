@@ -57,8 +57,12 @@ if (segments.length === 3 && !existsSync(join(contentDir, category, segments[1],
 }
 
 const frontMatter = (await Bun.file(categoryIndex).text()).match(/^---\r?\n([\s\S]*?)\r?\n---/)?.[1] ?? '';
-const template = (Bun.YAML.parse(frontMatter) as { template?: string } | null)?.template ?? 'concept';
-const body = await Bun.file(join(root, 'templates', `${template}.mdx`)).text();
+const settings = Bun.YAML.parse(frontMatter) as { template?: string; furtherReading?: boolean } | null;
+const template = settings?.template ?? 'concept';
+let body = await Bun.file(join(root, 'templates', `${template}.mdx`)).text();
+if (template === 'guide' && settings?.furtherReading === false) {
+  body = body.replace(/\s*^## Further reading[\s\S]*$/m, '\n');
+}
 await create(`${path}.mdx`, body.replaceAll('{{title}}', titleFrom(topic)));
 
 console.log(`Created:\n${created.map((name) => `  ${name}`).join('\n')}`);

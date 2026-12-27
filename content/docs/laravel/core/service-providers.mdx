@@ -1,100 +1,117 @@
 ---
 title: Service providers
-description: Classes that register your services and set them up when the application starts.
+description: Decide what belongs in register and what belongs in boot by wiring a course counter and a model observer.
 icon: Plug
 level: intermediate
 related:
   - /laravel/core/service-container
   - /laravel/core/request-lifecycle
-  - /solid/single-responsibility
+  - /laravel/architecture/observers
 ---
 
 ## In one line
 
-A service provider is a class where you tell Laravel, at startup, which services exist and how to set them up.
+A **service provider** sets up part of an application. Its `register()` method tells Laravel how to build services, and `boot()` connects features that use them.
 
 ## Why it matters
 
-The container needs to know that `CountryServiceInterface` means `CountryService`. That line has to run before any controller asks for the interface. Service providers are the place for it.
+The school needs two things to happen consistently.
 
-Laravel uses them too. The database, queue, routing and most packages each start through a provider.
+- Every controller asking for an enrollment counter should get the same **kind** of counter.
+- Every time someone saves a course, extra spaces around the title should disappear.
+
+A provider gives both decisions a home. The controller can ask for a counter, and a [model observer](/laravel/architecture/observers) can tidy titles even when a console command creates the course.
 
 ## How it works
 
-A provider has two methods, and they run at different times:
+### Container or provider?
 
-- **`register()`** only adds bindings to the container. Other providers may not be registered yet, so don't use their services here.
-- **`boot()`** runs after every provider has been registered. Everything is available, so this is the place for policies, event listeners, model observers and rate limiters.
+The [container](/laravel/core/service-container) builds an object when something needs it. The **provider** gives the container instructions at startup. Registering a counter leaves the counting until someone calls it.
 
-Laravel loads your providers from the list in `bootstrap/providers.php`. `php artisan make:provider` creates the class and adds it to the list.
+| Method | Question it answers | Course example |
+| --- | --- | --- |
+| `register()` | How do we build it? | Choose the database counter |
+| `boot()` | What needs connecting? | Attach the observer to the course model |
 
-A new application has one, `AppServiceProvider`. Keep using it while it stays short. Add another when a part of the application has its own group of bindings.
+Suppose the app starts with two providers A and B. Laravel calls `register()` on A and B before calling `boot()` on either. That lets A's boot method use a service registered by B. A provider that only supplies bindings can also defer loading until one of its services is needed.
+
+### Choose where to put it
+
+Start in `app/Providers/AppServiceProvider.php`. When course setup grows, move the related lines to their own provider.
+
+```bash
+php artisan make:provider CourseServiceProvider
+```
+
+The command adds the new class to `bootstrap/providers.php`. If you create a provider by hand, add it to that list yourself. Register each piece of setup in just one provider.
 
 ## Example
 
-This is shortened from the Area module of [CartJoin-Backend](https://github.com/mahmoudkhairy159/CartJoin-Backend), with namespaces changed to the default Laravel folders. It binds the services in `register()` and loads the module's migrations in `boot()`.
+Here the school still uses one provider. The counter implements `total(Course $course)`. The observer's `saving()` method trims the title.
 
-```php title="app/Providers/AreaServiceProvider.php"
+```php title="app/Providers/AppServiceProvider.php"
 <?php
 
 namespace App\Providers;
 
-use App\Contracts\CityServiceInterface;
-use App\Contracts\CountryServiceInterface;
-use App\Services\CityService;
-use App\Services\CountryService;
+use App\Contracts\EnrollmentCounter;
+use App\Models\Course;
+use App\Observers\CourseObserver;
+use App\Services\DatabaseEnrollmentCounter;
 use Illuminate\Support\ServiceProvider;
 
-class AreaServiceProvider extends ServiceProvider
+class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(CountryServiceInterface::class, CountryService::class);
-        $this->app->bind(CityServiceInterface::class, CityService::class);
+        $this->app->bind(
+            EnrollmentCounter::class,
+            DatabaseEnrollmentCounter::class
+        );
     }
 
     public function boot(): void
     {
-        $this->loadMigrationsFrom(database_path('migrations/area'));
+        Course::observe(CourseObserver::class);
     }
 }
 ```
 
-```php title="bootstrap/providers.php"
-<?php
+Follow the two paths after startup.
 
-return [
-    App\Providers\AppServiceProvider::class,
-    App\Providers\AreaServiceProvider::class,
-];
-```
+1. **Maya saves a course.** Eloquent fires the `saving` event. The observer changes `"  SQL Basics  "` to `"SQL Basics"` before the row is written.
+2. **Lina views the course.** The container builds the controller and supplies a `DatabaseEnrollmentCounter`. The controller calls `total()` to get the current count.
+
+Neither action takes place just because Laravel started.
 
 ## Common mistakes
 
-- Using another service in `register()`. It may work today and fail when the order of providers changes. Move that code to `boot()`.
-- Writing a provider by hand and not adding it to `bootstrap/providers.php`. Laravel never loads it, and the binding seems to be missing.
-- Running database queries in `boot()`. They run on every request and every Artisan command, including `migrate` on an empty database, where they fail.
+- **Resolving another provider's service in `register()`.** That provider may still be waiting its turn. Register a factory or use the service in `boot()`.
+- **Registering the same observer twice.** Choose either `Course::observe()` or the model's `ObservedBy` attribute. Doing both can run the handler twice.
+- **Reading all courses in `boot()`.** Artisan commands also start the application. Even the first migration could try to read a table that doesn't exist yet.
 
 ## Quick recall
 
-<Recall q="You want to add a model observer. Does it go in register or boot, and why?">
+<Recall q="Which method should say what an EnrollmentCounter means?">
 
-In `boot()`. It isn't a binding, and by then the services it may need are registered.
-
-</Recall>
-
-<Recall q="You wrote a provider, but its interface is still not instantiable. What do you check first?">
-
-Whether the provider is listed in `bootstrap/providers.php`.
+`register()`. It adds a binding so the container can resolve the interface when a controller needs it.
 
 </Recall>
 
-<Recall q="Why should register only contain bindings?">
+<Recall q="Does starting the app count the students on every course?">
 
-Other providers may not have registered their services yet, so anything you use there might not exist.
+No. The provider records how to create a counter. The query runs when the controller calls `total()`.
 
 </Recall>
 
-## Further reading
+<Recall q="Why can the observer be connected in boot even if it depends on another provider's services?">
 
-- [Laravel docs: Service Providers](https://laravel.com/docs/13.x/providers)
+Laravel has finished registering the startup providers, so their bindings are available.
+
+</Recall>
+
+<Recall q="A new provider you created by hand seems to do nothing. What should you check?">
+
+Look for the provider's class in `bootstrap/providers.php`. A class file alone doesn't tell Laravel to load it.
+
+</Recall>

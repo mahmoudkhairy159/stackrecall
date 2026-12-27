@@ -1,6 +1,6 @@
 {
   "title": "Security and testing",
-  "description": "Who may do what, and proof that it works.",
+  "description": "Sign users in, restrict course edits to the instructor and test both outcomes.",
   "pages": [
     "authentication",
     "authorization",
