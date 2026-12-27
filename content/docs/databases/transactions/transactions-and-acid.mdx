@@ -1,6 +1,6 @@
 ---
 title: Transactions and ACID
-description: Grouping several writes so that either all of them happen or none do.
+description: Group related writes so a failed course transfer leaves the student in the original class.
 icon: ArrowLeftRight
 level: beginner
 related:
@@ -11,28 +11,41 @@ related:
 
 ## In one line
 
-A transaction is a group of statements that the database treats as one: all of them take effect, or none.
+A **transaction** groups database changes into one decision. Commit the whole group or roll it back.
 
 ## Why it matters
 
-A player gives 30 coins to a friend. The app adds 30 to the friend's wallet, then takes 30 from the player's. If the process crashes between the two statements, or the second one is refused, the friend has the coins and the player never paid. Thirty coins came from nowhere.
+Lina wants to switch from SQL Basics to Web Design. The app removes her old enrollment, then tries to add the new one. What if the second step fails?
+
+With **autocommit**, each successful statement outside an explicit transaction commits on its own. The first change can stick, leaving Lina in neither class. Both changes belong to **one decision** about her schedule.
 
 ## How it works
 
-You begin a transaction, run your statements and then **commit** to make them permanent. If something goes wrong, you **roll back** and the database undoes them all.
+| Step | What it does | Course transfer |
+| --- | --- | --- |
+| `BEGIN` | Start a transaction | Begin the switch |
+| Run the changes | Check each result | Remove the old enrollment and add the new one |
+| `COMMIT` | Save the changes together | Lina is in Web Design |
+| `ROLLBACK` | Undo the uncommitted changes | Lina keeps SQL Basics |
 
-Four guarantees, together called **ACID**, describe what you get:
+Commit and rollback are **alternative endings**. Use rollback if the transfer can't be completed.
 
-- **Atomicity:** all statements take effect, or none.
-- **Consistency:** a commit never leaves data that breaks your constraints. Rules you didn't declare are up to your code.
-- **Isolation:** transactions that run at the same time don't see each other's unfinished work. How strict this is depends on the isolation level.
-- **Durability:** after a commit, the data survives a crash.
+### What ACID means
 
-Without an explicit transaction, each statement is its own transaction. That is called **autocommit**, and it is enough for a single write.
+| Property | Question | In this transfer |
+| --- | --- | --- |
+| **A**tomicity | Can half a change stick? | Both steps succeed or both are undone. |
+| **C**onsistency | Do the rules still hold? | A foreign key blocks a transfer to a missing course. |
+| **I**solation | What can others see? | At Read Committed, other sessions can't see the unfinished switch. |
+| **D**urability | Will it survive a crash? | With durable settings, a committed transfer survives a restart. |
+
+**Memory tip.** Think of ACID as four questions. Is it complete? Is it valid? What can others see? Will it last?
+
+The database enforces the [constraints](/databases/design/constraints) you define. The app still has to check that Lina was in the original course. A `DELETE` statement can succeed while removing zero rows.
 
 ## Example
 
-The `CHECK` constraint refuses a negative balance. The second transfer fails halfway, after the friend already got the coins.
+Lina starts in course 10. The first transfer asks for course 99, which doesn't exist. The second asks for course 20. Check her schedule after each attempt.
 
 ```php title="transfer.php"
 <?php
@@ -40,75 +53,92 @@ The `CHECK` constraint refuses a negative balance. The second transfer fails hal
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE wallets (
-        player TEXT PRIMARY KEY,
-        coins INTEGER NOT NULL CHECK (coins >= 0)
+    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL,
+        course_id INTEGER NOT NULL REFERENCES courses (id),
+        PRIMARY KEY (student_id, course_id)
     );
-    INSERT INTO wallets VALUES ('Iris', 50), ('Omar', 0);
+    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
+    INSERT INTO enrollments VALUES (1, 10);
     SQL);
 
-function transfer(PDO $db, string $from, string $to, int $coins): void
-{
-    $change = $db->prepare('UPDATE wallets SET coins = coins + ? WHERE player = ?');
+foreach ([99, 20] as $target) {
     $db->beginTransaction();
     try {
-        $change->execute([$coins, $to]);
-        $change->execute([-$coins, $from]);
-        $db->commit();
-    } catch (Throwable $error) {
-        $db->rollBack();
-        throw $error;
-    }
-}
+        $removed = $db->exec(
+            'DELETE FROM enrollments WHERE student_id = 1 AND course_id = 10'
+        );
+        if ($removed !== 1) {
+            throw new RuntimeException('Original enrollment missing');
+        }
 
-foreach ([30, 30] as $coins) {
-    try {
-        transfer($db, 'Iris', 'Omar', $coins);
-        echo 'Transferred. ';
-    } catch (PDOException) {
-        echo 'Rolled back. ';
+        $db->prepare('INSERT INTO enrollments VALUES (1, ?)')->execute([$target]);
+        $db->commit();
+        $result = 'committed';
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        if (!($error instanceof PDOException) || $error->getCode() !== '23000') {
+            throw $error;
+        }
+        $result = 'rolled back';
     }
-    $balances = $db->query('SELECT player, coins FROM wallets ORDER BY player');
-    echo json_encode($balances->fetchAll(PDO::FETCH_KEY_PAIR)), "\n";
+
+    $course = $db->query(<<<'SQL'
+        SELECT title FROM courses
+        JOIN enrollments ON course_id = courses.id
+        WHERE student_id = 1
+        SQL)->fetchColumn();
+    echo "Course $target: $result. Lina is in $course.\n";
 }
 ```
 
 ```text title="Output"
-Transferred. {"Iris":20,"Omar":30}
-Rolled back. {"Iris":20,"Omar":30}
+Course 99: rolled back. Lina is in SQL Basics.
+Course 20: committed. Lina is in Web Design.
 ```
 
-After the failed transfer, Omar still has 30 coins and not 60. The rollback undid the first update.
+The foreign key rejects course 99. The rollback restores the row the app just deleted. That row is still there when the second transfer starts.
+
+This example uses an in-memory database to show commit and rollback. Its data disappears when the connection closes.
 
 ## Trade-offs
 
-- An open transaction holds locks, so others may wait. Keep it short.
-- A transaction covers one database. It can't undo an email or a call to a payment provider.
-- A single statement needs no explicit transaction.
+- A single write often works with autocommit. Group several writes when they must succeed together.
+- Open transactions can hold [locks](/databases/transactions/locks-and-deadlocks). Ask Lina to confirm the switch before starting the transaction.
 
 ## Common mistakes
 
-- **Calling an external service inside the transaction.** The locks stay held while you wait, and a rollback can't take the call back. Do it after the commit.
-- **Catching the error and carrying on.** Roll back and rethrow, or the caller believes the transfer worked.
-- **Mixing in table changes on MySQL.** Statements such as `ALTER TABLE` commit the open transaction silently. PostgreSQL can roll most of them back.
+- **Assuming an error undoes everything.** Some errors cancel only one statement. Roll back the transaction if it's still open.
+- **Sending confirmation too early.** A rollback can't recall an email. Send it after commit, or save a notification job in the same transaction for later delivery.
+- **Mixing schema changes with enrollment changes.** In MySQL, `ALTER TABLE` can commit a transaction before the app is ready.
 
 ## Quick recall
 
-<Recall q="What does atomicity promise?">
+<Recall q="What goes wrong if the delete commits before the insert fails?">
 
-All statements in the transaction take effect, or none do.
-
-</Recall>
-
-<Recall q="Your code sends an email inside a transaction that then rolls back. What is the result?">
-
-The data is undone but the email is already sent. Do such work after the commit.
+Lina loses her original enrollment. A later rollback can't undo a change that already committed.
 
 </Recall>
 
-<Recall q="Which letter of ACID do constraints support, and what is left to you?">
+<Recall q="Which ACID properties protect Lina when she requests course 99?">
 
-Consistency. The database enforces only the rules you declared, and your code must keep the others.
+**Consistency** relies on the foreign key to reject the unknown course. **Atomicity** lets the app undo the whole switch, including the delete.
+
+</Recall>
+
+<Recall q="The DELETE changed zero rows. Should the transfer continue?">
+
+No. A switch requires an existing enrollment. Check the affected row count before adding the new one.
+
+</Recall>
+
+<Recall q="Which property controls what another session can see during the switch?">
+
+**Isolation**. The [isolation level](/databases/transactions/isolation-levels) determines which changes that session can see.
 
 </Recall>

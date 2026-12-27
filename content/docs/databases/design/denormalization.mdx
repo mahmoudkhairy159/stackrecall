@@ -1,117 +1,149 @@
 ---
 title: Denormalization
-description: Storing a copy or a precomputed value on purpose, to make a frequent read cheaper.
+description: Learn when to store a calculated value, how to keep it accurate and how to fix it if it drifts.
 icon: Combine
 level: intermediate
 related:
   - /databases/design/normalization
   - /databases/transactions/transactions-and-acid
-  - /system-design/caching
+  - /databases/performance/indexes
 ---
 
 ## In one line
 
-Denormalization stores a fact a second time on purpose, so that a frequent query doesn't have to join or count.
+Denormalization means **storing a copy or a calculated result on purpose** so a frequent read takes less work.
 
 ## Why it matters
 
-A photo site shows 50 photos per page, each with its number of likes. The likes table has 40 million rows. Every page view counts the likes for 50 photos, although the numbers hardly changed since the last view.
+Lina and Omar are enrolled in SQL Basics. The course page shows **2 students**. Where does the 2 come from?
 
-If photos are viewed a thousand times for each new like, it is cheaper to do the work once, when the like is saved.
+| | Normalized | With a stored count |
+| --- | --- | --- |
+| What you store | One row per enrollment | The same rows plus a count on the course |
+| Each page view | Count the matching rows | Read one number |
+| A student joins | Insert an enrollment | Insert it and raise the count |
+| A student leaves | Delete an enrollment | Delete it and lower the count |
+
+With two students, counting is easy. On a busy course catalog, thousands of visits might repeat the same calculation between sign-ups. Storing the answer moves work **from each read to each change**.
 
 ## How it works
 
-Start from a normalized design and add one of these:
+### Decide whether the extra work is worth it
 
-- **A counter or total:** `photos.likes_count`.
-- **A copied column:** the author's name on each photo, to avoid a join.
-- **A summary table:** sales per day, filled by a scheduled job.
+1. **Measure the read.** Count rows in `enrollments` for one course. Try an [index](/databases/performance/indexes) on `course_id`. If the query is fast enough, stop here.
+2. **Keep the original rows.** They tell you who joined. You can always rebuild `courses.enrollment_count` from them.
+3. **Choose how fresh the answer must be.** For a live count, change both tables in one [transaction](/databases/transactions/transactions-and-acid). For a daily report, a scheduled recount may be enough.
 
-The original rows stay the source of truth. The copy is extra, and you must be able to rebuild it from them.
-
-Then decide how the copy stays correct. Either update it in the same transaction as the original, so both change or neither does, or rebuild it on a schedule and accept that it is out of date in between.
+The same idea works for a copied instructor name or a summary of sign-ups per month. Before storing either, decide which change should refresh it.
 
 ## Example
 
-`like()` saves the like and raises the counter in one transaction. A repeated like is ignored, and the counter must not move.
+Lina joins SQL Basics and Web Design. Omar joins SQL Basics. Then Lina clicks the SQL Basics button again. **Predict the count after that extra click.**
 
-```php title="likes.php"
+A **trigger** is SQL the database runs automatically when a row changes. Here the insert trigger uses `NEW.course_id` from the added row. The delete trigger uses `OLD.course_id` from the removed row. Both run in the transaction that changed the enrollment.
+
+```php title="enrollment-count.php"
 <?php
 
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE photos (id INTEGER PRIMARY KEY, likes_count INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE likes (
-        photo_id INTEGER NOT NULL REFERENCES photos (id),
-        user_id INTEGER NOT NULL,
-        PRIMARY KEY (photo_id, user_id)
+    CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE courses (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL,
+        enrollment_count INTEGER NOT NULL DEFAULT 0
     );
-    INSERT INTO photos (id) VALUES (1);
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL REFERENCES students (id),
+        course_id INTEGER NOT NULL REFERENCES courses (id),
+        PRIMARY KEY (student_id, course_id)
+    );
+
+    CREATE TRIGGER student_joins AFTER INSERT ON enrollments
+    BEGIN
+        UPDATE courses SET enrollment_count = enrollment_count + 1
+        WHERE id = NEW.course_id;
+    END;
+
+    CREATE TRIGGER student_leaves AFTER DELETE ON enrollments
+    BEGIN
+        UPDATE courses SET enrollment_count = enrollment_count - 1
+        WHERE id = OLD.course_id;
+    END;
+
+    INSERT INTO students VALUES (1, 'Lina'), (2, 'Omar');
+    INSERT INTO courses (id, title) VALUES (10, 'SQL Basics'), (20, 'Web Design');
+    INSERT INTO enrollments VALUES (1, 10), (1, 20), (2, 10), (1, 10)
+    ON CONFLICT (student_id, course_id) DO NOTHING;
     SQL);
 
-function like(PDO $db, int $photoId, int $userId): void
+function checkCount(PDO $db): void
 {
-    $db->beginTransaction();
-    try {
-        $insert = $db->prepare('INSERT INTO likes VALUES (?, ?) ON CONFLICT DO NOTHING');
-        $insert->execute([$photoId, $userId]);
-        if ($insert->rowCount() === 1) {
-            $db->prepare('UPDATE photos SET likes_count = likes_count + 1 WHERE id = ?')
-                ->execute([$photoId]);
-        }
-        $db->commit();
-    } catch (Throwable $error) {
-        $db->rollBack();
-        throw $error;
-    }
+    $stored = $db->query('SELECT enrollment_count FROM courses WHERE id = 10');
+    $actual = $db->query('SELECT COUNT(*) FROM enrollments WHERE course_id = 10');
+    echo 'SQL Basics: stored ', $stored->fetchColumn(), ', counted ', $actual->fetchColumn(), "\n";
 }
 
-foreach ([7, 8, 7] as $userId) {
-    like($db, 1, $userId);
-}
-
-echo 'Stored: ', $db->query('SELECT likes_count FROM photos WHERE id = 1')->fetchColumn(), "\n";
-echo 'Counted: ', $db->query('SELECT COUNT(*) FROM likes WHERE photo_id = 1')->fetchColumn(), "\n";
+checkCount($db);
+$db->exec('DELETE FROM enrollments WHERE student_id = 2 AND course_id = 10');
+checkCount($db);
 ```
 
 ```text title="Output"
-Stored: 2
-Counted: 2
+SQL Basics: stored 2, counted 2
+SQL Basics: stored 1, counted 1
 ```
 
-PostgreSQL also has `ON CONFLICT DO NOTHING`. In MySQL, use `INSERT IGNORE`, which also hides some other errors.
+The [composite key](/databases/design/keys) makes the pair `(1, 10)` unique. The repeat click inserts no row, so the trigger never adds a third student. When Omar leaves, the count drops to 1.
+
+### What if the numbers disagree?
+
+If the stored count is 3 but there are only 2 enrollment rows, the count has **drifted**. Fix the write that missed an update, then rebuild the number from the rows.
+
+```sql
+UPDATE courses
+SET enrollment_count = (
+    SELECT COUNT(*) FROM enrollments WHERE course_id = courses.id
+)
+WHERE id = 10;
+```
 
 ## Trade-offs
 
-- Reads get faster. Writes get slower and need more code.
-- A copy can drift from the original after a bug or a manual fix, so you need a way to recalculate it.
-- Every like on a popular photo now updates the same row, and those updates wait for each other.
-- Don't do it before you have tried an index. A slow join is often only a missing one.
+- Course pages can skip repeated counts. Each sign-up now also writes to the course row, so students joining a popular course can make one another wait.
+- A scheduled refresh reduces work during sign-up. The number can be out of date until the next refresh.
 
 ## Common mistakes
 
-- **Updating the copy outside the transaction.** A crash between the two writes leaves them different.
-- **Reading the counter, adding one in PHP and saving it.** Two requests can read the same number, and one like is lost. Let the database do `likes_count + 1`.
-- **Forgetting other ways in.** Unlikes, deleted users and imports must adjust the counter too.
+- **Counting clicks.** Only a real insert or deletion should move the count.
+- **Counting twice.** If a trigger updates the count, the app should leave it alone.
+- **Missing a transfer.** These triggers only handle inserts and deletes. To move a student, delete the old link and insert the new one in one transaction. A direct change to `course_id` needs its own update trigger.
 
 ## Quick recall
 
-<Recall q="When is a stored counter worth it?">
+<Recall q="The count query is already fast with an index. Should you add a counter?">
 
-When it is read far more often than it changes, and counting has been measured to be slow even with an index.
-
-</Recall>
-
-<Recall q="How do you keep a denormalized value equal to its source?">
-
-Change both in one transaction. Or rebuild the copy on a schedule, and accept that it is stale in between.
+Usually no. Every write would get more complicated for little benefit.
 
 </Recall>
 
-<Recall q="Why must the original rows stay?">
+<Recall q="Lina joins SQL Basics twice. Why does the count rise only once?">
 
-They are the source of truth. If the copy drifts, you can only recalculate it from them.
+The second attempt conflicts with the existing pair of IDs. No row is added, so the insert trigger never runs for that attempt.
+
+</Recall>
+
+<Recall q="The page shows 25 students but only 23 enrollment rows exist. Which value do you keep?">
+
+Keep the 23 rows and recalculate the counter. The rows tell you who is enrolled.
+
+</Recall>
+
+<Recall q="Which count can wait until tomorrow, a daily report or a live seats-left display?">
+
+The daily report. A live display needs a current count, and the enrollment process still needs to check capacity when it saves a place.
 
 </Recall>

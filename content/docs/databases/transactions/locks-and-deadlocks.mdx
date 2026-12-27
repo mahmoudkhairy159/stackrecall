@@ -1,6 +1,6 @@
 ---
 title: Locks and Deadlocks
-description: How transactions wait for each other's rows, and what happens when two wait in a circle.
+description: Reserve the last available seat safely, spot a circular wait and know when to retry.
 icon: Lock
 level: advanced
 related:
@@ -11,122 +11,165 @@ related:
 
 ## In one line
 
-A lock makes other transactions wait for a row you are changing, and a deadlock is two transactions that each wait for the other.
+A **lock** makes conflicting operations wait. A **deadlock** is a circle of waits in which nobody can move first.
 
 ## Why it matters
 
-Two people book the last seat on a boat tour. Both requests read `seats_left = 1`, both decide it is free, and both save a booking. The tour is overbooked.
+SQL Basics has one seat left. Lina and Omar each see it on their screens. Both click **Enroll**.
 
-Locking the row on the first read stops this. The second request waits, then reads 0.
+If both requests read 1, subtract 1 in PHP and save 0, the course can show **zero seats left and two new students**. The count looks right even though the class is overbooked.
 
 ## How it works
 
-An `UPDATE` or `DELETE` locks the rows it changes until the transaction ends. To lock a row that you only read for now, add `FOR UPDATE`. This works in MySQL and PostgreSQL:
+### Claim the seat in one step
+
+Ask the database to check availability and subtract the seat in the **same statement**.
+
+```sql
+UPDATE courses
+SET seats_left = seats_left - 1
+WHERE id = 10 AND seats_left > 0;
+```
+
+- **One row changed.** The request claimed a seat. Add the enrollment in the same transaction.
+- **Zero rows changed.** The course is full or missing. Stop without adding an enrollment.
+
+Here is one possible sequence at Read Committed in PostgreSQL. Both requests use the update above.
+
+| Step | Lina | Omar |
+| --- | --- | --- |
+| 1 | Changes 1 to 0 and holds the row lock | |
+| 2 | Adds her enrollment | Tries the update and waits |
+| 3 | Commits and releases the lock | Rechecks `seats_left > 0` |
+| 4 | | Changes zero rows, so stops |
+
+If Lina rolls back instead, the seat becomes available to Omar. Under stricter [isolation levels](/databases/transactions/isolation-levels), a conflict can also cause a retry.
+
+### When to lock before deciding
+
+If you must inspect a row before making several related changes, use a **locking read** inside a transaction. In PostgreSQL and MySQL InnoDB, `SELECT ... FOR UPDATE` keeps competing writers from changing the selected row while you decide.
 
 ```sql
 START TRANSACTION;
-SELECT seats_left FROM tours WHERE id = 7 FOR UPDATE; -- others now wait here
-UPDATE tours SET seats_left = seats_left - 1 WHERE id = 7;
-COMMIT; -- the lock is released
+SELECT seats_left FROM courses WHERE id = 10 FOR UPDATE;
+-- Check the result and make the changes here, or roll back.
+COMMIT;
 ```
 
-Plain `SELECT`s don't wait for these locks at the default isolation levels.
+An ordinary `SELECT` can still read a committed version of the row at the usual defaults. It reserves nothing.
 
-A **deadlock** needs two transactions that take the same locks in a different order:
+### When a wait becomes a deadlock
+
+Two staff members each need to update courses 10 and 20 in one transaction.
 
 | Step | Transaction A | Transaction B |
-|---|---|---|
-| 1 | locks tour 7 | locks tour 9 |
-| 2 | wants tour 9, waits | wants tour 7, waits |
+| --- | --- | --- |
+| 1 | Locks course 10 | Locks course 20 |
+| 2 | Waits for course 20 | Still holds course 20 |
+| 3 | Still holds course 10 | Waits for course 10 |
 
-Neither can continue. The database detects the circle and rolls one transaction back with an error. The other then goes on.
+Now A needs B to finish, and B needs A to finish. A database with deadlock detection can abort one transaction to break the cycle.
 
-There are two defenses:
-
-- **Take locks in the same order everywhere**, for example by ascending ID.
-- **Retry the whole transaction** when it is chosen as the victim.
+**Memory tip.** A queue can move. A circle needs someone to step out. To prevent this cycle, have both transactions lock course 10 before course 20.
 
 ## Example
 
-SQLite has no row locks, so this program simulates the deadlock by throwing the error itself. The retry logic is what you would use with a real database. MySQL reports a deadlock with SQLSTATE `40001`, PostgreSQL with `40P01`.
+SQLite allows one writer at a time. This example runs two requests in order to test the seat rule. The timeline above shows the wait that can happen with row locks.
 
-```php title="retry.php"
+```php title="last-seat.php"
 <?php
 
 declare(strict_types=1);
 
-function transactionWithRetry(PDO $db, callable $work, int $attempts = 3): void
+$db = new PDO('sqlite::memory:');
+$db->exec('PRAGMA foreign_keys = ON');
+$db->exec(<<<'SQL'
+    CREATE TABLE courses (
+        id INTEGER PRIMARY KEY,
+        seats_left INTEGER NOT NULL CHECK (seats_left >= 0)
+    );
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL,
+        course_id INTEGER NOT NULL REFERENCES courses (id),
+        PRIMARY KEY (student_id, course_id)
+    );
+    INSERT INTO courses VALUES (10, 1);
+    SQL);
+
+function enroll(PDO $db, int $studentId): bool
 {
-    for ($attempt = 1; ; $attempt++) {
-        $db->beginTransaction();
-        try {
-            $work($attempt);
-            $db->commit();
-            return;
-        } catch (PDOException $error) {
+    $db->beginTransaction();
+    try {
+        $claimed = $db->exec(<<<'SQL'
+            UPDATE courses SET seats_left = seats_left - 1
+            WHERE id = 10 AND seats_left > 0
+            SQL);
+
+        if ($claimed !== 1) {
             $db->rollBack();
-            $deadlock = in_array($error->errorInfo[0] ?? '', ['40001', '40P01'], true);
-            if (!$deadlock || $attempt === $attempts) {
-                throw $error;
-            }
-            echo "Attempt {$attempt}: deadlock, trying again\n";
+            return false;
         }
+
+        $db->prepare('INSERT INTO enrollments VALUES (?, 10)')->execute([$studentId]);
+        $db->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $error;
     }
 }
 
-$db = new PDO('sqlite::memory:');
-$db->exec('CREATE TABLE tours (id INTEGER PRIMARY KEY, seats_left INTEGER NOT NULL)');
-$db->exec('INSERT INTO tours VALUES (7, 4)');
-
-transactionWithRetry($db, function (int $attempt) use ($db): void {
-    $db->exec('UPDATE tours SET seats_left = seats_left - 1 WHERE id = 7');
-    if ($attempt === 1) {
-        $error = new PDOException('Simulated deadlock');
-        $error->errorInfo = ['40001', 1213, 'Deadlock found'];
-        throw $error;
-    }
-    echo "Attempt {$attempt}: booked\n";
-});
-
-echo 'Seats left: ', $db->query('SELECT seats_left FROM tours WHERE id = 7')->fetchColumn(), "\n";
+foreach ([1 => 'Lina', 2 => 'Omar'] as $id => $name) {
+    echo "$name: ", enroll($db, $id) ? 'enrolled' : 'no seat', "\n";
+}
+echo 'Seats left: ', $db->query('SELECT seats_left FROM courses WHERE id = 10')->fetchColumn(), "\n";
+echo 'Enrollments: ', $db->query('SELECT COUNT(*) FROM enrollments')->fetchColumn(), "\n";
 ```
 
 ```text title="Output"
-Attempt 1: deadlock, trying again
-Attempt 2: booked
-Seats left: 3
+Lina: enrolled
+Omar: no seat
+Seats left: 0
+Enrollments: 1
 ```
 
-One seat is gone, not two, because the first attempt was rolled back before the second began.
+Omar's update finds no available seat, so his request never inserts a row. If Lina's insert had failed, rolling back would have returned the seat too.
 
 ## Trade-offs
 
-- Locks keep data correct, but everyone who needs the same row has to queue.
-- For a simple counter, one conditional statement is enough: `UPDATE tours SET seats_left = seats_left - 1 WHERE id = 7 AND seats_left > 0`. Then check that it changed one row.
-- When conflicts are rare, you can use a version column instead of a lock, and refuse the save if the version has changed. This is **optimistic locking**.
+- A conditional update fits a simple rule. A locking read gives you time to make a more complex decision, but other writers may wait longer.
+- When conflicts are rare, **optimistic locking** is another option. Read a version number and update only if it still matches. Increment the version on success. If nothing changes, reread and decide again.
 
 ## Common mistakes
 
-- **Using `FOR UPDATE` outside a transaction.** With autocommit, the lock is gone as soon as the statement ends.
-- **Retrying only the failed statement.** The database undid the whole transaction, so all of it must run again.
-- **Filtering on a column without an index.** InnoDB locks the rows it scans, so a small update can block much of the table.
+- **Holding a lock while a user decides.** Ask for confirmation first. Keep the transaction short.
+- **Retrying only the last statement.** After a deadlock, restart the whole transaction, including its reads. Limit retries and report the failure if conflicts persist.
+- **Retrying every error.** PostgreSQL signals deadlock with `40P01` and serialization failure with `40001`. InnoDB reports deadlock as error `1213` with SQLSTATE `40001`. A full course is a normal result.
 
 ## Quick recall
 
-<Recall q="What causes a deadlock?">
+<Recall q="Both students saw one seat. What gives Lina the right to enroll?">
 
-Two transactions each hold a lock that the other needs, usually because they took the same locks in a different order.
-
-</Recall>
-
-<Recall q="Two requests read that one seat is left. How does FOR UPDATE prevent a double booking?">
-
-The first request locks the row. The second waits until the first commits, then reads the new value, 0.
+Her conditional update changed one row. Seeing a seat on the screen didn't reserve it.
 
 </Recall>
 
-<Recall q="How should your code react to a deadlock error?">
+<Recall q="Omar waits for Lina to finish. Is that a deadlock?">
 
-Run the whole transaction again, a limited number of times. It is a normal event, not a sign of damaged data.
+No. Lina can still finish. A deadlock requires a cycle of transactions waiting for each other.
+
+</Recall>
+
+<Recall q="How can two transfers between courses 10 and 20 avoid locking them in opposite orders?">
+
+Both lock the smaller course ID first, even when the students are moving in opposite directions.
+
+</Recall>
+
+<Recall q="What should you retry when the database aborts a transaction after a deadlock?">
+
+Retry the whole transaction with a fresh read of availability. The other transaction may have taken the last seat.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Partitioning
-description: Splitting one large table into smaller pieces inside the same database.
+description: See how a database routes tickets into monthly partitions and skips months a query cannot match.
 icon: CalendarRange
 level: advanced
 related:
@@ -11,117 +11,138 @@ related:
 
 ## In one line
 
-Partitioning stores one logical table as several smaller ones, split by a column such as the date, while your queries still use a single name.
+Partitioning gives the app **one table to query** while the database stores groups of rows in separate pieces called **partitions**.
 
 ## Why it matters
 
-A greenhouse saves a temperature reading every second from each of 50 sensors. That is over 4 million rows a day, and only the last three months matter.
+A help desk keeps years of tickets. Most reports ask about one month. The team also archives whole months of old tickets.
 
-Each night a job deletes one old day. The `DELETE` removes 4 million rows one by one, updates every index and slows the inserts down. If each month were its own partition, removing a month would be one fast `DROP`.
+Imagine a filing cabinet with one drawer per month. To find February's tickets, open February's drawer. To find all open tickets, you may need to check every drawer.
 
 ## How it works
 
-You choose a **partition key** and a way to split:
+### Pick the rule that places a row
 
-- **Range:** by intervals, such as one partition per month. This is the most common.
-- **List:** by named values, such as country.
-- **Hash:** spread evenly by a computed value.
+The **partition key** is the value the database uses to choose where a row belongs.
 
-In PostgreSQL, monthly partitions look like this:
+| Rule | How it groups rows | Example |
+| --- | --- | --- |
+| Range | Values between two boundaries | One month of `created_at` |
+| List | Named values | A group of support regions |
+| Hash | A calculation on the key chooses a group | Spread customer IDs across a fixed number of groups |
+
+The help desk picks **range** because both reports and archiving work by month. In PostgreSQL, the parent table defines the rule and each partition defines its boundaries.
 
 ```sql
-CREATE TABLE readings (
-    sensor_id BIGINT NOT NULL,
-    taken_at DATE NOT NULL,
-    celsius NUMERIC NOT NULL
-) PARTITION BY RANGE (taken_at);
+CREATE TABLE tickets (
+    id BIGINT NOT NULL,
+    customer_id BIGINT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    status TEXT NOT NULL,
+    PRIMARY KEY (id, created_at)
+) PARTITION BY RANGE (created_at);
 
-CREATE TABLE readings_2026_01 PARTITION OF readings
+CREATE TABLE tickets_jan PARTITION OF tickets
     FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
 
-DROP TABLE readings_2026_01; -- removes the whole month
+CREATE TABLE tickets_feb PARTITION OF tickets
+    FOR VALUES FROM ('2026-02-01') TO ('2026-03-01');
 ```
 
-MySQL lists the partitions inside `CREATE TABLE` and removes one with `ALTER TABLE readings DROP PARTITION p2026_01`.
+Each range **includes the start and excludes the end**. A ticket created at midnight on February 1 goes into February. The app inserts into `tickets`, and the database routes the row.
 
-When a query filters on the partition key, the database skips the partitions that can't match. This is **partition pruning**. A query without that filter has to visit all of them.
+### Work out which pieces a query can skip
+
+```sql
+SELECT COUNT(*) FROM tickets
+WHERE created_at >= '2026-02-01'
+  AND created_at <  '2026-03-01'
+  AND customer_id = 42;
+```
+
+**Partition pruning** means skipping partitions the database can prove contain no matching rows. Here the date range rules out January. An [index](/databases/performance/indexes) on `customer_id` can then help find customer 42 inside February.
+
+Remove the date conditions and customer 42 could have tickets in either month. Check the [execution plan](/databases/performance/execution-plans) to see which partitions the database actually visits.
 
 ## Example
 
-SQLite has no partitioning, so this program simulates it with one table per month. A real database does the routing for you.
+This PHP **simulation** uses arrays for the two drawers. It shows the choice of partitions, without setting up a database server or measuring query speed.
 
-```php title="partitions.php"
+```php title="ticket-months.php"
 <?php
 
 declare(strict_types=1);
 
-$db = new PDO('sqlite::memory:');
-$months = ['2026_01', '2026_02', '2026_03'];
-foreach ($months as $month) {
-    $db->exec("CREATE TABLE readings_{$month} (taken_at TEXT NOT NULL, celsius INTEGER NOT NULL)");
+$months = [];
+foreach ([
+    [1, 42, '2026-01-31'],
+    [2, 42, '2026-02-01'],
+    [3, 17, '2026-02-09'],
+    [4, 42, '2026-02-28'],
+] as [$id, $customer, $date]) {
+    $month = substr($date, 0, 7);
+    $months[$month][$id] = $customer;
 }
 
-// Routing: the date decides which table gets the row.
-$readings = [['2026-01-15', 18], ['2026-02-03', 19], ['2026-02-20', 21], ['2026-03-08', 23]];
-foreach ($readings as [$date, $celsius]) {
-    $month = str_replace('-', '_', substr($date, 0, 7));
-    $db->prepare("INSERT INTO readings_{$month} VALUES (?, ?)")->execute([$date, $celsius]);
-}
-
-$count = function (array $months) use ($db): string {
-    $rows = 0;
-    foreach ($months as $month) {
-        $rows += $db->query("SELECT COUNT(*) FROM readings_{$month}")->fetchColumn();
+function findTickets(array $months, int $customer, ?string $month): void
+{
+    $selected = $month === null ? $months : [$month => $months[$month]];
+    $matches = [];
+    foreach ($selected as $tickets) {
+        foreach ($tickets as $id => $owner) {
+            if ($owner === $customer) {
+                $matches[] = $id;
+            }
+        }
     }
+    echo 'Months checked: ', count($selected), ' | Tickets: ', implode(', ', $matches), "\n";
+}
 
-    return "{$rows} rows from " . count($months) . " table(s)\n";
-};
-
-echo 'February only: ', $count(['2026_02']);
-echo 'No date filter: ', $count($months);
-
-$db->exec('DROP TABLE readings_2026_01');
-echo 'After dropping January: ', $count(['2026_02', '2026_03']);
+findTickets($months, 42, '2026-02');
+findTickets($months, 42, null);
 ```
 
 ```text title="Output"
-February only: 2 rows from 1 table(s)
-No date filter: 4 rows from 3 table(s)
-After dropping January: 3 rows from 2 table(s)
+Months checked: 1 | Tickets: 2, 4
+Months checked: 2 | Tickets: 1, 2, 4
 ```
+
+The first search skips January entirely. It still checks ownership inside February, which is why ticket 3 stays out of the results.
 
 ## Trade-offs
 
-- Removing old data becomes cheap, and queries on recent data touch less.
-- Queries that don't filter on the partition key gain nothing and can get slower.
-- Every primary or unique key must include the partition column, in both MySQL and PostgreSQL. A unique `id` alone is no longer possible.
-- In MySQL, partitioned InnoDB tables can't have foreign keys or be referenced by them.
-- Someone has to create next month's partition in time.
-
-Don't partition a table that is only slow because it lacks an index.
+- **Archiving.** PostgreSQL can detach a whole month and keep it as a separate table. Dropping the partition deletes its data. Both operations can require locks.
+- **Uniqueness.** A primary or unique key on this PostgreSQL parent must include `created_at`. The pair `(id, created_at)` allows the same ID at two different times. Check whether your app needs globally unique IDs.
+- **Portability.** Rules differ by database. For example, MySQL 8.4 partitioned InnoDB tables cannot have foreign keys or be referenced by them.
 
 ## Common mistakes
 
-- **Choosing a key that queries don't filter on.** Pruning then never happens.
-- **Making too many partitions.** One per day for ten years is over 3,600, and planning each query gets slower.
-- **Forgetting to create new partitions.** An insert with no matching partition fails. Automate it.
+- **Partitioning before measuring.** If most queries ask for one customer across all dates, try a customer index first.
+- **Creating too many pieces.** Daily partitions add planning and maintenance work. Choose a size that matches your queries and retention policy.
+- **Missing the next month.** With only the two partitions above, a March insert fails. Create upcoming partitions in advance or plan for a default partition.
 
 ## Quick recall
 
-<Recall q="What is partition pruning?">
+<Recall q="Which partition takes a ticket created at midnight on February 1?">
 
-The database skips partitions that can't contain matching rows, because the query filters on the partition key.
-
-</Recall>
-
-<Recall q="Why is dropping a partition faster than deleting its rows?">
-
-The database removes the whole piece at once, instead of deleting each row and updating the indexes.
+February. January's upper boundary is excluded, and February's lower boundary is included.
 
 </Recall>
 
-<Recall q="A table is partitioned by date. Why can't its primary key be only id?">
+<Recall q="Can a monthly partition rule skip January for a query that only asks for open tickets?">
 
-Each partition checks uniqueness only for its own rows, so the key must include the partition column.
+No. An open ticket could have been created in January. A date filter can rule that month out.
+
+</Recall>
+
+<Recall q="How can pruning and an index help the same query?">
+
+Pruning chooses the drawers to open. An index helps find the right rows inside those drawers.
+
+</Recall>
+
+<Recall q="Why might the help desk detach an old partition before dropping it?">
+
+Detaching leaves the rows available in a separate table for archiving or checking. Dropping the table removes those rows.
 
 </Recall>

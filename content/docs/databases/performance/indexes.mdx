@@ -1,222 +1,169 @@
 ---
 title: Indexes
-description: A sorted copy of some columns that lets the database jump to the rows it needs instead of reading the whole table.
+description: See how the order of columns in an index helps the database find a customer's tickets and return them in time order.
 icon: TableOfContents
 level: intermediate
 related:
-  - /algorithms/hash-tables
-  - /system-design/caching
+  - /databases/performance/execution-plans
+  - /databases/performance/query-optimization
+  - /databases/performance/pagination
 ---
 
 ## In one line
 
-An index is a separate structure, usually a B-tree, that keeps chosen columns in sorted order with a pointer to each row.
+An index gives the database **a way to find matching rows** without checking every row in a table.
 
 ## Why it matters
 
-A help desk stores 5 million tickets. An agent opens a customer and the app runs:
+A help desk has millions of tickets. An agent wants customer 42's tickets from April 10 onward, oldest first.
 
 ```sql
-SELECT * FROM tickets WHERE customer_id = 42 AND created_at >= '2025-01-01';
+SELECT id, created_at, status
+FROM tickets
+WHERE customer_id = 42 AND created_at >= '2026-04-10 00:00:00'
+ORDER BY created_at;
 ```
 
-Without an index, the database reads all 5 million rows to find a few dozen. That is a full table scan. It takes longer as the table grows, and every agent who opens a customer starts another one. In development, with 200 rows, nobody notices.
-
-With an index on `(customer_id, created_at)`, the database goes to the right spot in a few steps and reads only the matching entries.
+Without a useful index, the database may check every ticket, keep the few that match and sort them. What if it could open customer 42's section at April 10 and read forward?
 
 ## How it works
 
-Most indexes are B-trees, in practice usually a variant called a B+ tree. The entries sit in leaf pages, sorted by the indexed columns. The pages above them say which range of values each child page holds. A page has room for hundreds of entries, so even millions of rows need only three or four levels.
+### Find the starting point
+
+A **B-tree** index keeps entries in order. Think of a book index. Look up a topic, then follow the page numbers to the text. A database uses a tree of pages to find the first relevant entry, then reads nearby entries in order.
+
+```sql
+CREATE INDEX tickets_customer_time
+ON tickets (customer_id, created_at);
+```
+
+This is a **composite index** because it uses more than one column. It groups tickets by customer first, then sorts each customer's entries by time.
+
+| Customer | Created | Ticket | For this query |
+| --- | --- | --- | --- |
+| 42 | Apr 9, 18:30 | 101 | Before the start |
+| 42 | Apr 10, 00:00 | 102 | **Start here** |
+| 42 | Apr 10, 23:59 | 104 | Keep |
+| 42 | Apr 11, 00:00 | 105 | Keep |
+| 43 | Apr 10, 09:00 | 103 | **Stop here** |
+
+Notice that ticket 103 comes after 105. The date order starts over for each customer. That's why the same index works differently for different questions.
+
+### Choose the column order
+
+A **leftmost prefix** is an unbroken sequence of columns from the start of an index. The more of that sequence you can narrow down, the smaller the section you usually need to read.
+
+| What you ask for | How this index helps |
+| --- | --- |
+| All tickets for customer 42 | Their entries are together |
+| Customer 42 since April 10 | Start at the date within that customer's entries |
+| Customer 42 in time order | The entries are already in that order |
+| Everyone since April 10 | The date range starts in a different place for each customer |
+
+For this query, put the exact match first and the range second. Reversing the **index columns** would put all recent tickets together, mixing customers. Reversing the conditions in `WHERE` leaves the index unchanged.
+
+If an index starts with `(customer_id, status, created_at)`, dates restart for every status too. That order suits a query for **one customer's open tickets**. For all statuses, the database may need several searches or an extra sort.
+
+### Decide whether to fetch the row
+
+Imagine the index has two leaf pages. The **root** directs the search to a range of customers. A **leaf** holds the entries for that range. Follow customer 42 to the first matching ticket.
 
 ```mermaid
 flowchart TD
-  root["Root: customers 1 to 500"] --> left["Customers 1 to 250"]
-  root --> right["Customers 251 to 500"]
-  left --> leafA["Leaf: (41, Mar 2), (42, Jan 9)"]
-  left --> leafB["Leaf: (42, Feb 3), (42, Mar 7), (43, Jan 5)"]
-  right --> leafC["Leaf: (251, Jan 2), (252, Feb 8)"]
-  leafA --> leafB
-  leafB --> leafC
-  leafB --> row["Row in the table"]
+  root["Root page"] --> early["Leaf · customers 1–41"]
+  root --> match["Leaf · customers 42–50"]
+  match -->|"First match"| ticket["Ticket 102 in the table"]
 ```
 
-To find a value, the database walks from the root to a leaf. For a range, it then follows the leaves in order until the values no longer match. That is why a B-tree serves `=`, `<`, `>`, `BETWEEN` and `ORDER BY`. A hash index only serves equality.
+The index gives us the ticket's time. To read its `status`, SQLite follows the entry to ticket 102 in the table.
 
-### Column order
-
-An index on several columns sorts by the first column, then by the second within equal values of the first, and so on. A phone book works like this: last name, then first name.
-
-This gives the **leftmost prefix rule**. An index on `(customer_id, status, created_at)` can be searched by a leading part of its columns:
-
-| Condition | How the index helps |
-|---|---|
-| `customer_id = 42` | Search on the first column |
-| `customer_id = 42 AND status = 'open'` | Search on two columns |
-| `customer_id = 42 AND status = 'open' AND created_at >= ...` | Search on all three |
-| `customer_id = 42 AND created_at >= ...` | Search on `customer_id` only, the date is a filter afterwards |
-| `status = 'open'` | No direct search, the first column is missing |
-
-The order of conditions in the `WHERE` clause doesn't matter. The order of columns in the index does.
-
-A range condition ends the search part. Columns after it can still filter entries, but they no longer narrow the range that gets read. So put columns compared with `=` first, and the range column after them.
-
-Some databases can do a skip scan: they search the index once per distinct value of the missing first column. It helps when that column has few values. Don't design for it.
-
-### From index to row
-
-After finding an entry, the database usually fetches the row from the table. If the index holds every column the query needs, it can skip that step. This is a **covering index**. In MySQL's InnoDB, the table itself is a B-tree on the primary key, and other indexes store the primary key as their pointer.
-
-Those fetches explain why the planner sometimes ignores your index. If a condition matches a large part of the table, thousands of separate fetches cost more than one scan. `EXPLAIN` shows the plan it chose.
+A **covering index** contains all the values a particular query needs. If we added `status` as the last index column, SQLite could answer this query from the index alone. In the table below, `id` is the row identifier, which SQLite already stores in the index.
 
 ## Example
 
-This imitates an index on `(customer_id, day)` with a sorted list and a binary search. It counts how many entries each query looks at. The table has 10,000 tickets for 500 customers.
+This SQLite example runs the same query before and after adding the index. Both runs should give the same ticket list. The next lesson shows how to check the [execution plan](/databases/performance/execution-plans) to see what work changed.
 
-```php title="index-search.php"
+```php title="tickets.php"
 <?php
 
 declare(strict_types=1);
 
-final class TicketIndex
-{
-    public int $examined = 0;
+$db = new PDO('sqlite::memory:');
+$db->exec(<<<'SQL'
+    CREATE TABLE tickets (
+        id INTEGER PRIMARY KEY,
+        customer_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        status TEXT NOT NULL
+    );
+    INSERT INTO tickets VALUES
+        (101, 42, '2026-04-09 18:30:00', 'closed'),
+        (102, 42, '2026-04-10 00:00:00', 'open'),
+        (103, 43, '2026-04-10 09:00:00', 'open'),
+        (104, 42, '2026-04-10 23:59:59', 'closed'),
+        (105, 42, '2026-04-11 00:00:00', 'open');
+    SQL);
 
-    /** @var list<array{int, int, int}> customer, day, ticket ID */
-    private array $entries = [];
+$sql = <<<'SQL'
+    SELECT id, created_at, status
+    FROM tickets
+    WHERE customer_id = 42 AND created_at >= '2026-04-10 00:00:00'
+    ORDER BY created_at
+    SQL;
 
-    /** @param array<int, array{customer: int, day: int}> $tickets */
-    public function __construct(array $tickets)
-    {
-        foreach ($tickets as $id => $ticket) {
-            $this->entries[] = [$ticket['customer'], $ticket['day'], $id];
-        }
-        sort($this->entries);
-    }
+$before = $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
+$db->exec('CREATE INDEX tickets_customer_time ON tickets (customer_id, created_at)');
+$after = $db->query($sql)->fetchAll(PDO::FETCH_ASSOC);
 
-    /** @return list<int> Uses both columns: search, then read until the customer changes. */
-    public function forCustomerSince(int $customer, int $day): array
-    {
-        $this->examined = 0;
-        $ids = [];
-        for ($i = $this->firstAtOrAfter([$customer, $day, 0]); $i < count($this->entries); $i++) {
-            $this->examined++;
-            if ($this->entries[$i][0] !== $customer) {
-                break;
-            }
-            $ids[] = $this->entries[$i][2];
-        }
-
-        return $ids;
-    }
-
-    /** @return list<int> Skips the first column, so every entry must be read. */
-    public function onDay(int $day): array
-    {
-        $this->examined = 0;
-        $ids = [];
-        foreach ($this->entries as [, $entryDay, $id]) {
-            $this->examined++;
-            if ($entryDay === $day) {
-                $ids[] = $id;
-            }
-        }
-
-        return $ids;
-    }
-
-    /** @param array{int, int, int} $key */
-    private function firstAtOrAfter(array $key): int
-    {
-        $low = 0;
-        $high = count($this->entries);
-        while ($low < $high) {
-            $this->examined++;
-            $middle = intdiv($low + $high, 2);
-            if ($this->entries[$middle] < $key) {
-                $low = $middle + 1;
-            } else {
-                $high = $middle;
-            }
-        }
-
-        return $low;
-    }
+echo 'Same rows? ', $before === $after ? 'yes' : 'no', "\n";
+foreach ($after as $ticket) {
+    echo implode(' | ', $ticket), "\n";
 }
-
-$tickets = [];
-for ($id = 1; $id <= 10_000; $id++) {
-    $tickets[$id] = ['customer' => $id % 500, 'day' => intdiv($id, 50)];
-}
-
-$scanned = 0;
-$found = 0;
-foreach ($tickets as $ticket) {
-    $scanned++;
-    if ($ticket['customer'] === 42 && $ticket['day'] >= 100) {
-        $found++;
-    }
-}
-echo "Table scan: {$found} found, {$scanned} rows examined\n";
-
-$index = new TicketIndex($tickets);
-$found = count($index->forCustomerSince(42, 100));
-echo "Customer and day: {$found} found, {$index->examined} entries examined\n";
-
-$found = count($index->onDay(100));
-echo "Day only: {$found} found, {$index->examined} entries examined\n";
 ```
 
 ```text title="Output"
-Table scan: 10 found, 10000 rows examined
-Customer and day: 10 found, 24 entries examined
-Day only: 50 found, 10000 entries examined
+Same rows? yes
+102 | 2026-04-10 00:00:00 | open
+104 | 2026-04-10 23:59:59 | closed
+105 | 2026-04-11 00:00:00 | open
 ```
 
-The last query gets nothing from the sort order, because `day` is only sorted within each customer.
+Ticket 101 is too early. Ticket 103 belongs to another customer. Ticket 105 qualifies because the query has no end date.
 
 ## Trade-offs
 
-- **Faster reads, slower writes.** Every insert and delete updates each index. An update touches the indexes on the changed columns, and in PostgreSQL often the others too.
-- **Disk and memory.** Indexes take space, and work best when their busy pages fit in memory.
-- **One wide index or several narrow ones.** An index on `(a, b)` also serves queries on `a`, so a separate index on `a` is usually redundant. It doesn't serve queries on `b` alone.
-- **Building one on a live table.** This can block writes. PostgreSQL has `CREATE INDEX CONCURRENTLY`, and InnoDB can build most indexes online.
+- An index can save work on reads. It also takes disk space, and writes must maintain its entries.
+- A wider index can cover more queries but costs more to store. Add columns for a measured need.
+- When most tickets match, scanning the table may cost less than looking up many rows individually.
 
 ## Common mistakes
 
-- **Wrapping the column in a function.** `WHERE DATE(created_at) = '2025-03-01'` can't search an index on `created_at`. Write a range instead: from March 1 up to, but not including, March 2. Or index the expression, if your database supports that.
-- **A wildcard at the start.** `LIKE '%smith'` has no known beginning to search for. `LIKE 'smith%'` does, though PostgreSQL needs a suitable operator class or the C collation for it.
-- **Indexing every column separately.** One composite index that fits the query normally beats three single ones that the database has to combine.
-- **Forgetting foreign keys.** PostgreSQL doesn't index the referencing column for you. Joins and deletes on the parent table then scan the child table. InnoDB does create that index.
-- **Guessing.** Run `EXPLAIN` on data of realistic size. On a tiny table the planner prefers a scan, and that is correct.
+- **Choosing an index from a column name alone.** Look at the filters and the requested order together.
+- **Assuming the second column is useless on its own.** Some databases can try a separate search for each leading value. This is called a *skip scan*. Check the plan before relying on it.
+- **Dropping `ORDER BY` because the index is sorted.** Only `ORDER BY` requests a result order. Add a unique tie-breaker such as `id` when [paging through results](/databases/performance/pagination).
 
 ## Quick recall
 
-<Recall q="An index covers (customer_id, status, created_at). Which queries can search it directly?">
+<Recall q="Why does ticket 103 follow ticket 105 in the index?">
 
-Those that filter on a leftmost part: `customer_id`, or `customer_id` and `status`, or all three. A filter on `status` or `created_at` alone can't.
-
-</Recall>
-
-<Recall q="Why put equality columns before the range column in an index?">
-
-A range ends the part of the index that narrows the search. Any columns after it only filter the entries that were already read.
+Customer ID comes first. All of customer 42's entries appear before customer 43's, whatever their dates.
 
 </Recall>
 
-<Recall q="What is a covering index?">
+<Recall q="Which index would you test for a daily report across all customers?">
 
-One that contains every column the query needs. The database can answer from the index and doesn't have to fetch the rows.
-
-</Recall>
-
-<Recall q="Why might the database ignore an index that matches the query?">
-
-The condition matches too many rows. Fetching them one by one costs more than reading the table in one pass.
+One starting with `created_at`. That puts the day's entries together across customers.
 
 </Recall>
 
-<Recall q="What do you pay for each extra index?">
+<Recall q="An index on customer and time covers a query. You add status to SELECT. What changes?">
 
-Slower writes, because the index must be kept up to date, plus disk space and memory.
+If the index lacks `status`, the database must fetch that value elsewhere. The index can still help locate the rows.
+
+</Recall>
+
+<Recall q="Why might a database choose a scan when an index exists?">
+
+On a small table or when most rows match, reading the table directly can be cheaper.
 
 </Recall>

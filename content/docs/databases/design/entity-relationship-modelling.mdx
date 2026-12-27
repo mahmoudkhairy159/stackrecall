@@ -1,142 +1,163 @@
 ---
 title: Entity-Relationship Modelling
-description: Listing the things a system stores and how they connect, before you create any table.
+description: Turn a description of a school into a diagram, then use the diagram to decide which tables and columns you need.
 icon: Network
 level: beginner
 related:
-  - /databases/design/relationships
   - /databases/design/keys
+  - /databases/design/relationships
   - /databases/design/normalization
 ---
 
 ## In one line
 
-An entity-relationship (ER) model names the things you store, their attributes and how they relate, so that the tables follow from it.
+An **entity-relationship model** shows what you need to keep track of, what you know about each thing and how those things connect.
 
 ## Why it matters
 
-A vet clinic starts with one `pets` table that has an `owner_phone` column and a `last_visit` column. Then an owner brings a second pet, and the phone number is stored twice. Then the vet asks for the visit before last, and there is nowhere to find it.
+Lina takes SQL Basics and Web Design. Omar takes SQL Basics too. Maya teaches both courses.
 
-Both problems come from missing entities: the owner and the visit. Moving a box in a sketch takes a minute. Splitting a table that already holds data takes a migration.
+Where should you store Lina's score of 90 in SQL Basics? A single `score` column on Lina's record would leave nowhere for her Web Design score. A single score on SQL Basics would give Omar the same mark.
+
+The score belongs to **one student taking one course**. That gives us a fourth thing to record alongside students, courses and instructors. We'll call it an **enrollment**.
 
 ## How it works
 
-Work through the requirements in this order:
+### Start with the rules
 
-1. **Entities** are the things you must remember, usually nouns: owner, pet, visit. Each becomes a table.
-2. **Attributes** are facts about one entity: a pet's name, a visit's date. Each becomes a column.
-3. **Relationships** are verbs between entities: an owner *has* pets, a pet *makes* visits.
-4. **Cardinality** says how many on each side. Ask it in both directions: how many pets can an owner have, and how many owners can a pet have?
+Suppose each course has exactly one instructor. Students can take many courses, and a course can have many students. A student can enroll in the same course only once. The school records a score when grading is complete.
+
+| Term | Question to ask | In this school |
+| --- | --- | --- |
+| Entity | What do we track? | A student or a course |
+| Attribute | What fact describes one of them? | A student's email |
+| Relationship | How do they connect? | A student takes a course |
+| Cardinality | How many can be linked? | A course can have many students |
+| Optionality | Can there be none? | A new course can have no students yet |
+
+### Draw the connections
+
+An entity-relationship diagram, or **ERD**, makes those rules visible. Read each line in both directions. The marks beside a box tell you how many of that thing can match one item at the other end.
 
 ```mermaid
 erDiagram
-  OWNER ||--o{ PET : has
-  PET ||--o{ VISIT : makes
-  OWNER {
-    int id
-    string name
-    string phone
-  }
-  PET {
-    int id
-    int owner_id
-    string name
-  }
-  VISIT {
-    int id
-    int pet_id
-    date visited_on
-    string reason
-  }
+  INSTRUCTOR ||..o{ COURSE : teaches
+  COURSE ||--o{ ENROLLMENT : has
+  STUDENT ||--o{ ENROLLMENT : makes
 ```
 
-`||` means exactly one, and `o{` means zero or more. So one owner has any number of pets, and each pet has one owner.
+- `||` means **exactly one**. Each enrollment belongs to one student and one course.
+- `o{` means **zero or many**. A student can have no enrollments yet, or several.
+- The **solid lines** show that the student ID and course ID identify an enrollment together. The **dotted line** shows that a course has its own ID, independent of its instructor.
+
+### Give each table a job
+
+Finish the sentence **"One row represents ..."** before choosing columns. An `id` identifies a row. A column such as `instructor_id` points to that row from another table.
+
+| One row represents | Columns to store |
+| --- | --- |
+| One instructor | `id`, `name` |
+| One course | `id`, `title`, `instructor_id` |
+| One student | `id`, `name`, `email` |
+| One enrollment | `student_id`, `course_id`, `score` |
 
 ## Example
 
-The diagram turned into tables. The "many" side of each relationship holds the ID of the "one" side.
+The program builds the four tables in SQLite. It starts the report from `enrollments` because the school wants **one line per enrollment**. Each `JOIN` follows an ID to find a readable name.
 
-```php title="clinic.php"
+```php title="school.php"
 <?php
 
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE owners (
+    CREATE TABLE instructors (
         id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        phone TEXT NOT NULL
-    );
-    CREATE TABLE pets (
-        id INTEGER PRIMARY KEY,
-        owner_id INTEGER NOT NULL REFERENCES owners (id),
         name TEXT NOT NULL
     );
-    CREATE TABLE visits (
+    CREATE TABLE courses (
         id INTEGER PRIMARY KEY,
-        pet_id INTEGER NOT NULL REFERENCES pets (id),
-        visited_on TEXT NOT NULL,
-        reason TEXT NOT NULL
+        title TEXT NOT NULL,
+        instructor_id INTEGER NOT NULL REFERENCES instructors(id)
     );
-    INSERT INTO owners VALUES (1, 'Lena', '555-0101');
-    INSERT INTO pets VALUES (1, 1, 'Biscuit'), (2, 1, 'Olive');
-    INSERT INTO visits VALUES
-        (1, 1, '2026-01-12', 'vaccination'),
-        (2, 1, '2026-03-02', 'limping'),
-        (3, 2, '2026-03-02', 'check-up');
+    CREATE TABLE students (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL REFERENCES students(id),
+        course_id INTEGER NOT NULL REFERENCES courses(id),
+        score INTEGER CHECK (score BETWEEN 0 AND 100),
+        PRIMARY KEY (student_id, course_id)
+    ) STRICT;
+
+    INSERT INTO instructors VALUES (7, 'Maya');
+    INSERT INTO courses VALUES (10, 'SQL Basics', 7), (20, 'Web Design', 7);
+    INSERT INTO students VALUES
+        (1, 'Lina', 'lina@example.com'),
+        (2, 'Omar', 'omar@example.com');
+    INSERT INTO enrollments VALUES (1, 10, 90), (1, 20, NULL), (2, 10, 75);
     SQL);
 
-$visits = $db->query(<<<'SQL'
-    SELECT visits.visited_on, pets.name AS pet, visits.reason, owners.phone
-    FROM visits
-    JOIN pets ON pets.id = visits.pet_id
-    JOIN owners ON owners.id = pets.owner_id
-    ORDER BY visits.id
+$report = $db->query(<<<'SQL'
+    SELECT s.name AS student, c.title, i.name AS teacher,
+           COALESCE(e.score, 'Pending') AS score
+    FROM enrollments AS e
+    JOIN students AS s ON s.id = e.student_id
+    JOIN courses AS c ON c.id = e.course_id
+    JOIN instructors AS i ON i.id = c.instructor_id
+    ORDER BY s.id, c.id
     SQL);
 
-foreach ($visits->fetchAll(PDO::FETCH_ASSOC) as $visit) {
-    echo implode(' | ', $visit), "\n";
+foreach ($report->fetchAll(PDO::FETCH_NUM) as $row) {
+    echo implode(' | ', $row), "\n";
 }
 ```
 
 ```text title="Output"
-2026-01-12 | Biscuit | vaccination | 555-0101
-2026-03-02 | Biscuit | limping | 555-0101
-2026-03-02 | Olive | check-up | 555-0101
+Lina | SQL Basics | Maya | 90
+Lina | Web Design | Maya | Pending
+Omar | SQL Basics | Maya | 75
 ```
 
-The phone number is stored once, and every visit is kept.
+The school stores Maya's name once. It appears three times in the report because three enrollments lead back to her. `COALESCE` displays "Pending" for a missing score and leaves a real score of zero alone.
 
 ## Trade-offs
 
-- A model takes time before you see working software, but it is the cheapest place to find a missing entity.
-- Model what the current requirements need. Entities added "for later" become tables that nobody fills.
-- For two or three obvious tables, a list on paper is enough.
+- A sketch makes a wrong assumption cheap to fix. If two instructors can share a course, replace `courses.instructor_id` with a table of course and instructor pairs.
+- Model the history you need. If students can retake a course every term, record which offering they took. The student and course alone no longer identify an attempt.
 
 ## Common mistakes
 
-- **Storing a thing as a column.** If it has facts of its own or can occur more than once, like a visit, it is an entity.
-- **Asking about cardinality in one direction only.** If a pet can have two owners, `owner_id` on `pets` is wrong and you need a third table.
-- **Modelling screens.** A form that shows an owner and a pet together is still two entities.
+- **Copying the screen layout.** A report can combine four tables. Storing the whole report would repeat student and instructor details.
+- **Counting in one direction.** Ask both how many students a course can have and how many courses a student can take.
+- **Treating today's records as a rule.** Both courses happen to have the same teacher. The model still allows another instructor tomorrow.
 
 ## Quick recall
 
-<Recall q="How do you decide whether something is an entity or an attribute?">
+<Recall q="Why are there three enrollments for only two students?">
 
-If it has its own facts, or can occur many times for one parent, it is an entity. A single fact about something else is an attribute.
-
-</Recall>
-
-<Recall q="Which two questions give you the cardinality between pets and owners?">
-
-How many pets can one owner have, and how many owners can one pet have?
+Lina takes two courses and Omar takes one. Each pairing gets its own row.
 
 </Recall>
 
-<Recall q="In a one-to-many relationship, which table holds the foreign key?">
+<Recall q="Can the school add a course before any students sign up?">
 
-The table on the "many" side. Each pet row stores one `owner_id`.
+Yes. It needs an instructor, but it can start with zero enrollments.
+
+</Recall>
+
+<Recall q="Where does the score of 90 belong?">
+
+On the enrollment that connects Lina to SQL Basics. It describes that particular pairing.
+
+</Recall>
+
+<Recall q="What question would expose a problem with a single instructor_id on courses?">
+
+Can two teachers teach the same course together? If so, one column cannot represent all the assignments.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Constraints
-description: Rules in the table definition that make the database refuse invalid data.
+description: Prevent duplicate enrollments, missing IDs and out-of-range scores with rules on the tables.
 icon: ShieldCheck
 level: beginner
 related:
@@ -11,109 +11,135 @@ related:
 
 ## In one line
 
-A constraint is a rule the database checks on every write, whichever program does the writing.
+A **constraint** is a rule you put on a table so the database can reject changes that break it.
 
 ## Why it matters
 
-A hotel app checks in PHP that check-out is after check-in. Then an import script writes straight to the table, and a booking appears with minus three nights. The invoice is negative.
+Lina clicks **Enroll** twice. Both requests check whether she's in SQL Basics before either saves her place. If each request saves a row, Lina appears on the class list twice.
 
-Validation in the app only covers the path through the app. It also has a gap: two requests can both check that a booking code is free, and then both save it. A `UNIQUE` constraint closes that gap, because the database allows only one.
+Make the student and course IDs a [composite primary key](/databases/design/keys). The database can now store the pair `(1, 10)` only once. That protects the class list even when two requests arrive together or an import bypasses the form.
 
 ## How it works
 
-| Constraint | What it refuses |
-|---|---|
-| `NOT NULL` | A missing value |
-| `UNIQUE` | A value that another row already has |
-| `PRIMARY KEY` | A duplicate or missing row identifier |
-| `FOREIGN KEY` | A reference to a row that doesn't exist |
-| `CHECK` | A row for which your condition is false |
+Start with the rule in everyday words. Then choose the constraint that can enforce it.
 
-A `CHECK` only fails when its condition is **false**. With a null value the result is unknown, and the row passes. Add `NOT NULL` when the value is required.
+| Rule | Constraint | What it stops |
+| --- | --- | --- |
+| Every student needs an email | `NOT NULL` | An email set to `NULL` |
+| Students can't share an email | `UNIQUE` | A second student with Lina's email |
+| A student can enroll once per course | `PRIMARY KEY` on both IDs | The same pair twice |
+| Both the student and course must exist | `FOREIGN KEY` on each ID | An enrollment for an unknown course |
+| A score must be in range | `CHECK` | A score of 101 |
 
-Keep validating in the app as well. The app gives a friendly message next to the right field. The constraint is the guarantee.
+### Why a missing score can pass
+
+`CHECK (score BETWEEN 0 AND 100)` rejects a row only when the condition is **false**.
+
+| Score | Result of the check | Meaning |
+| --- | --- | --- |
+| `0` | True | Graded, with zero points |
+| `NULL` | Unknown | Accepted, still waiting for a grade |
+| `101` | False | Rejected, above the maximum |
+
+If you omit a column from an insert, the database uses its default. With no default here, an omitted score becomes `NULL`. Add `NOT NULL` only if a score is required at enrollment.
 
 ## Example
 
-Every row below breaks one rule, except the first.
+Lina is student 1 and Omar is student 2. Try predicting which rows will be saved. The example enables foreign keys on this connection and uses a `STRICT` table so the score must be a whole number or `NULL`.
 
-```php title="bookings.php"
+```php title="enrollments.php"
 <?php
 
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE rooms (id INTEGER PRIMARY KEY);
-    CREATE TABLE bookings (
-        code TEXT NOT NULL UNIQUE,
-        room_id INTEGER NOT NULL REFERENCES rooms (id),
-        check_in TEXT NOT NULL,
-        check_out TEXT NOT NULL,
-        CHECK (check_out > check_in)
+    CREATE TABLE students (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE
     );
-    INSERT INTO rooms VALUES (12);
+    CREATE TABLE courses (
+        id INTEGER PRIMARY KEY,
+        title TEXT NOT NULL
+    );
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL REFERENCES students (id),
+        course_id INTEGER NOT NULL REFERENCES courses (id),
+        score INTEGER CHECK (score BETWEEN 0 AND 100),
+        PRIMARY KEY (student_id, course_id)
+    ) STRICT;
+
+    INSERT INTO students VALUES
+        (1, 'Lina', 'lina@example.com'),
+        (2, 'Omar', 'omar@example.com');
+    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
     SQL);
 
-$bookings = [
-    'valid' => ['A1', 12, '2026-05-01', '2026-05-04'],
-    'same code' => ['A1', 12, '2026-06-01', '2026-06-02'],
-    'unknown room' => ['A2', 99, '2026-05-01', '2026-05-04'],
-    'no check-out' => ['A3', 12, '2026-05-01', null],
-    'dates reversed' => ['A4', 12, '2026-05-04', '2026-05-01'],
+$attempts = [
+    'Lina in SQL Basics'       => [1, 10, 90],
+    'Lina in Web Design'       => [1, 20, null],
+    'Omar in SQL Basics'       => [2, 10, 75],
+    'Lina in SQL Basics again' => [1, 10, 95],
+    'Unknown course'           => [2, 99, null],
+    'Missing student ID'       => [null, 20, null],
+    'Score above 100'          => [2, 20, 101],
 ];
-$insert = $db->prepare('INSERT INTO bookings VALUES (?, ?, ?, ?)');
+$insert = $db->prepare('INSERT INTO enrollments VALUES (?, ?, ?)');
 
-foreach ($bookings as $case => $booking) {
+foreach ($attempts as $label => $row) {
     try {
-        $insert->execute($booking);
-        echo "{$case}: saved\n";
-    } catch (PDOException) {
-        echo "{$case}: refused\n";
+        $insert->execute($row);
+        echo "$label: saved\n";
+    } catch (PDOException $error) {
+        if ($error->getCode() !== '23000') {
+            throw $error; // Only handle constraint violations here.
+        }
+        echo "$label: rejected\n";
     }
 }
 ```
 
 ```text title="Output"
-valid: saved
-same code: refused
-unknown room: refused
-no check-out: refused
-dates reversed: refused
+Lina in SQL Basics: saved
+Lina in Web Design: saved
+Omar in SQL Basics: saved
+Lina in SQL Basics again: rejected
+Unknown course: rejected
+Missing student ID: rejected
+Score above 100: rejected
 ```
 
-In a real table, give the date columns the type `DATE`. SQLite has no date type, so the example compares text in year-month-day order.
+Lina can take two courses. Omar can take SQL Basics too. Only the **pair** must be unique. Changing Lina's score from 90 to 95 calls for an `UPDATE` on her existing row.
 
 ## Trade-offs
 
-- Each check adds a little work to every write. Bad data usually costs far more.
-- Changing a rule needs a migration, and adding one fails if existing rows break it. Clean the data first.
-- A `CHECK` sees one row. "No overlapping bookings for a room" needs more, such as an exclusion constraint in PostgreSQL, or a lock.
-- Leave rules that change often, such as a discount limit, in the app.
+- Forms can explain mistakes before submission. Constraints protect the same data when a script or another app writes it.
+- A `CHECK` can test one row's score. A course limit of 30 students depends on other rows too. Enforce that limit with a [transaction](/databases/transactions/transactions-and-acid) that accounts for simultaneous sign-ups.
 
 ## Common mistakes
 
-- **Relying on a check before the insert.** Another request can save the same value in between. Add `UNIQUE` and handle the error.
-- **Expecting `UNIQUE` to stop several nulls.** MySQL, PostgreSQL and SQLite all allow many null values in a unique column by default.
-- **Showing the database error to the user.** Catch it and say what to fix.
+- **Using `UNIQUE` alone for a required email.** On its own, it would allow multiple `NULL` values in this database. Pair it with `NOT NULL` to require a value.
+- **Confusing an empty string with `NULL`.** The string `''` passes `NOT NULL`. Validate the email format separately.
+- **Making each ID unique on its own.** That would limit Lina to one course and each course to one student.
 
 ## Quick recall
 
-<Recall q="The app already validates. Why add constraints too?">
+<Recall q="Why can two requests both pass a duplicate check in the app?">
 
-Imports, scripts and simultaneous requests can get past the app. The database checks every write.
-
-</Recall>
-
-<Recall q="A column has CHECK (age >= 18) and allows null. Does a null age pass?">
-
-Yes. The condition is unknown, not false, and a `CHECK` only refuses false.
+Both can read the class list before either inserts a row. A primary key on the pair prevents both copies from being saved.
 
 </Recall>
 
-<Recall q="Two requests both check that a code is free and then insert it. What prevents a duplicate?">
+<Recall q="Lina has no grade yet. Should you store 0 or NULL?">
 
-A `UNIQUE` constraint. One insert succeeds and the other gets an error.
+`NULL`. A score of 0 means she was graded and earned zero points. The range check accepts both.
+
+</Recall>
+
+<Recall q="What stops an enrollment for course 99 if no such course exists?">
+
+The foreign key on `course_id`. A value of 99 would pass `NOT NULL` but fail the lookup in `courses`.
 
 </Recall>

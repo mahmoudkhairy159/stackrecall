@@ -1,6 +1,6 @@
 {
   "title": "Performance",
-  "description": "Finding slow queries and making them fast.",
+  "description": "Follow a help desk as its ticket history grows, from speeding up one query to splitting data across servers.",
   "pages": [
     "indexes",
     "execution-plans",

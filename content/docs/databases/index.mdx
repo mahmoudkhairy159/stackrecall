@@ -1,6 +1,28 @@
 ---
 title: Databases
-description: How data is stored, found and kept correct.
+description: Design tables, keep changes consistent and find out why a query is slow.
 icon: Database
 template: concept
 ---
+
+### Where should I start?
+
+Choose the problem you want to solve. Open a question to see which lessons cover it.
+
+<Recall q="Where should I store Lina's score for SQL Basics?">
+
+The score describes **one student taking one course**. Store it on the enrollment. Start with [entity-relationship modelling](/databases/design/entity-relationship-modelling), then use [keys](/databases/design/keys) and [constraints](/databases/design/constraints) to prevent duplicate enrollments.
+
+</Recall>
+
+<Recall q="Two students click Enroll. Who gets the last seat?">
+
+Only the request that successfully claims the seat can add an enrollment. Use a [transaction](/databases/transactions/transactions-and-acid) to save both changes together. See [locks and deadlocks](/databases/transactions/locks-and-deadlocks) for what happens to the other request.
+
+</Recall>
+
+<Recall q="Why does finding one customer's tickets get slower as the help desk grows?">
+
+The database may be reading every ticket to find a few matches. Read the [execution plan](/databases/performance/execution-plans), try an [index](/databases/performance/indexes) that matches the search, then [measure the difference](/databases/performance/query-optimization).
+
+</Recall>

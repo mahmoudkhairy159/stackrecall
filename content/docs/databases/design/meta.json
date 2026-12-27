@@ -1,13 +1,13 @@
 {
   "title": "Database design",
-  "description": "Turning requirements into tables that keep data correct.",
+  "description": "Build a school database from a few rules about students, courses and grades.",
   "pages": [
     "entity-relationship-modelling",
     "keys",
     "relationships",
+    "constraints",
     "normalization",
     "denormalization",
-    "constraints",
     "..."
   ]
 }

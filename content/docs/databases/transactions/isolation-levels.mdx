@@ -1,6 +1,6 @@
 ---
 title: Isolation Levels
-description: How much one transaction can see of what others commit while it runs.
+description: Find out when two reads can disagree and how to give a report a stable view of the data.
 icon: Layers2
 level: advanced
 related:
@@ -11,113 +11,138 @@ related:
 
 ## In one line
 
-The isolation level decides which changes from other transactions yours can see while it is running.
+An **isolation level** sets the rules for what overlapping transactions can see and which changes they can commit together.
 
 ## Why it matters
 
-A report sums the stock per warehouse, then reads the grand total. Between the two queries, someone commits a delivery of 5 items. The parts no longer add up to the total, although every query was correct.
+A teacher opens the SQL Basics register. The page header says **1 student**. The list below shows **Lina and Omar**. How can both queries be right?
 
-Whether this can happen depends on a setting that many developers never look at, and MySQL and PostgreSQL have different defaults.
+| Step | Teacher's report | Omar's registration |
+| --- | --- | --- |
+| 1 | Counts one student, Lina | |
+| 2 | | Enrolls Omar and commits |
+| 3 | Reads the names | |
+
+The answer depends on when the report gets its **snapshot**, a view of the data at one point in time.
+
+- With a **fresh snapshot per query**, step 3 sees Lina and Omar.
+- With **one snapshot for the whole report**, step 3 still sees only Lina. A new report can include Omar.
 
 ## How it works
 
-Three things can go wrong when transactions overlap:
+### Three ways reads can surprise you
 
-- **Dirty read:** you see data that another transaction has not committed yet.
-- **Non-repeatable read:** you read the same row twice and get different values.
-- **Phantom read:** you run the same search twice and get different rows.
+| Name | What changes? | Example |
+| --- | --- | --- |
+| Dirty read | You see unfinished work | You count Omar before his registration commits. It later rolls back. |
+| Non-repeatable read | The same row has a different value | You read Lina's score twice. Another teacher changes it from 90 to 95 and commits in between. |
+| Phantom read | A search finds a different set of rows | A second class list includes Omar after his registration commits. |
 
-The SQL standard defines four levels by what they allow:
+**Memory tip.** Dirty means uncommitted. Non-repeatable means a changed value. Phantom means a changed set.
 
-| Level | Dirty | Non-repeatable | Phantom |
-|---|---|---|---|
-| Read uncommitted | possible | possible | possible |
-| Read committed | no | possible | possible |
-| Repeatable read | no | no | possible |
-| Serializable | no | no | no |
+### What each level promises
 
-**PostgreSQL defaults to read committed.** Each statement sees what was committed before it started. **MySQL's InnoDB defaults to repeatable read.** Plain `SELECT`s all use a snapshot, a fixed view of the data taken at the first read.
+These are the minimum guarantees for the three reads above. A database may prevent more.
 
-A database may be stricter than the table. In PostgreSQL, repeatable read also prevents phantoms, and dirty reads never happen.
+| Level | What it rules out | What can still happen |
+| --- | --- | --- |
+| Read Uncommitted | None of the three | You may see unfinished work |
+| Read Committed | Dirty reads | Rows and values can change between queries |
+| Repeatable Read | Dirty and non-repeatable reads | The standard still allows phantoms |
+| Serializable | All three | A conflict can force a retry |
 
-You can set the level for one transaction:
+**Serializable** also protects decisions based on several rows. A tutor can leave a course only if another stays. Two tutors might each see the other on the list and decide to leave. With Serializable, the database can't let both decisions stand. If the tutors took turns, the second would have to stay.
 
-```sql
--- PostgreSQL
-BEGIN ISOLATION LEVEL REPEATABLE READ;
+### How the defaults differ
 
--- MySQL
-SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
-START TRANSACTION;
-```
+Suppose the report uses ordinary `SELECT` queries inside one explicit [transaction](/databases/transactions/transactions-and-acid) and makes no changes of its own.
+
+- **PostgreSQL** defaults to Read Committed. Each query gets a fresh snapshot. Repeatable Read keeps one snapshot and prevents phantoms too.
+- **MySQL InnoDB** defaults to Repeatable Read. The first ordinary read sets the snapshot for later ordinary reads. Locking reads such as `SELECT ... FOR UPDATE` follow different rules.
+
+Check the setting on your connection. An app can change the default.
 
 ## Example
 
-SQLite doesn't have these four levels, but in WAL mode a transaction does read from a snapshot. The first reader has no transaction, so each query sees the latest commit, as in read committed. The second behaves like repeatable read. Two connections need a shared file, so the program uses a temporary one.
+Two connections share one temporary database file. In SQLite's write-ahead logging (WAL) mode, the writer can commit while the reader keeps its snapshot. This shows how snapshots work. SQLite doesn't offer the four levels as a menu.
 
-```php title="snapshot.php"
+```php title="register.php"
 <?php
 
 declare(strict_types=1);
 
-$file = tempnam(sys_get_temp_dir(), 'stock');
-$writer = new PDO("sqlite:{$file}");
-$reader = new PDO("sqlite:{$file}");
-$writer->exec('PRAGMA journal_mode = WAL');
-$writer->exec('CREATE TABLE stock (items INTEGER NOT NULL)');
-$writer->exec('INSERT INTO stock VALUES (10)');
+$file = tempnam(sys_get_temp_dir(), 'register');
+try {
+    $writer = new PDO("sqlite:$file");
+    $writer->exec('PRAGMA journal_mode = WAL');
+    $writer->exec(<<<'SQL'
+        CREATE TABLE enrollments (
+            student_id INTEGER NOT NULL,
+            course_id INTEGER NOT NULL,
+            PRIMARY KEY (student_id, course_id)
+        );
+        INSERT INTO enrollments VALUES (1, 10);
+        SQL);
 
-$read = fn (): int => $reader->query('SELECT items FROM stock')->fetchColumn();
-$deliver = fn () => $writer->exec('UPDATE stock SET items = items + 5');
+    $reader = new PDO("sqlite:$file");
+    $count = 'SELECT COUNT(*) FROM enrollments WHERE course_id = 10';
 
-$first = $read();
-$deliver();
-echo "Fresh view per query: {$first}, then {$read()}\n";
+    $reader->beginTransaction();
+    echo 'First count: ', $reader->query($count)->fetchColumn(), "\n";
 
-$reader->beginTransaction();
-$first = $read();
-$deliver();
-echo "One snapshot: {$first}, then {$read()}\n";
-$reader->commit();
-echo "After the commit: {$read()}\n";
+    // Omar joins. The writer commits this single statement automatically.
+    $writer->exec('INSERT INTO enrollments VALUES (2, 10)');
 
-unset($read, $deliver, $reader, $writer); // Close the file before deleting it.
-unlink($file);
+    echo 'Same report: ', $reader->query($count)->fetchColumn(), "\n";
+    $reader->commit();
+    echo 'New report: ', $reader->query($count)->fetchColumn(), "\n";
+} finally {
+    unset($reader, $writer);
+    unlink($file);
+}
 ```
 
 ```text title="Output"
-Fresh view per query: 10, then 15
-One snapshot: 15, then 15
-After the commit: 20
+First count: 1
+Same report: 1
+New report: 2
 ```
+
+The writer had already committed when the reader counted a second time. Ending the reader's transaction let its next query see both students.
 
 ## Trade-offs
 
-- Stricter levels give simpler reasoning, but more waiting or more failed transactions that you must retry.
-- PostgreSQL's repeatable read and serializable can stop with `could not serialize access`. Run the whole transaction again.
-- The default is fine for most requests. Choose a stricter level for reports that must agree with themselves, or for rules that span several rows.
+- A fresh view is useful when you want recent updates. One shared snapshot keeps the parts of a report in agreement.
+- Stronger isolation can mean more waiting or retries. If the database reports a serialization failure, repeat the **whole transaction**, including the reads that guided your decision.
 
 ## Common mistakes
 
-- **Assuming the default prevents lost updates.** At both defaults, two requests can read 10, each subtract 1 in PHP and both save 9. Use `SET items = items - 1` or lock the row.
-- **Moving between MySQL and PostgreSQL without checking.** The defaults differ, so the same code can see different data.
+- **Running the report in autocommit mode.** Each query can be a separate transaction, even at Repeatable Read.
+- **Treating a snapshot as a reservation.** Reading one available seat doesn't claim it. Use a [conditional update or a lock](/databases/transactions/locks-and-deadlocks).
+- **Assuming a stable snapshot guarantees Serializable behaviour.** The two tutors can read a consistent list and still make conflicting decisions.
 
 ## Quick recall
 
-<Recall q="What are the default isolation levels of PostgreSQL and MySQL's InnoDB?">
+<Recall q="Omar appears in a second search after his enrollment commits. What kind of read is this?">
 
-Read committed for PostgreSQL, and repeatable read for InnoDB.
-
-</Recall>
-
-<Recall q="A report runs three queries that must agree with each other. Which level helps?">
-
-Repeatable read. All its plain reads come from one snapshot.
+A phantom read. The matching set changed. If the same row showed a new score instead, that would be a non-repeatable read.
 
 </Recall>
 
-<Recall q="What is the difference between a non-repeatable read and a phantom read?">
+<Recall q="Is it a dirty read if a new report includes Omar after he commits?">
 
-In the first, a row you already read has changed. In the second, the same search returns a different set of rows.
+No. A dirty read would show Omar while his enrollment was still uncommitted.
+
+</Recall>
+
+<Recall q="How can you keep a report's count and list in agreement?">
+
+Use one query, or run both ordinary reads inside a transaction that keeps a single snapshot. Repeatable Read does this in PostgreSQL and InnoDB.
+
+</Recall>
+
+<Recall q="Why might Serializable reject one tutor's attempt to leave?">
+
+If the other tutor already left, the last tutor must stay. Both leaving is impossible in any valid one-at-a-time order.
 
 </Recall>

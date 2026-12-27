@@ -1,9 +1,10 @@
 ---
 title: Keys
-description: The columns that identify a row, and the columns that point to a row in another table.
+description: Choose a stable way to identify a row, link it to other rows and prevent duplicates.
 icon: KeyRound
 level: beginner
 related:
+  - /databases/design/entity-relationship-modelling
   - /databases/design/relationships
   - /databases/design/constraints
   - /databases/performance/indexes
@@ -11,103 +12,141 @@ related:
 
 ## In one line
 
-A primary key identifies one row in a table, and a foreign key stores another row's key to point at it.
+A **primary key** answers "Which row is this?" A **foreign key** answers "Which row does this point to?"
 
 ## Why it matters
 
-A company uses the work email as the key of its `employees` table, and every badge stores that email. Then Maya marries and her email changes. Now the key must change in `employees`, in `badges` and in every other table that copied it. Miss one, and her badge belongs to nobody.
+Lina changes her email. The school still needs to find both of her courses. If each enrollment stores her email, every link has to change with it.
 
-A key should never need to change. An email is a fact about a person, and facts change.
+Give Lina a stable student ID, `1`. The school can update her email once, and both enrollments still point to student 1.
 
 ## How it works
 
-- A **primary key** is unique and never null. A table has one.
-- A **natural key** is real data that happens to be unique, such as an email or an ISBN.
-- A **surrogate key** is a value with no meaning outside the database, such as an auto-increment number or a UUID.
-- A **composite key** uses several columns together, such as `(student_id, course_id)`.
-- A **foreign key** holds the key of a row in another table. The database rejects a value that has no matching row.
+### Pick an identifier
 
-A good default is a surrogate primary key, plus a `UNIQUE` constraint on the natural key. The number gives other tables something stable to point at. The constraint still stops two employees from sharing an email.
+The school requires every student to have a different email. It also assigns a different ID to each student.
+
+| id | name | email |
+| --- | --- | --- |
+| 1 | Lina | lina@example.com |
+| 2 | Omar | omar@example.com |
+
+A **candidate key** is a minimal set of columns that always identifies one row. Minimal means you can't remove a column and keep that guarantee.
+
+- Both `id` and `email` qualify here. Either can identify a student on its own.
+- `name` happens to be unique today. The school allows another Lina, so it can't serve as a key.
+- The pair `(id, name)` is unique, but `id` already does the job. The pair isn't minimal.
+
+Choose one candidate as the **primary key**. The others are **alternate keys**. Here we choose `id` and keep `email` both required and unique.
+
+### Connect the tables
+
+| student_id | course_id | score |
+| --- | --- | --- |
+| 1 | 10 | 90 |
+| 1 | 20 | Pending |
+| 2 | 10 | 75 |
+
+Follow the first row. The two **foreign keys** point to student 1 (Lina) and course 10 (SQL Basics). Each ID can appear again. The **pair** identifies one enrollment because the school allows a student to join a given course only once.
+
+```sql
+PRIMARY KEY (student_id, course_id)
+```
+
+This is a **composite key**. It uses more than one column. A table can have one primary key even when that key contains several columns.
+
+### Tell the names apart
+
+| Question | Key types | Example |
+| --- | --- | --- |
+| What job does it do? | Primary or foreign | A student ID identifies a student and links enrollments to that student |
+| Where does it come from? | Natural or surrogate | Email has a use outside the database. The school assigns `id` just to identify the row |
+| How many columns? | Simple or composite | One student ID, or a student and course ID together |
+
+The same key can have several labels. `students.id` is a simple, surrogate primary key.
 
 ## Example
 
-The badge points at `id`, so the email can change in one place.
+Lina is enrolled in courses 10 and 20. Watch what happens to both enrollments when she updates her email.
 
-```php title="badges.php"
+```php title="student-keys.php"
 <?php
 
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE employees (
+    CREATE TABLE students (
         id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE
     );
-    CREATE TABLE badges (
-        id INTEGER PRIMARY KEY,
-        employee_id INTEGER NOT NULL REFERENCES employees (id)
+    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL REFERENCES students(id),
+        course_id INTEGER NOT NULL REFERENCES courses(id),
+        PRIMARY KEY (student_id, course_id)
     );
-    INSERT INTO employees VALUES (1, 'maya.reed@example.com'), (2, 'tom@example.com');
-    INSERT INTO badges VALUES (700, 1);
+    INSERT INTO students VALUES (1, 'Lina', 'lina@example.com');
+    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
+    INSERT INTO enrollments VALUES (1, 10), (1, 20);
     SQL);
 
-$db->exec("UPDATE employees SET email = 'maya.cole@example.com' WHERE id = 1");
-echo 'Badge 700: ', $db->query(<<<'SQL'
-    SELECT email FROM badges
-    JOIN employees ON employees.id = badges.employee_id
-    WHERE badges.id = 700
-    SQL)->fetchColumn(), "\n";
+$db->exec("UPDATE students SET email = 'lina.new@example.com' WHERE id = 1");
 
-$attempts = [
-    'Same email again' => "INSERT INTO employees (email) VALUES ('tom@example.com')",
-    'Badge for employee 99' => 'INSERT INTO badges (employee_id) VALUES (99)',
-];
-foreach ($attempts as $label => $sql) {
-    try {
-        $db->exec($sql);
-        echo "{$label}: saved\n";
-    } catch (PDOException) {
-        echo "{$label}: rejected\n";
-    }
+$rows = $db->query(<<<'SQL'
+    SELECT e.course_id, s.id, s.email
+    FROM enrollments AS e
+    JOIN students AS s ON s.id = e.student_id
+    ORDER BY e.course_id
+    SQL);
+foreach ($rows as $row) {
+    echo "Course {$row['course_id']}, student {$row['id']}, {$row['email']}\n";
 }
 ```
 
 ```text title="Output"
-Badge 700: maya.cole@example.com
-Same email again: rejected
-Badge for employee 99: rejected
+Course 10, student 1, lina.new@example.com
+Course 20, student 1, lina.new@example.com
 ```
 
-In MySQL you would write `id BIGINT AUTO_INCREMENT PRIMARY KEY`, and in PostgreSQL `id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY`.
+Only one row changed. Both results show the new email because the query follows `student_id` back to the same student. The [relationships example](/databases/design/relationships) starts from the other direction to list everyone in course 10.
 
 ## Trade-offs
 
-- **Number or UUID.** Numbers are small and fast to index, but they show how many rows you have and are easy to guess. UUIDs can be created outside the database, but take more space.
-- **Surrogate or natural.** A surrogate key adds a column and a join to reach readable data. A natural key is fine when it truly never changes, such as an ISO country code.
+- A natural key can work well when it stays short, stable and unique. A surrogate key lets you change a business value such as an email without rewriting links.
+- A composite primary key enforces the rule directly. If you give each enrollment a separate `id`, keep `UNIQUE (student_id, course_id)` as well.
+- A generated number is compact. A UUID is larger but useful when separate systems need to create IDs independently.
 
 ## Common mistakes
 
-- **Adding an `id` and forgetting the `UNIQUE` constraint.** The same person can then be saved twice with two different IDs.
-- **Storing an ID without a foreign key.** Nothing then stops a badge from pointing at a deleted employee.
+- **Assuming the name makes the link.** Calling a column `student_id` sets no rule. `REFERENCES students(id)` tells the database which values are valid.
+- **Forgetting optional links.** A single foreign key can be `NULL` if the column allows it. Use `NOT NULL` when the link is required.
+- **Using the same rule for retakes.** If a student can take the same course twice, identify the particular course offering or attempt too.
 
 ## Quick recall
 
-<Recall q="Why is an email a poor primary key?">
+<Recall q="Lina and Omar have different names. Why can't name be the primary key?">
 
-It can change, and every table that stored it as a foreign key would have to change with it.
-
-</Recall>
-
-<Recall q="You add a surrogate id to a table. What must you still do with the natural key?">
-
-Give it a `UNIQUE` constraint. The `id` alone doesn't stop duplicates of the real data.
+A second student named Lina is allowed. A key has to work for every valid row the school might add.
 
 </Recall>
 
-<Recall q="What does a foreign key guarantee?">
+<Recall q="Why is (id, email) not a candidate key here?">
 
-That a stored value always matches an existing row in the other table.
+Either column identifies a student by itself. The pair has an unnecessary column.
+
+</Recall>
+
+<Recall q="Can student 1 enroll in courses 10 and 20 with a composite primary key?">
+
+Yes. The pairs `(1, 10)` and `(1, 20)` are different. A second `(1, 10)` would fail.
+
+</Recall>
+
+<Recall q="The school introduces an enrollment ID. What still stops Lina from joining the same course twice?">
+
+A unique constraint on the student and course together. Two different enrollment IDs could otherwise describe the same pair.
 
 </Recall>

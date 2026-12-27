@@ -1,6 +1,6 @@
 ---
 title: Execution Plans
-description: The steps the database chose to run your query, which tell you why it is slow.
+description: Read a query plan to see how the database finds rows, whether it sorts them and what to measure next.
 icon: Route
 level: intermediate
 related:
@@ -11,104 +11,162 @@ related:
 
 ## In one line
 
-An execution plan lists the steps the database will take for a query: which tables it reads, through which index and in what order.
+An **execution plan** shows the steps the database chooses to find, combine and order the rows for a query.
 
 ## Why it matters
 
-A search for a customer's parcels takes four seconds. You add an index and it still takes four seconds. Without the plan you are guessing: maybe the index doesn't fit the query, or maybe the slow part is another table.
+The help desk wants customer 42's tickets from April 10 onward, oldest first. The database could read the ticket table and sort the matches. It could also find the matching entries in a suitable [index](/databases/performance/indexes) already in time order.
 
-The plan shows which it is.
+Both give the same answer. The plan tells you which route the database chose. Timing tells you whether the change helped.
 
 ## How it works
 
-SQL says what you want, not how to get it. The **planner** (MySQL calls it the optimizer) compares ways to run the query, using statistics about the tables, and picks the one it estimates to be cheapest. Put `EXPLAIN` in front of the query to see its choice:
+### Read a small plan
+
+In SQLite, put `EXPLAIN QUERY PLAN` before the query.
 
 ```sql
-EXPLAIN SELECT * FROM parcels WHERE customer_id = 42;
+EXPLAIN QUERY PLAN
+SELECT id, created_at, status
+FROM tickets
+WHERE customer_id = 42 AND created_at >= '2026-04-10 00:00:00'
+ORDER BY created_at;
 ```
 
-Look for these signs first:
+Here are the two steps from the example below, before we add the index.
 
-| Meaning | MySQL | PostgreSQL |
-|---|---|---|
-| Reads the whole table | `type: ALL` | `Seq Scan` |
-| Searches an index | `type: ref` or `range` | `Index Scan` |
-| Answers from the index alone | `Extra: Using index` | `Index Only Scan` |
-| Sorts the rows itself | `Extra: Using filesort` | `Sort` |
+```text title="Before"
+SCAN tickets
+USE TEMP B-TREE FOR ORDER BY
+```
 
-Then look at the number of rows. Reading 500,000 rows to return 10 is the usual sign of a missing index.
+1. **Find the rows.** `SCAN tickets` means SQLite plans to walk the table and test the conditions.
+2. **Put them in order.** SQLite needs a temporary structure to sort the matches by time.
 
-Plain `EXPLAIN` shows estimates. `EXPLAIN ANALYZE` runs the query and shows real row counts and times. If the estimate is far from the real number, the statistics may be out of date. Refresh them with `ANALYZE TABLE parcels` in MySQL or `ANALYZE parcels` in PostgreSQL.
+Now add an index on `(customer_id, created_at)` and ask for the plan again.
+
+```text title="After"
+SEARCH tickets USING INDEX tickets_customer_time (customer_id=? AND created_at>?)
+```
+
+- `SEARCH` means the database can go to a subset of entries.
+- `tickets_customer_time` names the index it chose. The terms in parentheses show which columns narrow the search.
+- The sort step disappeared. Within customer 42's entries, the index already orders tickets by time.
+
+The plan abbreviates the conditions. The original `>=` still includes a ticket created exactly at midnight.
+
+### Recognize the same work in other databases
+
+| Operation | PostgreSQL | MySQL tabular plan |
+| --- | --- | --- |
+| Read the table in sequence | `Seq Scan` | `type: ALL` |
+| Look up entries by key or range | `Index Scan` | `type: ref` or `range` |
+| Get the requested values from an index | `Index Only Scan` | `Using index` |
+| Sort separately | `Sort` | `Using filesort` |
+
+A sort may happen in memory. A name like `Using filesort` alone doesn't tell you that the database wrote to disk.
+
+### Separate estimates from measurements
+
+In PostgreSQL and MySQL, **EXPLAIN** shows a proposed plan and estimates. **EXPLAIN ANALYZE** runs the query and adds measurements. It can be expensive, and a supported write statement really changes data. Use a safe test environment.
+
+In a PostgreSQL plan, read from the child steps up to their parent. A scan might feed a sort, which then feeds a limit. Check three numbers.
+
+| Clue | What to ask |
+| --- | --- |
+| Estimated rows vs. actual rows | Did the planner expect 10 rows but get 10,000? Check the data distribution and statistics. |
+| Rows removed by a filter | Did a step fetch many rows only to discard most of them? |
+| Loops | How many times did it run? An average of 3 rows returned per loop over 1,000 loops means about 3,000 rows returned by that step. |
 
 ## Example
 
-SQLite has `EXPLAIN QUERY PLAN`. Its exact text changes between versions, so the program only reports whether it starts with `SEARCH` (uses an index or key) or `SCAN` (reads everything).
+Run both plans on the same five tickets. SQLite's plan wording and choices can vary by version and data, so use this output for diagnosis.
 
-```php title="plan.php"
+```php title="ticket-plan.php"
 <?php
 
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
 $db->exec(<<<'SQL'
-    CREATE TABLE parcels (
+    CREATE TABLE tickets (
         id INTEGER PRIMARY KEY,
         customer_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
         status TEXT NOT NULL
     );
+    INSERT INTO tickets VALUES
+        (101, 42, '2026-04-09 18:30:00', 'closed'),
+        (102, 42, '2026-04-10 00:00:00', 'open'),
+        (103, 43, '2026-04-10 09:00:00', 'open'),
+        (104, 42, '2026-04-10 23:59:59', 'closed'),
+        (105, 42, '2026-04-11 00:00:00', 'open');
     SQL);
 
-function plan(PDO $db, string $sql): string
-{
-    $step = $db->query("EXPLAIN QUERY PLAN {$sql}")->fetch(PDO::FETCH_ASSOC);
+$sql = <<<'SQL'
+    EXPLAIN QUERY PLAN
+    SELECT id, created_at, status
+    FROM tickets
+    WHERE customer_id = 42 AND created_at >= '2026-04-10 00:00:00'
+    ORDER BY created_at
+    SQL;
 
-    return str_starts_with($step['detail'], 'SEARCH') ? 'search' : 'full scan';
+function showPlan(PDO $db, string $sql): void
+{
+    foreach ($db->query($sql) as $step) {
+        echo $step['detail'], "\n";
+    }
 }
 
-$byCustomer = 'SELECT * FROM parcels WHERE customer_id = 42';
-$byStatus = "SELECT * FROM parcels WHERE status = 'lost'";
-
-echo 'By customer, no index: ', plan($db, $byCustomer), "\n";
-$db->exec('CREATE INDEX parcels_customer ON parcels (customer_id)');
-echo 'By customer, with index: ', plan($db, $byCustomer), "\n";
-echo 'By status: ', plan($db, $byStatus), "\n";
+showPlan($db, $sql);
+$db->exec('CREATE INDEX tickets_customer_time ON tickets (customer_id, created_at)');
+echo "---\n";
+showPlan($db, $sql);
 ```
 
 ```text title="Output"
-By customer, no index: full scan
-By customer, with index: search
-By status: full scan
+SCAN tickets
+USE TEMP B-TREE FOR ORDER BY
+---
+SEARCH tickets USING INDEX tickets_customer_time (customer_id=? AND created_at>?)
 ```
 
-The new index changed the plan for one query and did nothing for the other.
+You can see the change in the work planned. Five tickets are enough to learn the labels. To measure speed, repeat the [comparison](/databases/performance/query-optimization) with a realistic number of tickets and several customer IDs.
 
 ## Trade-offs
 
-- `EXPLAIN` is quick and safe. `EXPLAIN ANALYZE` takes as long as the query itself.
-- A plan is only true for the data it was made with. The same query can get another plan on a table a thousand times larger.
-- A full scan is not always bad. For a small table, or when most rows match, it is the fastest way.
+- A table scan can be cheaper for a small table or a query that returns most rows.
+- An index can save sorting while still reading many entries. In SQLite, `SCAN ... USING INDEX` walks an index in order. `SEARCH` narrows the entries to visit.
+- Measuring individual steps adds overhead. Also time the ordinary query the application runs.
 
 ## Common mistakes
 
-- **Testing on a tiny development table.** The planner may scan it even with a perfect index. Use a realistic amount of data.
-- **Running `EXPLAIN ANALYZE` on a write.** It really executes the statement. In PostgreSQL, wrap it in a transaction and roll back.
+- **Reading cost as milliseconds.** PostgreSQL uses cost estimates to compare plans. Look at actual execution time for elapsed time.
+- **Adding every step's time.** A parent step can include the time spent in its children. Adding both counts work twice.
+- **Treating one plan as permanent.** The best route can change as the table grows or when a different customer has far more tickets.
 
 ## Quick recall
 
-<Recall q="What is the difference between EXPLAIN and EXPLAIN ANALYZE?">
+<Recall q="After adding the index, which two changes show up in the ticket plan?">
 
-`EXPLAIN` shows the planned steps with estimates. `EXPLAIN ANALYZE` runs the query and adds the real numbers.
-
-</Recall>
-
-<Recall q="A plan reads 500,000 rows and returns 10. What do you suspect?">
-
-A missing index, or a condition that can't use the existing one.
+SQLite searches a range instead of scanning the table, and it no longer needs a separate sort.
 
 </Recall>
 
-<Recall q="Why can the planner choose a full scan although an index exists?">
+<Recall q="A query returns ten rows. Does that mean it only read ten rows?">
 
-The table is small or most rows match, so reading everything costs less than jumping between index and table.
+No. A scan may have checked many more and filtered them out. Look at the access method and the work done before the final result.
+
+</Recall>
+
+<Recall q="A PostgreSQL step returns 4 rows per loop and runs 500 times. Roughly how many rows did it return in total?">
+
+About 2,000. Multiply the average row count by the loop count.
+
+</Recall>
+
+<Recall q="Which command actually runs the query, EXPLAIN or EXPLAIN ANALYZE?">
+
+`EXPLAIN ANALYZE` runs it. Start with plain `EXPLAIN` when you only want the proposed plan.
 
 </Recall>

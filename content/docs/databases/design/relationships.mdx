@@ -1,114 +1,158 @@
 ---
 title: Relationships
-description: How one-to-many, one-to-one and many-to-many connections are stored in tables.
+description: Ask how many rows can match in each direction. The answers tell you where to put foreign keys and when to add a linking table.
 icon: Waypoints
 level: beginner
 related:
   - /databases/design/keys
-  - /databases/design/entity-relationship-modelling
+  - /databases/design/constraints
+  - /databases/design/normalization
   - /laravel/eloquent/relationships
 ---
 
 ## In one line
 
-Tables connect through foreign keys, and where you put the foreign key decides how many rows can be on each side.
+A **relationship** connects rows. Foreign keys keep the links valid, and uniqueness rules limit how often a link can appear.
 
 ## Why it matters
 
-A recipe app stores ingredients as text in one column: `'flour, eggs, milk'`. Now try to list every recipe that uses eggs. A text search also finds "eggshell pasta". You can't store a quantity per ingredient, and renaming "eggs" means editing every recipe.
+Lina takes SQL Basics and Web Design. Omar takes SQL Basics too. Suppose the school writes `'SQL Basics, Web Design'` in a single column beside Lina's name.
 
-The list in that column is really a relationship between two tables.
+How would you list the students in SQL Basics? Where would you put Lina's score of 90 and Omar's score of 75? With one row for each enrollment, both questions become straightforward.
 
 ## How it works
 
-| Relationship | Where the foreign key goes | Example |
-|---|---|---|
-| One-to-many | On the "many" side | `recipes.author_id` |
-| One-to-one | On either side, with a `UNIQUE` constraint | `profiles.author_id UNIQUE` |
-| Many-to-many | In a third table that holds both keys | `ingredient_recipe` |
+### Ask in both directions
 
-The third table is called a **pivot** or **junction table**. Each row is one link. Its primary key is usually the two foreign keys together, so the same link can't exist twice.
+Start with one row on each side. **Can it match many rows on the other side?** Then ask whether a match is required.
 
-A pivot can also hold facts about the link itself. "200 grams" belongs neither to flour nor to pancakes. It belongs to flour *in* pancakes.
+| Relationship | School rule | How to store it |
+| --- | --- | --- |
+| One-to-one (1:1) | A student can have at most one profile. Each profile belongs to one student. | Make the profile's student ID both unique and a foreign key. |
+| One-to-many (1:N) | One instructor can teach several courses. Each course has one instructor. | Put the instructor ID on each course. Allow it to repeat. |
+| Many-to-many (M:N) | A student can take several courses. A course can have several students. | Put one student and course pair per row in `enrollments`. |
+
+### See what each rule adds
+
+Imagine starting with a `student_id` column in a table of profiles.
+
+```sql
+CREATE TABLE profiles (
+    student_id INTEGER NOT NULL UNIQUE REFERENCES students(id),
+    bio TEXT
+);
+```
+
+- `REFERENCES` checks that the student exists.
+- `NOT NULL` requires every profile to point to a student.
+- `UNIQUE` lets each student ID appear in at most one profile.
+
+A student can still have **zero profiles**. The rule applies when you create a profile. For a one-to-many link, such as courses taught by an instructor, leave out `UNIQUE` so the same instructor can appear on several courses.
+
+### Store the link as a row
+
+A **junction table**, also called a linking or pivot table, turns a many-to-many relationship into two one-to-many relationships.
+
+```mermaid
+erDiagram
+  STUDENT ||--o{ ENROLLMENT : has
+  COURSE ||--o{ ENROLLMENT : has
+```
+
+| Student | Course | Score |
+| --- | --- | --- |
+| Lina | SQL Basics | 90 |
+| Lina | Web Design | Pending |
+| Omar | SQL Basics | 75 |
+
+Read down Lina's two rows to find her courses. Read the two SQL Basics rows to get the class list. **The score belongs on the link** because you need both a student and a course to know which grade you mean.
 
 ## Example
 
-Many recipes use many ingredients, and the pivot stores how many grams.
+The school wants the class list for SQL Basics, course 10. Start with the matching enrollments and follow each student ID to get a name.
 
-```php title="recipes.php"
+```php title="class-list.php"
 <?php
 
 declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON'); // Only SQLite needs this line.
+$db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE recipes (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE ingredients (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
-    CREATE TABLE ingredient_recipe (
-        recipe_id INTEGER NOT NULL REFERENCES recipes (id) ON DELETE CASCADE,
-        ingredient_id INTEGER NOT NULL REFERENCES ingredients (id),
-        grams INTEGER NOT NULL,
-        PRIMARY KEY (recipe_id, ingredient_id)
-    );
-    INSERT INTO recipes VALUES (1, 'Pancakes'), (2, 'Omelette');
-    INSERT INTO ingredients VALUES (1, 'flour'), (2, 'eggs');
-    INSERT INTO ingredient_recipe VALUES (1, 1, 200), (1, 2, 100), (2, 2, 150);
+    CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+    CREATE TABLE enrollments (
+        student_id INTEGER NOT NULL REFERENCES students(id),
+        course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        score INTEGER CHECK (score BETWEEN 0 AND 100),
+        PRIMARY KEY (student_id, course_id)
+    ) STRICT;
+    INSERT INTO students VALUES (1, 'Lina'), (2, 'Omar');
+    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
+    INSERT INTO enrollments VALUES (1, 10, 90), (1, 20, NULL), (2, 10, 75);
     SQL);
 
-$uses = $db->prepare(<<<'SQL'
-    SELECT recipes.name, pivot.grams
-    FROM ingredient_recipe AS pivot
-    JOIN recipes ON recipes.id = pivot.recipe_id
-    JOIN ingredients ON ingredients.id = pivot.ingredient_id
-    WHERE ingredients.name = ?
-    ORDER BY recipes.name
+$roster = $db->prepare(<<<'SQL'
+    SELECT s.name, e.score
+    FROM enrollments AS e
+    JOIN students AS s ON s.id = e.student_id
+    WHERE e.course_id = ?
+    ORDER BY s.name, s.id
     SQL);
-$uses->execute(['eggs']);
-foreach ($uses as $row) {
-    echo "{$row['name']}: {$row['grams']} g of eggs\n";
+$roster->execute([10]);
+foreach ($roster as $row) {
+    echo $row['name'], ': ', $row['score'] ?? 'Pending', "\n";
 }
 
-$db->exec('DELETE FROM recipes WHERE id = 1');
-echo 'Links left: ', $db->query('SELECT COUNT(*) FROM ingredient_recipe')->fetchColumn(), "\n";
+// In this demo, deleting a course also removes its enrollment rows.
+$db->exec('DELETE FROM courses WHERE id = 10');
+echo 'Enrollments left: ', $db->query('SELECT COUNT(*) FROM enrollments')->fetchColumn(), "\n";
+echo 'Students left: ', $db->query('SELECT COUNT(*) FROM students')->fetchColumn(), "\n";
 ```
 
 ```text title="Output"
-Omelette: 150 g of eggs
-Pancakes: 100 g of eggs
-Links left: 1
+Lina: 90
+Omar: 75
+Enrollments left: 1
+Students left: 2
 ```
 
-Deleting the pancakes also deleted their two links, because of `ON DELETE CASCADE`. The ingredients stay.
+`ON DELETE CASCADE` removed the two SQL Basics **links**. Both students stayed, along with Lina's Web Design enrollment.
 
 ## Trade-offs
 
-- A pivot table costs an extra join, but it is the only clean way to store many-to-many.
-- One-to-one tables are often better merged into one. Split them when the second part is optional, large or rarely read.
-- `ON DELETE CASCADE` is convenient for links and parts. For data you must keep, such as invoices, let the database refuse the delete instead.
+- A junction table adds a join. In return, each link can have its own facts, such as a score or enrollment date.
+- A separate profile table helps when the profile is optional or rarely read. Keep fields together when they always belong to the same row and you usually read them together.
+- Choose deletion rules deliberately. If you must preserve grades, block deletion of a course with enrollments or mark the course inactive.
 
 ## Common mistakes
 
-- **Storing a list of IDs in one column.** The database can't enforce or index `'1,2,7'` as foreign keys.
-- **Leaving out the key on the pivot.** Duplicate links then appear, and counts are wrong.
-- **Expecting one-to-one without `UNIQUE`.** A plain foreign key allows many rows, so it is one-to-many.
+- **Putting `UNIQUE` on each ID separately.** That would limit each student to one course and each course to one student. Make the pair unique.
+- **Putting a list of IDs in one column.** A single foreign key can't check the individual IDs in `'10,20'`.
+- **Assuming every parent has a child.** A course can exist before the first student enrolls. A required course ID on every enrollment still allows an empty course.
 
 ## Quick recall
 
-<Recall q="Where does the foreign key go in a one-to-many relationship?">
+<Recall q="A teacher can teach five courses. Each course has one teacher. Where does the foreign key go?">
 
-On the "many" side. Each of the many rows points at its one parent.
-
-</Recall>
-
-<Recall q="A student's grade for a course: which table does it belong in?">
-
-The pivot between students and courses. The grade describes the link, not the student or the course.
+On `courses`. Each course holds one `instructor_id`, and several courses can repeat it.
 
 </Recall>
 
-<Recall q="What turns a foreign key into a one-to-one relationship?">
+<Recall q="Why can student_id repeat in enrollments but not in profiles?">
 
-A `UNIQUE` constraint on it, so each parent can be referenced only once.
+A student can take several courses but has at most one profile. Only the profile table makes `student_id` unique by itself.
+
+</Recall>
+
+<Recall q="Where would you store the date Lina joined SQL Basics?">
+
+In `enrollments`. The date describes Lina joining that particular course.
+
+</Recall>
+
+<Recall q="What happens if course 10 is deleted in the example?">
+
+The two rows pointing to course 10 disappear. Both student records and the enrollment for course 20 remain.
 
 </Recall>
