@@ -1,6 +1,6 @@
 ---
 title: Proxy
-description: Put a stand-in with the same interface in front of an object, to control access to it.
+description: Give callers a stand-in with the same interface that decides when a request reaches the real object.
 icon: ShieldCheck
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Put a **stand-in with the same interface** in front of an object, to **control access** to it.
+Proxy is a structural pattern that **controls access to an object** through a stand-in with the same interface.
+
+The page calls `open()` on an album. The proxy checks the visitor before asking the real album to show the photos.
 
 ## Problem
 
@@ -42,7 +44,7 @@ $album->open('Omar');
 - It checks the visitor first.
 - It calls the real album only if the visitor is a friend.
 
-The pages get the proxy, so they can't forget the check. Other proxies control access in other ways. For example, one can wait to create a slow object until somebody needs it.
+Give each page the proxy as its `Album`. A page that receives the real album directly would skip the check.
 
 ## Real-world analogy
 
@@ -129,39 +131,44 @@ Showing the photos to Omar
 Sorry Victor, this album is for friends only
 ```
 
-Victor's call never reached `PhotoAlbum`. That class still knows nothing about friends.
+Only Omar's call reached `PhotoAlbum`. The names here stand in for users the app has already identified.
 
 ## When to use
 
-- Only some users may use an object.
-- An object is slow to create, and you often don't need it.
-- You want to keep an answer and return it again, without changing the real class.
+Different proxies make different decisions about a request.
 
-Skip it if only one place needs the check. A simple `if` there is easier to read.
+| Kind | What the proxy does |
+|---|---|
+| Protection | Checks whether the caller may open the album |
+| Virtual | Waits until the first call to create an expensive photo viewer |
+| Caching | Reuses a saved result, such as a thumbnail, while it is still valid |
+| Remote | Makes a call to another server look like a local method call |
+
+If the real class already handles the rule in one place, an extra wrapper may add little.
 
 ## How to implement
 
-1. Write an interface for the real class.
-2. Create a proxy class that implements the same interface.
-3. Pass the real object to the proxy's constructor.
-4. In every method, do the check first, then call the real object.
-5. Give the proxy to the rest of your code.
+1. Define the interface callers use, such as `Album`.
+2. Have both the real object and the proxy implement it.
+3. Give the proxy the real object, or a way to create it later if loading it is expensive.
+4. Decide when to forward each call. A protection proxy checks permission. A caching proxy looks for a saved result.
+5. Give callers the proxy through the shared interface.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
 | The check is written once | One more class to read |
-| The real class doesn't change | It isn't clear from outside why a call was stopped |
+| A virtual proxy avoids work for objects nobody uses | The first call can take longer |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
 | **Proxy** | Keeps the interface and **controls access** |
-| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour |
+| [Decorator](/design-patterns/structural/decorator) | Adds behaviour in layers, such as putting a border around a photo |
 | [Adapter](/design-patterns/structural/adapter) | Changes the interface of a class, so it fits your code |
-| [Facade](/design-patterns/structural/facade) | Gives one simple interface to many classes |
+| [Facade](/design-patterns/structural/facade) | Offers a simpler interface to a group of services |
 
 ## Quick recall
 
@@ -188,3 +195,13 @@ So the pages can use it in place of the real album, without any change.
 Both keep the interface. Proxy controls access, and Decorator adds behaviour.
 
 </Recall>
+
+<Recall q="Most visitors never open the viewer. Which proxy could save the work of creating it?">
+
+A virtual proxy. It creates the viewer on the first call that needs it and can reuse it on later calls.
+
+</Recall>
+
+## Further reading
+
+A video app can check a local cache before asking a remote service for the same video again. [Refactoring.Guru’s Proxy example](https://refactoring.guru/design-patterns/proxy)

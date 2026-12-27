@@ -1,6 +1,6 @@
 ---
 title: Composite
-description: Put objects in a tree and treat one item and a group of items the same way.
+description: Give individual items and nested groups the same interface, so one call can work on a whole tree.
 icon: ListTree
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Put objects in a tree and treat **one item and a group of items** the same way.
+Composite is a structural pattern that arranges objects in a tree and lets you **use the same operation on one item or a whole group**.
+
+In a file tree, `size()` works on a single file and on a folder full of other folders. Another name for this pattern is *Object Tree*.
 
 ## Problem
 
@@ -45,13 +47,15 @@ $total += $item->size();
 - A folder asks each item inside it, and adds the answers.
 - An item can be a file or another folder. The code doesn't check which.
 
-The folder is the **composite**: an object that holds other objects of the same type. The file is a **leaf**: an item with nothing inside it.
+The folder is a **composite**. It holds children that share its `Item` interface. A file is a **leaf**. It has no children, so it answers directly.
+
+This is **recursion**. Each folder passes the question down one level. The answers travel back up, and each folder adds its children's sizes.
 
 ## Real-world analogy
 
-A director asks a manager how many people work for them. The manager asks each team leader, and adds the answers. The director asks one question and gets one number.
+A director asks a manager how many desks the department needs. The manager asks each team leader and adds the answers. If a team has smaller teams, its leader can do the same.
 
-The manager is a `Folder`, a team leader is a `File`, and the question is `size()`.
+The manager is a `Folder`, a team with its own final count is a `File`, and the question is `size()`.
 
 **To remember it:** ask the manager, and the manager asks everyone below.
 
@@ -142,7 +146,9 @@ Photos: 500 KB
 Documents: 550 KB
 ```
 
-`Folder` never checks if an item is a file or a folder. Don't put a folder inside itself, because `size()` would never end.
+The photos folder returns 300 + 200 = 500 KB. The documents folder adds its own 50 KB file to that total. An empty folder would return 0.
+
+Keep the tree free of loops. If a folder contains one of its own ancestors, the calls to `size()` never finish.
 
 ## When to use
 
@@ -156,7 +162,7 @@ Skip it if there is only one level. A plain array and one loop are enough.
 
 1. Write an interface with the method that both single items and groups can answer.
 2. Write the class for a single item, which answers from its own data.
-3. Write the class for a group, with a list of items.
+3. Give the group a list of `Item` objects. Keep `add()` on the group because a file can't have children.
 4. In the group's method, call the same method on each item and combine the answers.
 
 ## Pros and cons
@@ -170,10 +176,10 @@ Skip it if there is only one level. A plain array and one loop are enough.
 
 | Pattern | How it differs |
 |---|---|
-| **Composite** | Holds **many** objects and combines their answers |
+| **Composite** | Groups children in a **tree** and combines their answers |
 | [Decorator](/design-patterns/structural/decorator) | Holds **one** object and adds behaviour to it |
-| [Iterator](/design-patterns/behavioral/iterator) | Goes through the items one by one |
-| [Visitor](/design-patterns/behavioral/visitor) | Adds a new operation to the items from outside |
+| [Iterator](/design-patterns/behavioral/iterator) | Visits the items one by one, for example to list the files |
+| [Visitor](/design-patterns/behavioral/visitor) | Defines a separate operation for each kind of item, such as exporting a folder tree |
 
 ## Quick recall
 
@@ -194,3 +200,13 @@ It calls `size()` on each item inside it and adds the answers. A folder inside i
 `File` and `Folder` have the same interface, `Item`, so both can answer `size()`.
 
 </Recall>
+
+<Recall q="Should add() go on Item so every file and folder has it?">
+
+Keep it on `Folder`. Adding a child makes sense only for a container. Putting it on `Item` would force `File` to offer an operation it can't support.
+
+</Recall>
+
+## Further reading
+
+A box holds products and smaller boxes. Asking the outer box for its price adds up the whole order. [Refactoring.Guru’s Composite example](https://refactoring.guru/design-patterns/composite)

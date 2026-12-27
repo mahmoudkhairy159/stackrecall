@@ -1,6 +1,6 @@
 ---
 title: Observer
-description: When something happens to one object, every object that signed up is told automatically.
+description: A publisher notifies its subscribers when an event happens. Each subscriber decides how to react.
 icon: Rss
 level: beginner
 related:
@@ -11,11 +11,13 @@ related:
 
 ## Intent
 
-When something happens to one object, **every object that signed up is told** automatically.
+Observer is a behavioral pattern that lets objects **subscribe to events** and receive updates when they happen.
+
+When a video channel publishes a new video, one listener sends an email and another sends a phone alert.
 
 ## Problem
 
-You write a video channel. Sara wants an email when there is a new video, so you add a line to `publish()`. Then Omar wants a phone message, so you add another line:
+Sara keeps checking a video channel for a new upload. She asks for an email alert. Omar wants a phone message, so you put both calls in `publish()`.
 
 ```php
 class VideoChannel
@@ -29,13 +31,11 @@ class VideoChannel
 }
 ```
 
-Next week Omar leaves and three other people join.
-
-Every time someone joins or leaves, you must edit the channel class.
+Next week Omar leaves and three other people join. Every change to the audience means editing `VideoChannel`.
 
 ## Solution
 
-Let the channel keep a list. When there is a new video, it tells everyone on the list:
+The channel is the **publisher**, also called the **subject**. It keeps a list of subscribers, also called **observers** or **listeners**. When a video goes live, the channel calls the same method on each subscriber.
 
 ```php
 foreach ($this->subscribers as $subscriber) {
@@ -43,10 +43,9 @@ foreach ($this->subscribers as $subscriber) {
 }
 ```
 
-- The objects on the list are the **observers**: they want to be told. Here they are the subscribers.
-- The object they watch is the **subject**. Here it is the channel.
-- All observers have the same interface, so the channel can tell each one in the same way.
-- `subscribe()` adds an observer to the list, and `unsubscribe()` removes it.
+`subscribe()` adds a listener and `unsubscribe()` removes it. The channel only needs to know that each listener understands `newVideo()`.
+
+What should travel with the alert? Here, both listeners need the title, so the channel sends it directly. If each needs different details, the channel could pass the video object and let each listener read what it needs.
 
 ## Real-world analogy
 
@@ -77,7 +76,7 @@ classDiagram
 
 | Name in books | Here | What it does |
 |---|---|---|
-| Subject | `VideoChannel` | Keeps the list and tells everyone on it |
+| Subject or publisher | `VideoChannel` | Keeps the list and tells everyone on it |
 | Observer | `Subscriber` | The interface with the method that the channel calls |
 | Concrete observers | `EmailSubscriber`, `PhoneSubscriber` | React in their own way |
 
@@ -154,37 +153,37 @@ New video: PHP arrays
 Email: watch PHP arrays
 ```
 
-`publish()` never mentions email or phone. The phone gets no second message, because it left the list.
+Both listeners hear about the first video. The phone listener unsubscribes, so only the email listener hears about the second. The code in `publish()` stays the same.
 
 ## When to use
 
-- One event must cause several reactions.
-- You expect more reactions later.
-- Objects must be able to join or leave while the program runs.
+- Several independent actions follow the same event.
+- The audience changes while the program runs, or some listeners only need updates for a short time.
+- You want to let other developers add reactions without changing the publisher.
 
 Skip it if there is only one reaction and it must always happen. A direct method call is simpler.
 
 ## How to implement
 
-1. Write an interface with one method, such as `newVideo()`.
-2. Give the subject a list, with one method to add an observer and one to remove it.
-3. When the event happens, go through the list and call the method on each observer.
-4. Write one class for each reaction.
-5. Add the observers to the subject where you create your objects.
+1. Name the event and decide what data a listener needs.
+2. Put the notification method in an interface, such as `Subscriber`.
+3. Give the publisher a list with methods to add and remove listeners.
+4. Call each listener through the interface when the event happens.
+5. Write a class for each reaction. Register the listeners you need and remove them when their work ends.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
 | You add a reaction without editing the subject | It is harder to see everything that one event causes |
-| Observers can join and leave at any time | If one observer throws an exception, the next ones are not told |
+| Observers can join and leave at any time | In this loop, an uncaught exception stops later notifications |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Observer** | One object tells **everyone** who signed up |
-| [Mediator](/design-patterns/behavioral/mediator) | A central object decides who must do what |
+| **Observer** | A publisher announces an event. Each listener decides how to react |
+| [Mediator](/design-patterns/behavioral/mediator) | A central object coordinates what several components do next |
 | [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | A request goes from one object to the next, and any of them can stop it |
 | [Command](/design-patterns/behavioral/command) | Turns one action into an object, so you can run it later or undo it |
 
@@ -192,7 +191,7 @@ Skip it if there is only one reaction and it must always happen. A direct method
 
 <Recall q="What does Observer do, in one sentence?">
 
-When something happens to one object, every object that signed up is told automatically.
+A publisher sends an event to its current subscribers through a shared interface.
 
 </Recall>
 
@@ -202,14 +201,18 @@ When something happens to one object, every object that signed up is told automa
 
 </Recall>
 
-<Recall q="What does VideoChannel know about its subscribers?">
+<Recall q="How would you count every upload without editing VideoChannel?">
 
-Only that they have a `newVideo()` method. It doesn't know what they do with the message.
+Write a `Subscriber` that increments a counter in `newVideo()`, then subscribe it to the channel.
+
+</Recall>
+
+<Recall q="What happens if the email listener throws an exception in this example?">
+
+The loop stops before it reaches the phone listener because nothing catches the exception.
 
 </Recall>
 
-<Recall q="What happens if one observer throws an exception?">
+## Further reading
 
-The loop stops, and the observers after it are not told.
-
-</Recall>
+A text editor can notify a logger when a file opens and an email service when it gets saved. Each subscribes to a different event. [Refactoring.Guru’s Observer example](https://refactoring.guru/design-patterns/observer)

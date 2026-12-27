@@ -1,6 +1,6 @@
 ---
 title: Visitor
-description: Add a new operation to a group of classes without changing those classes.
+description: Put each operation in a separate visitor with a method for every item type it handles.
 icon: Footprints
 level: advanced
 related:
@@ -11,11 +11,13 @@ related:
 
 ## Intent
 
-Add a **new operation** to a group of classes **without changing those classes**.
+Visitor is a behavioral pattern that puts **one operation for several types of object** in a separate class.
+
+One visitor calculates prices with tax for books and food in a shopping cart. Another works out their shipping weight. The items need no tax or shipping rules of their own.
 
 ## Problem
 
-A shopping cart contains books and food. You need the price with tax. Food has 10% tax and books have none, so you check the type of each item:
+Suppose the shop charges 10% tax on food and none on books. The first version of the cart checks each item's type to work out its price.
 
 ```php
 foreach ($cart as $item) {
@@ -33,24 +35,21 @@ You could put these methods in `Book` and `Food`, but then you edit both classes
 
 ## Solution
 
-Put each operation in its own class, with one method for each type of item:
+Put all the price rules in `PriceWithTax` and all the weight rules in `ShippingWeight`. Each class is a **visitor** with a method for each item type.
 
 ```php
 $visitor->visitBook($book);
 $visitor->visitFood($food);
 ```
 
-This class is a **visitor**. `PriceWithTax` is one visitor, and `ShippingWeight` is another.
+Who chooses between `visitBook()` and `visitFood()`? Give each item a small `accept()` method and let the item make that choice.
 
-But who chooses between `visitBook()` and `visitFood()`? The item does, because it knows what it is. Each item gets one small method, `accept()`:
+Follow `$item->accept($shipping)` for a bag of food.
 
-- You give the visitor to the item: `$item->accept($visitor)`.
-- A `Book` answers by calling `visitBook($this)`.
-- A `Food` answers by calling `visitFood($this)`.
+1. PHP sees a `Food` object and runs its `accept()` method. That method calls `$shipping->visitFood($this)`.
+2. PHP sees a `ShippingWeight` visitor and runs its version of `visitFood()`. It adds 200 grams for an ice pack.
 
-So no `if` is needed. Books call this **double dispatch**: the item and the visitor together decide which code runs.
-
-You add `accept()` to the items once. After that, a new operation is only a new visitor class.
+This is **double dispatch**. The item's type picks the method name and the visitor's type picks the implementation. After adding `accept()` once, you can add more operations by writing new visitors.
 
 ## Real-world analogy
 
@@ -140,22 +139,6 @@ final class PriceWithTax implements CartVisitor
     }
 }
 
-$cart = [new Book(2000, 500), new Food(1000, 300)];
-
-$total = 0;
-foreach ($cart as $item) {
-    $total += $item->accept(new PriceWithTax());
-}
-echo "Price with tax: $total\n";
-```
-
-```text title="Output"
-Price with tax: 3100
-```
-
-Now you need the total weight. You add one class, and you don't touch `Book` or `Food`:
-
-```php
 final class ShippingWeight implements CartVisitor
 {
     public function visitBook(Book $book): int
@@ -168,15 +151,33 @@ final class ShippingWeight implements CartVisitor
         return $food->weight + 200; // plus an ice pack
     }
 }
+
+$cart = [new Book(2000, 500), new Food(1000, 300)];
+$pricing = new PriceWithTax();
+$shipping = new ShippingWeight();
+
+$price = 0;
+$weight = 0;
+foreach ($cart as $item) {
+    $price += $item->accept($pricing);
+    $weight += $item->accept($shipping);
+}
+echo "Price with tax: $price\n";
+echo "Shipping weight: $weight grams\n";
 ```
 
-Use the same loop with `new ShippingWeight()`, and the total is 1000 grams.
+```text title="Output"
+Price with tax: 3100
+Shipping weight: 1000 grams
+```
+
+The book contributes 500 grams. The food weighs 300 grams and its ice pack adds 200. Only `ShippingWeight` needs to know about the ice pack.
 
 ## When to use
 
 - You often add new operations, but the classes stay the same.
-- The operation is different for each class.
-- The operation doesn't belong in those classes.
+- You need to run a calculation or build a report across a mixed collection or tree.
+- Each type has its own rule for that operation, and keeping the rules together makes them easier to change.
 
 Skip it if you often add new classes, or if you have only one or two operations. A normal method in each class is simpler.
 
@@ -186,29 +187,29 @@ Skip it if you often add new classes, or if you have only one or two operations.
 2. Add `accept()` to the interface of the items.
 3. Write `accept()` in every item class, and call the visitor method for that class.
 4. Write one visitor class for each operation.
-5. Go through the items and pass the visitor to each one.
+5. Pass the visitor to each item. Reuse the same visitor if it needs to keep a running total or build a report as it goes.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
 | You add an operation without editing the items | A new item class means editing every visitor |
-| All code for one operation is in one class | The visitor can only use the public data of the items |
+| All the rules for one operation live together | A visitor may need access to data the item normally keeps private |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Visitor** | Adds an operation that works on **several classes** |
-| [Strategy](/design-patterns/behavioral/strategy) | Swaps the way **one job** is done, and has no method for each class |
-| [Iterator](/design-patterns/behavioral/iterator) | Goes through the items, but doesn't say what to do with them |
+| **Visitor** | Defines **what to do** with each kind of item |
+| [Strategy](/design-patterns/behavioral/strategy) | Offers different ways to do one job, such as choosing a pricing rule |
+| [Iterator](/design-patterns/behavioral/iterator) | Decides **which item comes next**. The loop can pass that item to a visitor |
 | [Composite](/design-patterns/structural/composite) | Builds a tree of objects. A visitor can then work on that tree |
 
 ## Quick recall
 
 <Recall q="What does Visitor do, in one sentence?">
 
-Add a new operation to a group of classes without changing those classes.
+It groups the rules for one operation in a visitor, with one method for each type of item.
 
 </Recall>
 
@@ -224,8 +225,12 @@ One new class that implements `CartVisitor`. `Book` and `Food` stay the same.
 
 </Recall>
 
-<Recall q="What is hard to add with Visitor?">
+<Recall q="The cart now accepts toys. What must change?">
 
-A new item class. Every visitor then needs one more method.
+Add `Toy` with an `accept()` method that calls `visitToy()`. Add `visitToy()` to `CartVisitor` and implement it in both `PriceWithTax` and `ShippingWeight`.
 
 </Recall>
+
+## Further reading
+
+A drawing program can add XML export in a visitor. Each shape leads the exporter to the right formatting method. [Refactoring.Guru’s Visitor example](https://refactoring.guru/design-patterns/visitor)

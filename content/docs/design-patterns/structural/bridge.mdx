@@ -1,6 +1,6 @@
 ---
 title: Bridge
-description: When a class varies in two separate ways, split it into two groups of classes and connect them, so each can grow alone.
+description: Separate what an object does from how it does it, so you can change either side independently.
 icon: Cable
 level: advanced
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-When a class varies in **two separate ways**, split it into **two groups of classes** and connect them, so each can grow alone.
+Bridge is a structural pattern that lets **an abstraction and its implementation evolve independently** by connecting them through an interface.
+
+An alert decides what to say. A sender decides how to deliver it. You can pair any alert with any sender.
 
 ## Problem
 
@@ -30,18 +32,20 @@ Every new choice on one side means a new class for each choice on the other side
 
 ## Solution
 
-Don't put both choices in one class. Let the alert **hold** the object that sends it:
+Give the alert a sender when you create it.
 
 ```php
 $alert = new UrgentAlert(new SmsSender());
 ```
 
-Now there are two groups of classes:
+The two sides have different jobs.
 
-- **Alerts** decide what to say: `NormalAlert`, `UrgentAlert`.
-- **Senders** decide how it travels: `EmailSender`, `SmsSender`.
+- The **abstraction** is the part the app uses. `UrgentAlert` adds an urgent label to the message.
+- The **implementation** does the delivery. Both `EmailSender` and `SmsSender` understand `deliver()`.
 
-The link from the alert to its sender is the **bridge**. For WhatsApp, you add one class, `WhatsAppSender`, and every alert can use it.
+The alert's reference to its sender is the **bridge**. These names describe roles. An abstraction can be an ordinary PHP class, even though this example uses an abstract one.
+
+With three alert types and three delivery channels, you write **3 + 3 concrete classes**. Those six classes give you all **3 × 3 = 9 combinations**.
 
 ## Real-world analogy
 
@@ -49,7 +53,7 @@ A lamp and a light bulb are made separately. You can buy a new lamp and keep the
 
 The lamp is `Alert`, the bulb is a sender such as `SmsSender`, and the screw size is the `Sender` interface.
 
-**To remember it:** any lamp works with any bulb.
+**To remember it:** change the lamp or change the bulb. Keep the same fitting.
 
 ## Structure
 
@@ -153,10 +157,11 @@ Skip it if only one side varies. One interface with a few classes is enough.
 
 ## How to implement
 
-1. Name the two things that vary.
-2. Write an interface for the second one, and one class for each choice.
-3. Write a parent class for the first one, and pass it the interface in the constructor.
-4. Write one child class for each choice of the first one.
+1. Identify two choices that can vary independently, such as urgency and delivery channel.
+2. Give the app a high-level operation such as `Alert::send()`.
+3. Put the work every channel can do in a small interface such as `Sender`. Implement it for each channel.
+4. Let each alert prepare its message and call the sender's `deliver()`.
+5. Choose the pair when you build the alert. The rest of the app only calls `send()`.
 
 ## Pros and cons
 
@@ -169,16 +174,16 @@ Skip it if only one side varies. One interface with a few classes is enough.
 
 | Pattern | How it differs |
 |---|---|
-| **Bridge** | Connects **two groups** of classes that both grow |
-| [Strategy](/design-patterns/behavioral/strategy) | Swaps one part of a class, and the class itself has no variants |
+| **Bridge** | Lets **two groups** grow independently, such as alerts and channels |
+| [Strategy](/design-patterns/behavioral/strategy) | Offers different algorithms for one task, such as choosing the cheapest delivery channel |
 | [Adapter](/design-patterns/structural/adapter) | Joins classes that already exist and don't fit |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Creates objects that fit together, and doesn't connect two groups |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Creates compatible sets of objects. It can choose a valid pair for a Bridge |
 
 ## Quick recall
 
 <Recall q="What does Bridge do, in one sentence?">
 
-When a class varies in two separate ways, it splits the class into two groups of classes and connects them, so each can grow alone.
+It lets two parts change independently by having one use the other through an interface.
 
 </Recall>
 
@@ -194,8 +199,12 @@ You are writing a class for every pair, such as `UrgentEmailAlert` and `UrgentSm
 
 </Recall>
 
-<Recall q="How many classes do you add for WhatsApp?">
+<Recall q="You have four alert types. How many classes do you add to support WhatsApp for all four?">
 
-One, `WhatsAppSender`. Every alert can use it.
+One, `WhatsAppSender`. Once it implements `Sender`, every alert can call its `deliver()` method.
 
 </Recall>
+
+## Further reading
+
+A basic remote and an advanced remote can both control a TV or a radio. Adding a mute button changes the remote side. [Refactoring.Guru’s Bridge example](https://refactoring.guru/design-patterns/bridge)

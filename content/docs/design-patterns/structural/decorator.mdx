@@ -1,6 +1,6 @@
 ---
 title: Decorator
-description: Add behaviour to an object by wrapping it in another object, without changing its class.
+description: Wrap one object in layers that add behaviour while keeping the interface its callers use.
 icon: Layers
 level: intermediate
 related:
@@ -11,11 +11,13 @@ related:
 
 ## Intent
 
-Add behaviour to an object by **wrapping it in another object**, without changing its class.
+Decorator is a structural pattern that **adds behaviour to an individual object** by wrapping it in another object with the same interface.
+
+A coffee with milk is still a `Coffee`. You can wrap it again to add sugar.
 
 ## Problem
 
-A café app has a class for coffee, with a price and a description. Then customers ask for extras. You add a child class for each one:
+A café app starts with a `Coffee` class that gives a price and a description. Then customers ask for extras. You try a child class for each combination.
 
 ```php
 class CoffeeWithMilk extends Coffee {}
@@ -25,7 +27,7 @@ class CoffeeWithMilkAndSugar extends Coffee {}
 
 Next week the café adds caramel. Now you also need caramel with milk, caramel with sugar, and caramel with both.
 
-Every new extra doubles the number of classes.
+If each extra can be included or left out, every new extra doubles the number of combinations.
 
 ## Solution
 
@@ -35,13 +37,13 @@ Make each extra a small object that wraps the coffee:
 $coffee = new WithSugar(new WithMilk(new PlainCoffee()));
 ```
 
-`WithMilk` and `WithSugar` are **decorators**: objects that wrap another object and add something to it.
+Here `Coffee` becomes an interface. Each **decorator**, also called a *wrapper*, implements it and holds another `Coffee`.
 
-- A decorator holds a coffee inside it.
-- It asks that coffee for its price, then adds its own price.
-- It is also a `Coffee`, so another decorator can wrap it.
+- The cashier calls `price()` on the outermost layer, `WithSugar`.
+- Sugar asks milk for the price. Milk asks the plain coffee.
+- The plain coffee returns 3 euros. Milk adds 2, then sugar adds 1.
 
-For caramel, you add one class.
+The café can pick the layers for each order at runtime. Adding caramel takes one more class.
 
 ## Real-world analogy
 
@@ -143,29 +145,31 @@ echo "{$coffee->description()}: {$coffee->price()} euros\n";
 Coffee, milk, sugar: 6 euros
 ```
 
-The price is 3 + 2 + 1. Each class knows only its own part, and `PlainCoffee` never changed.
+Try swapping the two wrappers. The price stays at 6 euros, but the description becomes `Coffee, sugar, milk`. Order can matter even when the price looks right.
 
 ## When to use
 
 - Some objects need extras, and others don't.
 - You want to combine the extras freely.
-- You can't change or extend the original class.
+- You want extra behaviour for a `final` class such as `PlainCoffee`. PHP lets you wrap it even though it forbids subclasses.
 
-Skip it if every object needs the extra. Put it in the class itself.
+If you control the class and every object needs the same extra, putting it directly in the class is simpler.
 
 ## How to implement
 
 1. Write an interface for the object and its extras.
 2. Write the basic class.
 3. For each extra, write a class that implements the interface and takes an object of that interface in its constructor.
-4. In each method, call the object inside and add the extra part.
-5. Wrap the objects where you create them.
+4. Forward calls to the wrapped object. Add the extra work before or after the call.
+5. Let the code taking the order choose the layers. Give the cashier the outermost object.
+
+If many decorators repeat the same forwarding methods, a shared base decorator can implement those once. Each extra then overrides only the methods it changes.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| One class for each extra, not for each combination | Many small objects are harder to debug |
+| One class for each extra covers many combinations | Removing a layer in the middle can mean rebuilding the stack |
 | The original class doesn't change | The order of the wrappers can change the result |
 
 ## Related patterns
@@ -175,8 +179,9 @@ Skip it if every object needs the extra. Put it in the class itself.
 | **Decorator** | Keeps the interface and **adds behaviour** |
 | [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access |
 | [Adapter](/design-patterns/structural/adapter) | Changes the interface of a class, so it fits your code |
-| [Composite](/design-patterns/structural/composite) | Holds many objects, while a decorator holds one |
-| [Strategy](/design-patterns/behavioral/strategy) | Replaces a part inside the object, while a decorator wraps the outside |
+| [Composite](/design-patterns/structural/composite) | Groups several children and combines their work |
+| [Strategy](/design-patterns/behavioral/strategy) | Selects one algorithm for a task, such as how to calculate a discount |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Lets a handler stop a request before it reaches the next handler |
 
 ## Quick recall
 
@@ -186,9 +191,9 @@ It adds behaviour to an object by wrapping it in another object, without changin
 
 </Recall>
 
-<Recall q="How does WithMilk calculate its price?">
+<Recall q="You wrap a plain coffee in WithMilk twice. What price does the cashier see?">
 
-It asks the coffee inside for its price, then adds the price of the milk.
+7 euros. Both layers run, so each adds 2 euros to the original 3.
 
 </Recall>
 
@@ -203,3 +208,7 @@ So you can use it anywhere a coffee is expected, and wrap it in another decorato
 Both keep the interface. Decorator adds behaviour, and Proxy controls access.
 
 </Recall>
+
+## Further reading
+
+A file writer can compress data, encrypt it or do both. Follow the order in which the layers run on a write and on a read. [Refactoring.Guru’s Decorator example](https://refactoring.guru/design-patterns/decorator)

@@ -1,6 +1,6 @@
 ---
 title: Memento
-description: Save the state of an object so you can go back to it later, and keep its fields private.
+description: Let an object save its own state in a snapshot and restore it later. Other code only needs to keep the snapshot.
 icon: FileClock
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-**Save the state** of an object so you can **go back to it later**, and keep its fields private.
+Memento is a behavioral pattern that lets you **save and restore an object's state** while keeping its details private.
+
+In a game, the player chooses when to save. The game decides which values a save point needs.
 
 ## Problem
 
@@ -33,19 +35,19 @@ The code outside must know every field of the game, and it is easy to miss one.
 
 ## Solution
 
-Let the game save and load itself:
+Ask the game for a save point. After the fight, the player can use it to go back.
 
 ```php
 $savePoint = $game->save();
-$game->load($savePoint);
+// Play the fight.
+$savePoint->restore();
 ```
 
-- `$savePoint` is the **memento**: a small object that holds the saved values.
-- The game creates it, because the game knows all its own fields.
-- The code outside only keeps it, and gives it back later.
-- The saved values can't change, because the class is `readonly`.
+- The game knows which values must change together. It saves the level and coins in a **memento**, also called a **snapshot**.
+- The code that keeps the snapshot is the **caretaker**. It decides when to save and when to go back.
+- The snapshot remembers which game created it. Calling `restore()` puts the saved values back into that game.
 
-If you add lives, you change only the game and the save point.
+If you add lives, only `Game` and `SavePoint` need to change. The caretaker still calls the same two methods.
 
 ## Real-world analogy
 
@@ -63,19 +65,22 @@ classDiagram
     -int level
     -int coins
     +save() SavePoint
-    +load(savePoint)
+    +setProgress(level, coins)
   }
   class SavePoint {
-    +int level
-    +int coins
+    -Game game
+    -int level
+    -int coins
+    +restore()
   }
-  Game ..> SavePoint : creates and reads
+  Game ..> SavePoint : creates
+  SavePoint --> Game : restores
 ```
 
 | Name in books | Here | What it does |
 |---|---|---|
-| Originator | `Game` | Creates save points and loads them |
-| Memento | `SavePoint` | Holds the saved values |
+| Originator | `Game` | Chooses what to save and creates the snapshot |
+| Memento | `SavePoint` | Holds the saved values and restores them to the right game |
 | Caretaker | The code at the end | Keeps the save point and decides when to load it |
 
 ## PHP example
@@ -88,9 +93,15 @@ declare(strict_types=1);
 final readonly class SavePoint
 {
     public function __construct(
-        public int $level,
-        public int $coins,
+        private Game $game,
+        private int $level,
+        private int $coins,
     ) {}
+
+    public function restore(): void
+    {
+        $this->game->setProgress($this->level, $this->coins);
+    }
 }
 
 final class Game
@@ -98,7 +109,7 @@ final class Game
     private int $level = 1;
     private int $coins = 0;
 
-    public function play(int $level, int $coins): void
+    public function setProgress(int $level, int $coins): void
     {
         $this->level = $level;
         $this->coins = $coins;
@@ -106,13 +117,7 @@ final class Game
 
     public function save(): SavePoint
     {
-        return new SavePoint($this->level, $this->coins);
-    }
-
-    public function load(SavePoint $savePoint): void
-    {
-        $this->level = $savePoint->level;
-        $this->coins = $savePoint->coins;
+        return new SavePoint($this, $this->level, $this->coins);
     }
 
     public function show(): void
@@ -122,14 +127,14 @@ final class Game
 }
 
 $game = new Game();
-$game->play(level: 3, coins: 50);
+$game->setProgress(level: 3, coins: 50);
 $game->show();
 $savePoint = $game->save();
 
-$game->play(level: 4, coins: 0);
+$game->setProgress(level: 4, coins: 0);
 $game->show();
 
-$game->load($savePoint);
+$savePoint->restore();
 $game->show();
 ```
 
@@ -139,9 +144,11 @@ Level 4, 0 coins
 Level 3, 50 coins
 ```
 
-The code at the end never reads the level or the coins. It only keeps `$savePoint` and gives it back.
+Restoring one save point brings back **both** level 3 and 50 coins. The caretaker doesn't have to figure out which changes happened during the fight.
 
-If a saved field is an object that can change, `clone` it when you save and when you load. Otherwise the game and the save point share the same object.
+The snapshot's `private` fields hide its contents from the caretaker. The `readonly` class keeps the saved numbers fixed while the game continues.
+
+If you add a mutable inventory object, a second reference to it would let later changes affect the saved game. Store a separate copy of the inventory's values in the snapshot.
 
 ## When to use
 
@@ -153,32 +160,32 @@ Skip it if the object never changes after you create it. Keep the old object ins
 
 ## How to implement
 
-1. Create a `readonly` class with the fields you want to save.
-2. Add a `save()` method that returns a new object of that class.
-3. Add a `load()` method that copies the values back.
-4. Outside, keep the saved object and pass it to `load()` when you need it.
+1. Decide which values must return together. Put them in a snapshot that won't change.
+2. Give the game a `save()` method that makes a fresh snapshot before a risky action.
+3. Give the snapshot a `restore()` method that sends the saved values back to the original game.
+4. Let the caretaker keep the snapshots. For several levels of undo, save one before each action and restore the most recent one first.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| The fields of the object stay private | Many saves can use a lot of memory |
-| Saving and loading are in one class | PHP can't stop other code from reading the saved values |
+| The caretaker can manage history without knowing the game rules | Many saves can use a lot of memory |
+| The game's fields stay private | Each new field needs a decision about whether to save it |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Memento** | Saves the values of an object, so it can go back to them |
-| [Command](/design-patterns/behavioral/command) | Saves the action, not the values. For undo, the two can work together |
-| [Prototype](/design-patterns/creational/prototype) | Copies the whole object to get a new one |
-| [State](/design-patterns/behavioral/state) | Changes how an object behaves, and saves nothing |
+| **Memento** | Restores an **earlier version** of the same object |
+| [Command](/design-patterns/behavioral/command) | Packages an action. To undo it, the command can keep a memento from just before it ran |
+| [Prototype](/design-patterns/creational/prototype) | Copies an existing object to create a new one |
+| [State](/design-patterns/behavioral/state) | Changes what an object does in its current state |
 
 ## Quick recall
 
 <Recall q="What does Memento do, in one sentence?">
 
-It saves the state of an object so you can go back to it later, and keeps its fields private.
+It lets an object make a snapshot and restore it later while the rest of the program just looks after the snapshot.
 
 </Recall>
 
@@ -190,6 +197,16 @@ It saves the state of an object so you can go back to it later, and keeps its fi
 
 <Recall q="What does the code outside do with the save point?">
 
-It keeps it, and gives it back to `load()` later. It doesn't read the values.
+It holds on to the snapshot and calls `restore()` when the player asks to go back. The saved values stay private.
 
 </Recall>
+
+<Recall q="You save before each fight. After three fights, which save point undoes just the last one?">
+
+The one taken before fight three. Restore it first and keep the earlier two if the player wants to go back further.
+
+</Recall>
+
+## Further reading
+
+An editor saves a snapshot before an edit. Undo restores the text, cursor and selection together. [Refactoring.Guru’s Memento example](https://refactoring.guru/design-patterns/memento)

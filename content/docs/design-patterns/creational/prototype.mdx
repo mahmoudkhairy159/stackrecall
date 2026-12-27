@@ -1,6 +1,6 @@
 ---
 title: Prototype
-description: Create a new object by copying an existing one, instead of building it from zero.
+description: Copy a ready-made object and change only what differs. The object itself handles how its parts are copied.
 icon: Copy
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Create a new object by **copying an existing one**, instead of building it from zero.
+Prototype is a creational pattern that lets you **copy a ready-made object** without knowing its exact class or how to build it.
+
+Last week's shopping list is the prototype. Clone it to get a separate list for this week, then edit the quantities.
 
 ## Problem
 
@@ -30,17 +32,21 @@ Copying by hand forgets things, and the two lists are still connected.
 
 ## Solution
 
-Let PHP copy the whole object:
+Ask PHP for a copy.
 
 ```php
 $copy = clone $list;
 ```
 
-The object you copy is called the **prototype**.
+The caller only needs to know that the object can be cloned. The class decides how to handle its own fields, even private ones.
 
-- `clone` copies every field, so you can't forget one.
-- But if a field holds objects, the copy gets **the same objects**, not new ones.
-- To fix that, write a `__clone()` method. PHP calls it on the new copy, and there you clone the items too.
+| PHP code | What happens when you change a quantity? |
+| --- | --- |
+| `$copy = $list` | Both names point to the same list. Both show the change. |
+| `$copy = clone $list` with no `__clone()` | The lists are separate but share their items. Both show the change. This is a **shallow copy**. |
+| `clone` with the `__clone()` below | The new list gets its own items. Only the copy changes. |
+
+PHP calls `__clone()` on the new object after the shallow copy. Use it to copy the parts that should change independently.
 
 ## Real-world analogy
 
@@ -133,13 +139,14 @@ This week (Corner Market)
 - Bread: 1
 ```
 
-The copy kept the shop, and last week still has 2 milk. Without `__clone()`, both lists would show 5.
+The copy keeps the shop, but only this week's milk quantity rises to 5. Without `__clone()`, both lists would show 5.
 
 ## When to use
 
 - Users duplicate things, such as lists, documents or projects.
 - A new object is almost the same as one you already have.
-- Creating the object from zero is slow or takes many steps.
+- You have several useful starting points. A **prototype registry** can be as simple as a list of presets by name. For example, `clone $presets['weekly']` starts an order without changing the saved list.
+- The caller receives an object through an interface and doesn't know which constructor to call.
 
 Skip it if the object is small and easy to create. A normal `new` is clearer.
 
@@ -147,7 +154,7 @@ Skip it if the object is small and easy to create. A normal `new` is clearer.
 
 1. Copy the object with `clone`.
 2. Look for fields that hold objects.
-3. In `__clone()`, clone each of those objects that can change.
+3. In `__clone()`, copy the parts that belong to the new object. Keep references to anything the copies should share.
 4. Reset what the copy must not keep, such as its ID.
 5. Test it: change the copy, and check that the original stays the same.
 
@@ -155,15 +162,15 @@ Skip it if the object is small and easy to create. A normal `new` is clearer.
 
 | Pros | Cons |
 |---|---|
-| No field is forgotten | You must remember to clone the objects inside |
-| Less code than building it again | A copied ID or date can be wrong for the new object |
+| The caller can copy a preset without knowing its class | A copied ID or date can be wrong for the new object |
+| Each class owns its copying rules | If two objects point back to each other, blindly cloning both can loop forever |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
 | **Prototype** | Copies an object that already exists |
-| [Factory Method](/design-patterns/creational/factory-method) | Creates a new object from zero, and a child class chooses which |
+| [Factory Method](/design-patterns/creational/factory-method) | A subclass chooses which product to supply. It can even supply a clone |
 | [Builder](/design-patterns/creational/builder) | Builds a new object step by step |
 | [Memento](/design-patterns/behavioral/memento) | Saves an object's state, to go back to it later |
 
@@ -171,7 +178,7 @@ Skip it if the object is small and easy to create. A normal `new` is clearer.
 
 <Recall q="What does Prototype do, in one sentence?">
 
-Create a new object by copying an existing one, instead of building it from zero.
+It gives the caller a new object by copying one that's already set up.
 
 </Recall>
 
@@ -186,3 +193,13 @@ It doesn't copy that object. The original and the copy both use the same one.
 To clone every `Item`. Then a change in the new list doesn't change the old list.
 
 </Recall>
+
+<Recall q="Your app offers weekly and holiday lists. Do you need a subclass for each preset?">
+
+No. Store two ready-made lists by name and clone the one the customer chooses. The original stays ready for the next order.
+
+</Recall>
+
+## Further reading
+
+A drawing tool duplicates a selection of shapes. It can ask each shape for a copy without learning how to build every kind of shape. [Refactoring.Guru’s Prototype example](https://refactoring.guru/design-patterns/prototype)

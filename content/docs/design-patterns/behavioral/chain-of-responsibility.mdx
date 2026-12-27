@@ -1,6 +1,6 @@
 ---
 title: Chain of Responsibility
-description: Pass a request along a line of objects until one of them can deal with it.
+description: A request moves through a line of handlers. Each one decides whether to act and whether to pass it on.
 icon: Link
 level: intermediate
 related:
@@ -11,7 +11,11 @@ related:
 
 ## Intent
 
-Pass a request **along a line of objects** until one of them can deal with it.
+Chain of Responsibility is a behavioral pattern that sends a request through **a line of handlers**. Each handler decides what to do and whether to pass the request on.
+
+In a shop, the chatbot can answer a simple question or pass it to an agent. The customer never has to pick the right person.
+
+You may also see the name *Chain of Command* or the abbreviation *CoR*.
 
 ## Problem
 
@@ -30,22 +34,24 @@ public function answer(string $topic): void
 }
 ```
 
-Now the night shift has no manager, so it needs a second version of this method.
+The night shift has no manager. Now the method must check the shift as well as the topic.
 
 One method knows everybody's job, and every change in the team means editing it.
 
 ## Solution
 
-Give each helper its own class. If a helper can't answer, it passes the question to the next one:
+Give each helper its own class and link the helpers in the order you want to try them.
 
 ```php
 $support = new Chatbot(new Agent(new Manager()));
 ```
 
-- Each helper is a **handler**: an object that can answer the question or pass it on.
-- Each handler knows only the next handler.
-- The customer's question always goes to the first one.
-- For the night shift, you build a shorter line: `new Chatbot(new Agent())`.
+Every helper offers the same `handle()` method and knows only its next neighbour. Here the chatbot gets the question first. For the night shift, build a shorter chain with `new Chatbot(new Agent())`.
+
+The important choice is **when to stop**.
+
+- **First match.** The chatbot answers an opening hours question and stops. No one else needs to reply.
+- **Series of checks.** For a refund, one handler can check the receipt and another can check the return date. Each passes the request on if its check succeeds. A failed check stops the refund.
 
 ## Real-world analogy
 
@@ -72,7 +78,7 @@ classDiagram
 
 | Name in books | Here | What it does |
 |---|---|---|
-| Handler | `Helper` | Knows the next handler and passes the question on |
+| Handler and base class | `Helper` | Defines `handle()` and shares the code for passing a question on |
 | Concrete handlers | `Chatbot`, `Agent`, `Manager` | Answer the topics they know |
 | Client | The code at the end | Builds the line and asks the first handler |
 
@@ -157,33 +163,33 @@ Skip it if the choices are few and never change. A short `if` or `match` is simp
 
 ## How to implement
 
-1. Write a parent class that stores the next handler and passes the request to it.
-2. Write one child class for each handler.
-3. In each child, deal with the request or call the parent method.
-4. Decide what happens when nobody can handle the request.
-5. Build the line in one place, and give each request to the first handler.
+1. Agree on a method every handler accepts, such as `handle(string $topic)`.
+2. Give each handler an optional next handler. A shared parent class can take care of forwarding.
+3. In each handler, decide what work to do and when to stop.
+4. Choose a fallback for requests that reach the end unanswered.
+5. Build the chain for the current shift and give the caller its starting handler.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
 | Each handler is small and has one job | A request can reach the end without an answer |
-| You can add, remove or reorder handlers easily | It is harder to see which handler answered |
+| You can change the order without editing the handlers | An early match can hide a more specific handler later in the chain |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Chain of Responsibility** | Passes a request along until **one** object deals with it |
-| [Decorator](/design-patterns/structural/decorator) | Each object adds something, and normally none of them stops the call |
-| [Command](/design-patterns/behavioral/command) | Turns the request itself into an object |
-| [Composite](/design-patterns/structural/composite) | Builds a tree of objects, not a line |
+| **Chain of Responsibility** | Each handler decides whether the **next handler** gets the request |
+| [Decorator](/design-patterns/structural/decorator) | Each wrapper adds behaviour around a call to the wrapped object |
+| [Command](/design-patterns/behavioral/command) | Packages the request as an object that you can pass down the chain |
+| [Composite](/design-patterns/structural/composite) | Organises objects into a tree. A path from a leaf to its parents can form a chain |
 
 ## Quick recall
 
 <Recall q="What does Chain of Responsibility do, in one sentence?">
 
-It passes a request along a line of objects until one of them can deal with it.
+It links handlers so the caller can make one request and let each handler decide whether to continue.
 
 </Recall>
 
@@ -198,3 +204,13 @@ It can't answer it, so it calls `parent::handle()`, which passes the question to
 The last helper has no next one, so `Helper` prints a "nobody can answer" message. Always plan for this case.
 
 </Recall>
+
+<Recall q="A new helper answers every question with a standard reply. Where should it go?">
+
+Last. If it goes first and stops the chain, even a refund question will never reach the manager.
+
+</Recall>
+
+## Further reading
+
+A help request starts at the selected button. If the button has no help text, the request can travel up to its panel and then its dialog. [Refactoring.Guru’s Chain of Responsibility example](https://refactoring.guru/design-patterns/chain-of-responsibility)

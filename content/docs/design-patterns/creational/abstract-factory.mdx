@@ -1,6 +1,6 @@
 ---
 title: Abstract Factory
-description: One factory creates a whole set of objects that fit together, so you never mix parts from different sets.
+description: Choose one factory for a family of matching objects. The code that uses them only needs their interfaces.
 icon: Boxes
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-One factory creates **a whole set of objects that fit together**, so you never mix parts from different sets.
+Abstract Factory is a creational pattern that lets you **create a family of matching products** without naming their concrete classes in the code that uses them.
+
+Choose a wedding theme once. Now the kitchen can ask for a cake and the printer can ask for a card, and both get the wedding version.
 
 ## Problem
 
@@ -31,28 +33,29 @@ The theme is chosen in many places, and one mistake gives the customer a mixed s
 
 ## Solution
 
-Choose the theme once, and let one object create both parts:
+Choose a factory for the order. Ask that same factory for both products.
 
 ```php
 $cake = $theme->createCake();
 $card = $theme->createCard();
 ```
 
-`$theme` is the **factory**: an object whose job is to create other objects.
+Each row is a **family**. Each column after the first is a **product type**.
 
-- `BirthdayTheme` creates only birthday things.
-- `WeddingTheme` creates only wedding things.
-- Both have the same interface, `PartyTheme`. This interface is the **abstract factory**.
+| Factory | Cake | Card |
+| --- | --- | --- |
+| `BirthdayTheme` | Chocolate with candles | Happy birthday! |
+| `WeddingTheme` | Three white layers | To the happy couple! |
 
-The cake and the card now always match. For a new theme, you add new classes and don't edit the old ones.
+`PartyTheme` is the **abstract factory**. Both factories implement it. Its methods return the interfaces `Cake` and `Card`, so the order code works with either row.
 
 ## Real-world analogy
 
-A camera brand sells bodies and lenses that fit each other. You choose the brand first, then take both parts from it. A lens from another brand may not fit.
+A camera shop sells bodies and lenses for several lens mounts. Pick a mount first, then choose a body and a lens that use it.
 
-The brand is the theme, and the body and the lens are the cake and the card.
+The mount is the theme, and the body and the lens are the cake and the card.
 
-**To remember it:** choose the brand once, and every part fits.
+**To remember it:** pick one row and take all your parts from it.
 
 ## Structure
 
@@ -164,7 +167,7 @@ Cake: white cake with three layers
 Card: To the happy couple!
 ```
 
-`prepareParty()` never chooses a cake or a card. It gets both from one theme, so they match.
+`prepareParty()` asks for each product separately. Calling both methods on the same factory keeps the pair together.
 
 ## When to use
 
@@ -176,31 +179,32 @@ Skip it if you create only one kind of object. A [Factory Method](/design-patter
 
 ## How to implement
 
-1. Write one interface for each kind of object, such as `Cake` and `Card`.
-2. Write the factory interface, with one create method for each kind.
-3. Write one factory class for each set, and return only objects from that set.
-4. Choose the factory once, when the program starts, and pass it to the code that needs it.
+1. List the product types and the families, as in the table above.
+2. Give each product type an interface, such as `Cake` or `Card`.
+3. Give the factory interface one method per product type. Return the product interface from each method.
+4. Write a factory for each family. Test that its products work together.
+5. Choose the factory when you take the order and pass it to `prepareParty()`.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Objects from one factory always match | Many small classes and interfaces |
-| You add a new set without editing old code | A new kind of object, such as a balloon, changes every factory |
+| One place decides which products go together | Each family needs its own factory and products |
+| A new family leaves the order code alone | A new product type adds a method to every factory |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
 | **Abstract Factory** | One object creates **a set** of objects that fit together |
-| [Factory Method](/design-patterns/creational/factory-method) | A child class creates **one** object |
-| [Builder](/design-patterns/creational/builder) | Builds one object in several steps |
+| [Factory Method](/design-patterns/creational/factory-method) | A subclass overrides a method to choose the product a parent routine uses |
+| [Builder](/design-patterns/creational/builder) | Collects the steps of a complex order before handing over the finished result |
 
 ## Quick recall
 
 <Recall q="What does Abstract Factory do, in one sentence?">
 
-One factory creates a whole set of objects that fit together, so you never mix parts from different sets.
+A factory supplies related products through shared interfaces, so the caller can switch the entire family in one place.
 
 </Recall>
 
@@ -210,8 +214,12 @@ Both come from the same theme object, and `WeddingTheme` creates only wedding th
 
 </Recall>
 
-<Recall q="Which is easier to add: a new theme or a new kind of object?">
+<Recall q="Would you have to change both existing factories to add a graduation theme? What about balloons?">
 
-A new theme. You only add classes. A new kind of object, such as a balloon, changes `PartyTheme` and every theme class.
+A balloon adds a column. Every factory needs `createBalloon()`. Graduation adds a row, so you only need a new factory and its matching products.
 
 </Recall>
+
+## Further reading
+
+A desktop app needs its buttons and checkboxes to match. Choosing the operating system picks the factory for both. [Refactoring.Guru’s Abstract Factory example](https://refactoring.guru/design-patterns/abstract-factory)

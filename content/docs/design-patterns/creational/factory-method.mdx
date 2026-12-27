@@ -1,6 +1,6 @@
 ---
 title: Factory Method
-description: A parent class has a method that creates an object, and each child class decides which object it creates.
+description: Keep the main work in a parent class and let a child class choose which object to create.
 icon: Factory
 level: beginner
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-A parent class has a method that creates an object, and **each child class decides which object it creates**.
+Factory Method is a creational pattern. A parent class defines a method for creating an object. **Subclasses can override that method to choose which type to return.**
+
+`Notifier` knows how to send a greeting. Its subclasses choose whether the message travels by email or SMS. You may also see this pattern called *Virtual Constructor*.
 
 ## Problem
 
@@ -34,19 +36,18 @@ Every new message type means editing a class that already works.
 
 ## Solution
 
-Don't write `new Email()` inside `notify()`. Call a method instead:
+Give `notify()` one way to ask for a message.
 
 ```php
 $message = $this->createMessage();
 ```
 
-`createMessage()` is the **factory method**. Its only job is to create the object.
+`createMessage()` is the **factory method**. It promises to return a `Message`. That promise lets `notify()` call `send()` without knowing which class it got.
 
-- The parent class doesn't say which object it creates.
-- `EmailNotifier` overrides the method and returns an `Email`.
-- `SmsNotifier` overrides the method and returns an `Sms`.
+- `EmailNotifier` returns an `Email`.
+- `SmsNotifier` returns an `Sms`.
 
-`notify()` works with both, because `Email` and `Sms` have the same interface. For WhatsApp, you add two small classes and edit nothing.
+The returned object is called the **product**. The factory method can make a new one or reuse one that's already available. Either way, the parent keeps the greeting and delivery steps in one place.
 
 ## Real-world analogy
 
@@ -54,7 +55,7 @@ Every branch of a bakery follows the same rule: "greet the customer, then give t
 
 The rule is `notify()`, "the bread of the day" is `createMessage()`, and each branch is a child class.
 
-**To remember it:** the parent says "create one", and the child says which one.
+**To remember it:** the bakery sets the routine. Each branch picks the bread.
 
 ## Structure
 
@@ -149,7 +150,7 @@ Email: Hello! Your order is ready.
 SMS: Hello! Your order is ready.
 ```
 
-`notify()` is written once, and it never mentions `Email` or `Sms`.
+Follow the SMS call. `notify()` calls `createMessage()` on the `SmsNotifier`, gets an `Sms` and sends the greeting. To add WhatsApp, write a `Message` and a notifier for it. The greeting stays in `notify()`.
 
 ## When to use
 
@@ -157,42 +158,42 @@ SMS: Hello! Your order is ready.
 - You expect more kinds of that object later.
 - You write a library, and its users should be able to add their own kind.
 
-Skip it if the created object is the only thing that changes. Passing the object to the constructor is simpler: `new Notifier(new Sms())`.
+If the caller already has a suitable message, consider [passing it to the constructor](/oop/relationships/dependency-injection). That design can use a single concrete notifier.
 
 ## How to implement
 
-1. Give all the created objects the same interface.
-2. In the parent class, move `new` into its own method that returns the interface.
-3. Make that method abstract.
-4. Write one child class for each kind of object, and return the right object there.
+1. Give the products a common type, such as `Message`.
+2. Replace the direct `new Email()` in the parent routine with a call to `createMessage()`.
+3. Return a default product if one makes sense. Otherwise declare the method `abstract`, as in the example.
+4. Override the method in each subclass that needs a different product.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| You add a new kind without editing old code | Each new kind needs its own child class |
-| The shared work is written once | More classes to read |
+| The parent only depends on the product interface | A new product may need a new creator subclass too |
+| A library user can change one step and keep the rest | To see which product you get, you must find the chosen subclass |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Factory Method** | A child class creates **one** object |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | A separate object creates **a set** of objects that fit together |
-| [Template Method](/design-patterns/behavioral/template-method) | Child classes fill in any step, not only the one that creates an object |
+| **Factory Method** | Override a creation step to choose a product |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Pass in a factory that supplies a whole family of matching products |
+| [Template Method](/design-patterns/behavioral/template-method) | Fix the order of a routine and let children fill in selected steps. A factory method can be one of those steps |
 | [Prototype](/design-patterns/creational/prototype) | Copies an existing object and needs no child class |
 
 ## Quick recall
 
 <Recall q="What does Factory Method do, in one sentence?">
 
-A parent class has a method that creates an object, and each child class decides which object it creates.
+The parent asks for a product through a method that a subclass can override.
 
 </Recall>
 
-<Recall q="In the example, which method is the factory method?">
+<Recall q="Every notifier should use email unless it chooses another channel. Must createMessage() be abstract?">
 
-`createMessage()`. The parent calls it, and each child class decides what it returns.
+No. The parent can return an `Email` by default. Only the notifiers that need another channel have to override `createMessage()`.
 
 </Recall>
 
@@ -207,3 +208,7 @@ They have the same interface, `Message`, so `notify()` can call `send()` on eith
 No. That is usually called a simple factory. In Factory Method, a child class makes the choice.
 
 </Recall>
+
+## Further reading
+
+A delivery planner can send a truck by road or a ship by sea. Both follow the same delivery routine. [Refactoring.Guru’s Factory Method example](https://refactoring.guru/design-patterns/factory-method)

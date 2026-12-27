@@ -1,6 +1,6 @@
 ---
 title: State
-description: An object behaves differently depending on its state, and each state has its own class.
+description: An object hands each action to its current state. Changing that state changes how the object responds.
 icon: ToggleLeft
 level: intermediate
 related:
@@ -11,11 +11,13 @@ related:
 
 ## Intent
 
-An object **behaves differently depending on its state**, and each state has its own class.
+State is a behavioral pattern that puts the rules for each state in a separate object. **The current state decides what an action does.**
+
+Call `cancel()` on a paid order and you get a refund. Call it on a shipped order and the shop refuses.
 
 ## Problem
 
-An order in your shop is new, paid or shipped. When a customer cancels, the right action depends on that:
+Suppose your shop checks the order status every time a customer cancels.
 
 ```php
 public function cancel(): void
@@ -38,17 +40,22 @@ The rules for one status are spread over many methods, and it is easy to forget 
 
 ## Solution
 
-Give each status its own class. The order keeps one of these objects and asks it what to do:
+Give each status its own class. The order holds one state object at a time. It hands the action to that object and keeps the state it gets back.
 
 ```php
 $this->state = $this->state->cancel();
 ```
 
-- Each class is a **state**. `PaidState` holds all the rules for a paid order.
-- All states have the same methods: `pay()` and `cancel()`.
-- Each method returns the next state, and the order stores it. This is how a state moves the order to another state.
+Moving from one state to another is a **transition**. You can read the shop's rules by starting with the current state and picking an action.
 
-The order needs no `if`, because its state object already knows the rules.
+| Current state | `pay()` | `cancel()` |
+|---|---|---|
+| New | Move to Paid | Move to Cancelled |
+| Paid | Refuse | Refund and move to Cancelled |
+| Shipped | Refuse | Refuse |
+| Cancelled | Refuse | Refuse |
+
+This is a small **finite-state machine**. It has a fixed set of states and rules for moving between them. Each refusal leaves the order in its current state.
 
 ## Real-world analogy
 
@@ -161,7 +168,7 @@ Order cancelled. Money sent back.
 You can't cancel this order.
 ```
 
-`cancel()` gives a different result for each order, but `Order` has no `if`. `ShippedState` is empty because a shipped order allows neither action.
+`ShippedState` and `CancelledState` are empty because they inherit both refusals from `OrderState`. Returning `$this` keeps the state unchanged. The second order starts in `ShippedState` so you can see a refusal.
 
 ## When to use
 
@@ -173,11 +180,11 @@ Skip it if there are only two or three statuses with few rules. An enum and a sm
 
 ## How to implement
 
-1. List the states and the actions.
-2. Write a parent class for the states, with one method for each action.
-3. Write one class for each state, and move its rules there.
-4. Keep the current state in the main object, and pass each action to it.
-5. Let each state choose the next state.
+1. Make a table of states and actions. Mark the next state or the reason to refuse each action.
+2. Put only the actions that depend on state in a shared interface or abstract class.
+3. Write one class for each state. Put common rules in the parent when several states share them.
+4. Give the main object a starting state and have it pass actions to that state.
+5. Decide who chooses the next state. Here each state returns its choice and `Order` stores it.
 
 ## Pros and cons
 
@@ -190,22 +197,22 @@ Skip it if there are only two or three statuses with few rules. An enum and a sm
 
 | Pattern | How it differs |
 |---|---|
-| **State** | The states can move the object to another state |
-| [Strategy](/design-patterns/behavioral/strategy) | The code outside chooses the object, and strategies don't know each other |
+| **State** | An action can change which rules apply next. Paying changes how cancellation works |
+| [Strategy](/design-patterns/behavioral/strategy) | A caller picks a way to do one job, such as calculating a discount |
 | [Bridge](/design-patterns/structural/bridge) | Splits one big class into two parts that can grow separately |
-| [Singleton](/design-patterns/creational/singleton) | Makes sure that a class has only one object. It says nothing about behaviour |
+| [Singleton](/design-patterns/creational/singleton) | Limits a class to one instance. Two orders can each have their own `PaidState` |
 
 ## Quick recall
 
 <Recall q="What does State do, in one sentence?">
 
-An object behaves differently depending on its state, and each state has its own class.
+An object passes an action to its current state, which holds the rules for that situation.
 
 </Recall>
 
-<Recall q="In the example, why does Order need no if?">
+<Recall q="A customer cancels a paid order twice. How many refunds do they get?">
 
-It passes each action to its current state object, and that object already knows the rules.
+One. The first cancellation returns `CancelledState`, which refuses the second request.
 
 </Recall>
 
@@ -217,6 +224,10 @@ It passes each action to its current state object, and that object already knows
 
 <Recall q="How does State differ from Strategy?">
 
-With State, the states can move the object to another state. With Strategy, the code outside chooses.
+State models how the rules change over an object's lifetime. Strategy lets a caller choose between ways of doing a job.
 
 </Recall>
+
+## Further reading
+
+A player’s buttons change jobs when the controls lock. Trace the same button press in two playback states. [Refactoring.Guru’s State example](https://refactoring.guru/design-patterns/state)

@@ -1,6 +1,6 @@
 ---
 title: Adapter
-description: Wrap a class that doesn't fit your code in one that does, so neither side has to change.
+description: An adapter translates calls and data so your code can use a service with a different interface.
 icon: Plug
 level: beginner
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Wrap a class that **doesn't fit** your code in one that does, so **neither side has to change**.
+Adapter is a structural pattern that **translates one interface into another** so two objects can work together.
+
+The weather screen asks for Celsius. The adapter calls a service that returns Fahrenheit and converts the result.
 
 ## Problem
 
@@ -37,21 +39,22 @@ The same conversion is now everywhere, and one mistake shows a wrong temperature
 Put the conversion in one small class that has the method your app already uses:
 
 ```php
-$weather = new WeatherAdapter(new ForeignWeatherService());
+$weather = new WeatherAdapter(new WeatherApi());
 echo $weather->celsius('Boston');
 ```
 
-`WeatherAdapter` is the **adapter**: a class that translates between two classes that don't fit.
+This is an **object adapter**. It wraps a service and translates in two places.
 
-- It has the method your app expects, `celsius()`.
-- Inside, it calls `getTempF()` and converts the answer.
-- The screens don't change, and the foreign class doesn't change.
+- On the way in, `WeatherAdapter` accepts `celsius('Boston')` and calls `getTempF('Boston')`.
+- On the way back, it turns `68` °F into `20` °C. The service still does the work of finding the temperature.
+
+You may also hear the name *wrapper*. Several patterns wrap an object. The clue for Adapter is that the caller and the service expect different interfaces.
 
 ## Real-world analogy
 
 You travel with a laptop, and its plug doesn't fit the wall socket. You don't change the laptop or the wall. You put a travel adapter between them.
 
-The laptop is your app, the socket is `ForeignWeatherService`, and the travel adapter is `WeatherAdapter`.
+The laptop is your app, the socket is `WeatherApi`, and the travel adapter is `WeatherAdapter`.
 
 **To remember it:** a travel adapter for a plug.
 
@@ -69,19 +72,19 @@ classDiagram
   class WeatherAdapter {
     +celsius(city) float
   }
-  class ForeignWeatherService {
+  class WeatherApi {
     +getTempF(cityName) float
   }
   WeatherScreen --> Weather
   Weather <|.. WeatherAdapter
-  WeatherAdapter --> ForeignWeatherService : calls
+  WeatherAdapter --> WeatherApi : calls
 ```
 
 | Name in books | Here | What it does |
 |---|---|---|
 | Client | `WeatherScreen` | Needs the temperature |
 | Target | `Weather` | The interface your code expects |
-| Adaptee | `ForeignWeatherService` | The class that doesn't fit |
+| Adaptee | `WeatherApi` | The class that doesn't fit |
 | Adapter | `WeatherAdapter` | Translates between the two |
 
 ## PHP example
@@ -98,7 +101,7 @@ interface Weather
 }
 
 // The foreign class. We can't edit it.
-final class ForeignWeatherService
+final class WeatherApi
 {
     public function getTempF(string $cityName): float
     {
@@ -108,7 +111,7 @@ final class ForeignWeatherService
 
 final class WeatherAdapter implements Weather
 {
-    public function __construct(private ForeignWeatherService $service) {}
+    public function __construct(private WeatherApi $service) {}
 
     public function celsius(string $city): float
     {
@@ -129,7 +132,7 @@ final class WeatherScreen
     }
 }
 
-$adapter = new WeatherAdapter(new ForeignWeatherService());
+$adapter = new WeatherAdapter(new WeatherApi());
 (new WeatherScreen($adapter))->show('Boston');
 ```
 
@@ -145,14 +148,14 @@ Boston: 20 °C
 - You use an outside package and want its details in one place.
 - You may change to another service later.
 
-Skip it if you own both classes. Changing one of them is simpler.
+If you can change the service to match your app without breaking other callers, that may be simpler.
 
 ## How to implement
 
 1. Write an interface with the methods your code needs.
 2. Create an adapter class that implements it.
-3. Pass the class that doesn't fit to the adapter's constructor.
-4. In each method, call that class and convert its answer.
+3. Pass the service object to the adapter's constructor.
+4. Translate the arguments, call the service and convert the result as needed.
 5. Make your code use the interface, and give it the adapter.
 
 ## Pros and cons
@@ -160,23 +163,23 @@ Skip it if you own both classes. Changing one of them is simpler.
 | Pros | Cons |
 |---|---|
 | Neither side has to change | One more class to read |
-| The conversion is in one place | You must write a new adapter for each new service |
+| The conversion is in one place | Each incompatible service may need its own adapter |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Adapter** | **Changes the interface** of a class, so it fits your code |
+| **Adapter** | Presents an **interface the caller already expects** |
 | [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour |
 | [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access |
-| [Facade](/design-patterns/structural/facade) | Gives one simple interface to many classes |
-| [Bridge](/design-patterns/structural/bridge) | Is planned from the start, while Adapter joins classes that already exist |
+| [Facade](/design-patterns/structural/facade) | Offers a simpler way to use a whole subsystem |
+| [Bridge](/design-patterns/structural/bridge) | Separates two parts of a design so each can grow independently |
 
 ## Quick recall
 
 <Recall q="What does Adapter do, in one sentence?">
 
-It wraps a class that doesn't fit your code in one that does, so neither side has to change.
+It translates the calls your code makes into calls an existing service understands.
 
 </Recall>
 
@@ -188,6 +191,16 @@ The method name, from `celsius()` to `getTempF()`, and the value, from Fahrenhei
 
 <Recall q="How is Adapter different from Decorator?">
 
-Adapter changes the interface. Decorator keeps the interface and adds behaviour.
+Adapter translates between interfaces. Decorator keeps the original interface and adds behaviour.
 
 </Recall>
+
+<Recall q="A new service takes a city code and returns Kelvin. Which part of the app has to change?">
+
+Write a new adapter that looks up the city code and converts Kelvin to Celsius. Pass it to the same `WeatherScreen`, which still asks for `celsius($city)`.
+
+</Recall>
+
+## Further reading
+
+A charting library expects JSON while a market feed sends XML. An adapter converts each update before the library sees it. [Refactoring.Guru’s Adapter example](https://refactoring.guru/design-patterns/adapter)

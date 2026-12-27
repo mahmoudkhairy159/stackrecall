@@ -1,65 +1,89 @@
 ---
 title: Design patterns
-description: Named, reusable answers to design problems that keep coming back in object-oriented code.
+description: Learn 22 ways to solve recurring design problems. Start with what needs to change in your code.
 icon: Puzzle
 template: pattern
 ---
 
-A design pattern is a known solution to a problem that many programmers meet. It is an idea, not code to paste. Learn the **problem** each pattern solves first, because that is how you recognise it later.
+A design pattern is a reusable way to arrange classes and objects to solve a common problem. To find one, ask **what keeps changing?**
 
-The 22 patterns come in three groups, and each group answers one question:
+The 22 patterns in [Refactoring.Guru's catalog](https://refactoring.guru/design-patterns/catalog) fall into three groups. Imagine a shop that sends a receipt after every sale.
 
-| Group | The question |
-| --- | --- |
-| **Creational** | How do I **create** objects? |
-| **Structural** | How do I **combine** objects? |
-| **Behavioral** | How do objects **work together**? |
+| Group | Main question | At the shop |
+| --- | --- | --- |
+| **Creational** | Who creates the objects? | Each branch chooses which receipt printer to create. |
+| **Structural** | How do the pieces fit together? | An adapter translates calls for an older printer. |
+| **Behavioral** | Who does what, and when? | One sale tells the printer to print and stock control to update its count. |
 
 ### Creational: creating objects
 
 | Pattern | Use it when you want to... | Think of |
 | --- | --- | --- |
-| [Factory Method](/design-patterns/creational/factory-method) | Let each child class choose which object to create | A bakery branch that picks its bread of the day |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Create a whole set of objects that fit together | One brand where every part fits |
-| [Builder](/design-patterns/creational/builder) | Build a complex object step by step | Choices one by one, then confirm |
-| [Prototype](/design-patterns/creational/prototype) | Copy an existing object | A photocopied form |
-| [Singleton](/design-patterns/creational/singleton) | Have only one object of a class | One visitor book |
+| [Factory Method](/design-patterns/creational/factory-method) | Let a subclass choose the product a shared routine uses | Each bakery branch picks its bread of the day |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Get a matching family of products from one factory | A wedding cake and card from one theme |
+| [Builder](/design-patterns/creational/builder) | Assemble a complex object in steps | Choose the pizza size, add toppings, confirm |
+| [Prototype](/design-patterns/creational/prototype) | Start from a copy of a ready-made object | Last week's shopping list |
+| [Singleton](/design-patterns/creational/singleton) | Give everyone access to the same single instance | One visitor book at reception |
 
 ### Structural: combining objects
 
 | Pattern | Use it when you want to... | Think of |
 | --- | --- | --- |
-| [Adapter](/design-patterns/structural/adapter) | Use a class that doesn't fit your code | A travel plug adapter |
-| [Bridge](/design-patterns/structural/bridge) | Let two parts of a class change separately | Any lamp with any bulb |
-| [Composite](/design-patterns/structural/composite) | Treat one item and a group the same way | A manager who asks everyone below |
-| [Decorator](/design-patterns/structural/decorator) | Add behaviour by wrapping an object | A gift with layers of wrapping |
-| [Facade](/design-patterns/structural/facade) | Hide many classes behind one simple call | The start button of a car |
-| [Flyweight](/design-patterns/structural/flyweight) | Save memory by sharing the same data | One poster for the whole class |
-| [Proxy](/design-patterns/structural/proxy) | Control access to an object | A director's assistant |
+| [Adapter](/design-patterns/structural/adapter) | Translate an interface your code can't use | A travel plug adapter |
+| [Bridge](/design-patterns/structural/bridge) | Let two parts vary independently | A lamp and a replaceable bulb |
+| [Composite](/design-patterns/structural/composite) | Treat one item and a nested group the same way | Getting the size of a file or folder |
+| [Decorator](/design-patterns/structural/decorator) | Add behaviour in layers around an object | Coffee with milk, then sugar |
+| [Facade](/design-patterns/structural/facade) | Offer a simple entry point to a complex system | A car's start button |
+| [Flyweight](/design-patterns/structural/flyweight) | Share repeated data to save memory | Thousands of map pins sharing three icons |
+| [Proxy](/design-patterns/structural/proxy) | Control access through a stand-in | An assistant screening calls |
 
 ### Behavioral: working together
 
 | Pattern | Use it when you want to... | Think of |
 | --- | --- | --- |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Pass a request along until someone handles it | Answer it, or pass it on |
-| [Command](/design-patterns/behavioral/command) | Store, queue or undo an action | An action written on paper |
-| [Iterator](/design-patterns/behavioral/iterator) | Go through items one by one | "Next, please" |
-| [Mediator](/design-patterns/behavioral/mediator) | Stop objects from calling each other directly | A wedding planner |
-| [Memento](/design-patterns/behavioral/memento) | Save a state and go back to it | A photo to go back to |
-| [Observer](/design-patterns/behavioral/observer) | Tell many objects that something happened | An alarm that every device hears |
-| [State](/design-patterns/behavioral/state) | Change behaviour when the state changes | A door that opens only when the machine is off |
-| [Strategy](/design-patterns/behavioral/strategy) | Swap one way of doing a job for another | Same handle, different tip |
-| [Template Method](/design-patterns/behavioral/template-method) | Fix the order of steps, but let some steps differ | A driving test with a fixed plan |
-| [Visitor](/design-patterns/behavioral/visitor) | Add a new operation without changing the classes | Visitors at a farm |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Let each handler decide whether a request goes further | A chatbot passing a question to a person |
+| [Command](/design-patterns/behavioral/command) | Store a request as an object you can run later | A written order |
+| [Iterator](/design-patterns/behavioral/iterator) | Visit items in turn while hiding how they're stored | A bookmark for each reader |
+| [Mediator](/design-patterns/behavioral/mediator) | Put the rules for coordinating objects in one place | A wedding planner |
+| [Memento](/design-patterns/behavioral/memento) | Restore an object's earlier state from a snapshot | A saved game |
+| [Observer](/design-patterns/behavioral/observer) | Tell subscribers when an event happens | A new video alert |
+| [State](/design-patterns/behavioral/state) | Change the response to a call as an object changes state | Cancelling an order before or after shipping |
+| [Strategy](/design-patterns/behavioral/strategy) | Swap one way of doing a job for another | Ticket prices with different discount rules |
+| [Template Method](/design-patterns/behavioral/template-method) | Keep a fixed sequence and let subclasses fill in steps | Brewing tea or coffee |
+| [Visitor](/design-patterns/behavioral/visitor) | Add an operation across several types of object | A vet and a photographer visiting the same farm |
 
 ### Easy to mix up
 
-- **Adapter, Decorator, Proxy and Facade** all stand in front of something. Adapter **changes** the interface. Decorator keeps it and **adds** behaviour. Proxy keeps it and **controls** access. Facade makes a new, **simpler** interface for many classes.
-- **Strategy and State:** with Strategy, the code outside chooses. With State, the states can move the object to another state.
-- **Strategy and Template Method:** Strategy passes in another object. Template Method uses a child class.
-- **Factory Method and Abstract Factory:** Factory Method creates **one** object. Abstract Factory creates a **set** that fits together.
-- **Observer and Mediator:** Observer announces something and doesn't know who reacts. Mediator knows the group and decides what happens next.
+<Recall q="The shop needs the right printer and the right paper. Factory Method or Abstract Factory?">
+
+**Abstract Factory** can supply both from one compatible family. **Factory Method** fits when a branch overrides just the step that supplies a printer.
+
+</Recall>
+
+<Recall q="A printer is wrapped in another object. Is that Adapter, Decorator, Proxy or Facade?">
+
+Look at the wrapper's job. **Adapter** translates an old printing interface. **Decorator** adds a coupon to each receipt. **Proxy** checks permission before printing. **Facade** gives the cashier a single checkout call that also handles payment and stock.
+
+</Recall>
+
+<Recall q="How do you tell a pricing rule, an order status and a checkout sequence apart?">
+
+**Strategy** lets the shop pick a pricing rule. **State** lets the order respond to cancellation based on whether it has shipped. **Template Method** keeps the checkout steps in order while subclasses customize one step.
+
+</Recall>
+
+<Recall q="The shop records a sale. Who decides what happens next, an Observer or a Mediator?">
+
+With **Observer**, subscribers each decide how to react. With **Mediator**, a coordinator decides which objects to call and in what order.
+
+</Recall>
+
+<Recall q="How can Command and Memento work together for undo?">
+
+A **Command** represents the edit. Before it runs, it can ask the order for a **Memento**. Undo gives that snapshot back to the order so it can restore its previous values.
+
+</Recall>
 
 ### Where to start
 
-Begin with **Strategy**, **Observer**, **Decorator**, **Adapter** and **Factory Method**. You will meet these ideas often, and they make the others easier to understand. Use a pattern only when you have its problem. Without the problem, it only adds classes.
+Start with [Factory Method](/design-patterns/creational/factory-method), [Adapter](/design-patterns/structural/adapter) and [Observer](/design-patterns/behavioral/observer) for one example from each group. Read the problem, pause and predict what should change. Then compare your answer with the solution and run through the recall questions.

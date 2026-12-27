@@ -1,6 +1,6 @@
 ---
 title: Builder
-description: Build an object step by step, and get the finished object at the end.
+description: Assemble a complex object in small steps. Reuse the same steps for different results.
 icon: Hammer
 level: beginner
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Build an object **step by step**, and get the finished object at the end.
+Builder is a creational pattern that lets you **assemble a complex object step by step**. Different builders can follow the same steps and produce different results.
+
+Choose a size, add toppings and finish the order. One builder can turn those choices into a pizza and another into a kitchen ticket.
 
 ## Problem
 
@@ -38,10 +40,15 @@ $pizza = (new PizzaBuilder('large'))->extraCheese()->topping('olives')->build();
 `PizzaBuilder` is the **builder**. It remembers your choices until the pizza is ready.
 
 - Each step has a name, so you can read the order.
-- Each step returns the builder, so you can call the next step directly.
+- Here each step returns the builder so you can chain calls. The steps also work as separate calls.
 - `build()` is the last step. It creates the `Pizza`.
 
-PHP can solve small cases without this pattern. With **named arguments** you write `new Pizza(size: 'large', olives: true)`, and the other options keep their default values. A builder helps when you add the parts one at a time, for example in a loop.
+Suppose the shop sells a house special. An optional **director** can run the recipe each time. The director knows **which steps** to call. The builder decides **what those steps produce**.
+
+| Same step | Pizza builder | Kitchen ticket builder |
+| --- | --- | --- |
+| Add olives | Adds a topping to the order | Writes "Add olives" on the ticket |
+| Finish | Returns a `Pizza` | Returns the cook's instructions |
 
 ## Real-world analogy
 
@@ -68,7 +75,7 @@ classDiagram
 
 | Name in books | Here | What it does |
 |---|---|---|
-| Builder | `PizzaBuilder` | Remembers the choices and creates the object |
+| Concrete builder | `PizzaBuilder` | Remembers the choices and creates the object |
 | Product | `Pizza` | The finished object |
 | Director | Not used here | An optional class that runs the same steps for a common order |
 
@@ -143,44 +150,44 @@ The first order reads like a sentence. The second one adds its toppings in a loo
 
 - An object has many optional parts.
 - You get the parts one at a time, from a loop or a form.
-- You want to check all the choices together before the object exists. `build()` is a good place for that.
+- Several products follow the same recipe, or you want to check the choices together in `build()`.
 
-Skip it if the constructor has only a few parameters. Named arguments and default values are simpler.
+If the only problem is reading the arguments, try PHP's named arguments and defaults first, as in `new Pizza(size: 'large', extraCheese: true, toppings: ['olives'])`.
 
 ## How to implement
 
 1. Create a builder class, and put the required values in its constructor.
 2. Give every optional value a default in the builder.
-3. Add one method for each option, and return `$this` from it.
-4. Add `build()`, which creates the finished object.
-5. Use a new builder for each object, because a builder remembers its old choices.
+3. Give each step a name. Return `$this` if you want to chain calls.
+4. Add `build()` to check the choices and return the finished product. Start each order with a fresh builder or reset it.
+5. If several builders follow the same recipe, give them a shared interface for the steps. A director can then run the recipe with any of them.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Every choice has a name | One more class to write |
-| You can add parts in a loop or an `if` | A new option changes the object and its builder |
+| You can collect options over time | Reusing a builder can carry toppings into the next order |
+| One recipe can work with several builders | Each extra builder must support the recipe's steps |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
 | **Builder** | Makes **one** object in several steps |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Makes **several** objects that match, each in one call |
+| [Abstract Factory](/design-patterns/creational/abstract-factory) | Supplies a matching family, with a separate call for each product |
 | [Prototype](/design-patterns/creational/prototype) | Starts with a copy of a finished object |
 
 ## Quick recall
 
-<Recall q="What does Builder do, in one sentence?">
+<Recall q="The house special always has the same toppings. What can a director do?">
 
-Build an object step by step, and get the finished object at the end.
+It can run the same steps on a pizza builder and a ticket builder. Each builder turns those steps into its own result.
 
 </Recall>
 
 <Recall q="Why do extraCheese() and topping() return $this?">
 
-So you can call the next step directly on the result.
+So you can chain calls. That is a convenience. A builder can also have methods that return nothing.
 
 </Recall>
 
@@ -195,3 +202,7 @@ Only when you call `build()`. Before that, `PizzaBuilder` just remembers the cho
 Named arguments with default values.
 
 </Recall>
+
+## Further reading
+
+A car and its manual can follow the same assembly steps. One builder fits an engine while another writes the engine instructions. [Refactoring.Guru’s Builder example](https://refactoring.guru/design-patterns/builder)

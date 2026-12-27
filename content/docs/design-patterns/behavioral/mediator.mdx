@@ -1,6 +1,6 @@
 ---
 title: Mediator
-description: Objects talk to one central object instead of talking to each other.
+description: A mediator coordinates how objects work together so each one can do its job without knowing all the others.
 icon: Waypoints
 level: intermediate
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Objects talk to **one central object** instead of talking to each other.
+Mediator is a behavioral pattern that puts **the rules for how objects work together** in one place. The objects talk to the mediator, which decides who should react.
+
+Sara sends a message to a chat room. The room knows who's there and delivers the message to everyone except Sara.
 
 ## Problem
 
@@ -38,10 +40,11 @@ Add a chat room between the users. A user sends the message to the room, and nob
 $this->room->send($this, $text);
 ```
 
-- The room is the **mediator**: the one object that the others talk to.
-- Only the room has the list of users.
-- The room decides who gets each message.
-- When a user joins, only the room's list changes.
+- A `User` passes the sender (`$this`) and the message to the room.
+- The **mediator**, `ChatRoom`, keeps the membership list and skips the sender when it delivers the message.
+- Each recipient decides how to display what arrived.
+
+Suppose a room needs a new rule. Only moderators should receive reports. Put that rule in the room and every user can send reports without keeping a list of moderators.
 
 ## Real-world analogy
 
@@ -136,51 +139,54 @@ Sara got a message from Omar: Hi Sara!
 Lina got a message from Omar: Hi Sara!
 ```
 
-`User` has no list of other users. It knows only the room.
+The test `$user !== $sender` explains the four output lines. Each of the two messages goes to the other two users. Only the room needs to know that rule.
 
 ## When to use
 
 - Many objects call each other, and a change in one affects the others.
 - You can't use a class alone, because it needs too many other classes.
-- You want the rules between the objects in one place.
+- The same components need to work together differently in different settings.
 
 Skip it if only two objects talk to each other. A direct call is simpler.
 
 ## How to implement
 
-1. Find the objects that call each other.
-2. Create a mediator class that knows all of them.
-3. Give each object the mediator, and remove its links to the others.
-4. Replace the direct calls with calls to the mediator.
-5. Let the mediator decide which objects must react.
+1. Identify a rule that several objects repeat, such as who should receive a message.
+2. Give the mediator enough information to apply the rule. Here it needs a list of users and the sender of each message.
+3. Pass the mediator to each component. Replace calls between components with calls to the mediator.
+4. Keep each component's own work, such as displaying a message, inside that component.
+
+If you need several kinds of room, put `join()` and `send()` on a `Room` interface. A `User` can then work in a group chat or a moderated room with different delivery rules.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| Objects don't depend on each other | The mediator can become too big |
+| Users can join without changing other users | The room can grow too large if it also takes over each user's work |
 | The rules between them are in one place | You must look in the mediator to see who reacts |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Mediator** | Objects talk to each other **through** a central object |
-| [Observer](/design-patterns/behavioral/observer) | One object announces a change, and any object can subscribe to it |
-| [Facade](/design-patterns/structural/facade) | Gives a simple entry to a group of classes, and they don't know it exists |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Passes a request along a line, with no central object |
+| **Mediator** | One object **coordinates** the others and decides who should react |
+| [Observer](/design-patterns/behavioral/observer) | Subscribers choose which events to follow and how to react |
+| [Facade](/design-patterns/structural/facade) | Gives callers a simpler entry point. The classes behind it can still talk directly |
+| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Each handler decides whether to pass the request to the next one |
+
+Mediator and Observer can work together. The room can decide who receives a message, then announce a delivery event to any interested listeners.
 
 ## Quick recall
 
 <Recall q="What does Mediator do, in one sentence?">
 
-It lets objects talk to one central object instead of talking to each other.
+It gives one object the job of coordinating a group so its members need fewer direct links to one another.
 
 </Recall>
 
-<Recall q="In the example, what does a User know about the other users?">
+<Recall q="Why does Sara send the room a reference to herself along with the text?">
 
-Nothing. It knows only the `ChatRoom`.
+The room uses the sender to skip Sara and tell the other users who wrote the message. Sara doesn't need to know who's in the room.
 
 </Recall>
 
@@ -190,8 +196,12 @@ Only the list inside `ChatRoom`. The other users don't change.
 
 </Recall>
 
-<Recall q="What is the main risk of a mediator?">
+<Recall q="Should ChatRoom also decide how each user displays a message?">
 
-It can become too big, because all the rules between the objects are in it.
+No. The room chooses recipients. Each recipient handles display. Moving both jobs into the room would make it harder to change either one.
 
 </Recall>
+
+## Further reading
+
+A dialog decides which fields to show when someone ticks a box. The checkbox only reports the change. [Refactoring.Guru’s Mediator example](https://refactoring.guru/design-patterns/mediator)

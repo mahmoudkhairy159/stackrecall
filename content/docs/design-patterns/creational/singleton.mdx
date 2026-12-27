@@ -1,6 +1,6 @@
 ---
 title: Singleton
-description: A class has only one object, and the whole program uses that one.
+description: A class controls its only instance and gives every caller the same way to get it.
 icon: FingerprintPattern
 level: beginner
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-A class has **only one object**, and the whole program uses that one.
+Singleton is a creational pattern that limits a class to **one instance** and provides a **global way to get it**.
+
+The menu and footer both call `Settings::instance()`. If the menu changes the language, the footer sees the change.
 
 ## Problem
 
@@ -38,10 +40,10 @@ $settings = Settings::instance();
 ```
 
 - The constructor is **private**, so `new Settings()` fails outside the class.
-- The first call to `instance()` creates the object and keeps it in a static property.
-- Every later call returns that same object.
+- The first call to `instance()` creates the object and keeps it in a static property. This is **lazy initialization**.
+- Every later call in the same run returns that object. The class also blocks copying and restoring a second instance.
 
-**Be careful:** passing one shared object in is usually better. Create a normal `Settings` object once, when the program starts, and give it to the classes that need it: `new Footer($settings)`. Then you can see what `Footer` needs, and a test can pass in other settings.
+**How long is one run?** In a typical PHP web request, the static property lasts for that request. A long-running queue worker can keep it across many jobs. Separate workers each have their own instance.
 
 ## Real-world analogy
 
@@ -101,6 +103,13 @@ final class Settings
         return self::$instance;
     }
 
+    private function __clone() {}
+
+    public function __unserialize(array $data): void
+    {
+        throw new LogicException('Use Settings::instance() instead.');
+    }
+
     public function get(string $name): string
     {
         return $this->values[$name];
@@ -113,27 +122,31 @@ final class Settings
 }
 
 // In the menu
-Settings::instance()->set('language', 'French');
-echo 'Menu: ', Settings::instance()->get('name'), "\n";
+$menuSettings = Settings::instance();
+$menuSettings->set('language', 'French');
+echo 'Menu: ', $menuSettings->get('name'), "\n";
 
 // In the footer
-echo 'Footer: ', Settings::instance()->get('language'), "\n";
+$footerSettings = Settings::instance();
+echo 'Footer: ', $footerSettings->get('language'), "\n";
+echo 'Same object? ', $menuSettings === $footerSettings ? 'yes' : 'no', "\n";
 ```
 
 ```text title="Output"
 Loading settings
 Menu: My Shop
 Footer: French
+Same object? yes
 ```
 
-"Loading settings" appears only once. The footer sees the new language, because it uses the same object as the menu.
+"Loading settings" appears once. The `===` check confirms that both variables point to the very same object. Two separate objects with identical settings would fail that check.
 
 ## When to use
 
-- A second object would cause a real mistake, not only extra work.
-- You can't pass the object in, for example in an old codebase.
+- Two independent instances would give conflicting answers within the same run.
+- Many callers need the same entry point, as in an older app where you can't easily pass the object in.
 
-Skip it if you can pass one shared object to the constructor. Frameworks such as Laravel can create that object once and pass it in for you.
+If you only need to share settings, create one ordinary object and [pass it to the constructors](/oop/relationships/dependency-injection). With `new Footer($settings)`, the dependency is visible and a test can supply its own settings.
 
 ## How to implement
 
@@ -146,23 +159,23 @@ Skip it if you can pass one shared object to the constructor. Frameworks such as
 
 | Pros | Cons |
 |---|---|
-| There is only one object | You can't see from outside that a class uses it |
-| It is created only when it is needed | Tests share the object, so one test can break another |
-| | In a queue worker, it keeps old data from job to job |
+| Every caller sees the same values | A change can leak into the next test or job |
+| Setup runs only on first use | A global call hides a class's dependencies |
+| The class controls who can create an instance | Managing its lifetime gives the class a second job |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
 | **Singleton** | The class allows only **one** object |
-| [Flyweight](/design-patterns/structural/flyweight) | Shares **many** objects, one for each different value |
+| [Flyweight](/design-patterns/structural/flyweight) | Shares repeated data. Different values can have different shared objects |
 | [Facade](/design-patterns/structural/facade) | Makes a group of classes easier to use, and may have many objects |
 
 ## Quick recall
 
 <Recall q="What does Singleton do, in one sentence?">
 
-A class has only one object, and the whole program uses that one.
+The class controls its one instance and gives callers a shared way to reach it.
 
 </Recall>
 
@@ -183,3 +196,13 @@ Create one normal object and pass it to the classes that need it. You can see wh
 `clone` and `unserialize()`. A strict Singleton blocks both.
 
 </Recall>
+
+<Recall q="A worker handles two customers in a row. The first switches to French. What might the second see?">
+
+French, if the worker keeps the same settings object. Keep customer preferences scoped to each job.
+
+</Recall>
+
+## Further reading
+
+Follow two calls for a database connection. The first opens it and the second gets the same connection. [Refactoring.Guru’s Singleton example](https://refactoring.guru/design-patterns/singleton)

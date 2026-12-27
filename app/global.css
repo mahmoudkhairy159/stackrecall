@@ -272,4 +272,9 @@
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
+
+  /* Mermaid measures SVG labels immediately. Even a brief transition skews those measurements. */
+  svg * {
+    transition: none !important;
+  }
 }

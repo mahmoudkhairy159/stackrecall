@@ -1,6 +1,6 @@
 ---
 title: Strategy
-description: Put each way of doing a job in its own class, so you can swap one for another.
+description: Give several ways of doing the same job a common interface so the caller can choose which one to use.
 icon: Route
 level: beginner
 related:
@@ -11,11 +11,13 @@ related:
 
 ## Intent
 
-Put each **way of doing a job** in its own class, so you can swap one for another.
+Strategy is a behavioral pattern that makes **different ways of doing one job interchangeable**.
+
+At a cinema, a ticket can use the normal, student or happy hour pricing rule. Each rule takes the full price and returns the amount to charge.
 
 ## Problem
 
-A cinema sells tickets at one price. Then it adds a student price, and later a happy hour price. Each one becomes another `if`:
+The cinema starts with one fixed price. Each new discount adds a branch to `price()`.
 
 ```php
 public function price(string $type): int
@@ -36,18 +38,17 @@ Every new price means editing the same method, and one mistake can break the oth
 
 ## Solution
 
-Put each price rule in its own class. The ticket receives one rule and uses it:
+Each price calculation is an **algorithm**, a set of steps for getting a result. Put each algorithm in a separate object called a **strategy** and give the ticket the one it needs.
 
 ```php
 $ticket = new Ticket(12, new StudentPrice());
 ```
 
-- Each rule is a **strategy**: one way of doing the job.
-- All rules have the same interface, so the ticket can use any of them.
-- The ticket doesn't know which rule it has.
-- The code that creates the ticket chooses the rule.
+- The checkout chooses the rule. It might check whether the customer has a student card.
+- The ticket calls `calculate(12)` through the `PriceRule` interface.
+- `StudentPrice` subtracts 3 and returns 9. The ticket never needs to know how the discount works.
 
-For a children's price, you add one class and don't edit `Ticket`.
+The checkout chooses **which rule** applies. The strategy knows **how to calculate** the price.
 
 ## Real-world analogy
 
@@ -77,8 +78,9 @@ classDiagram
 
 | Name in books | Here | What it does |
 |---|---|---|
-| Context | `Ticket` | Has a rule and uses it |
-| Strategy | `PriceRule` | The interface of all the rules |
+| Client | Checkout code | Chooses a rule and passes it to the ticket |
+| Context | `Ticket` | Hands the calculation to the chosen rule |
+| Strategy | `PriceRule` | Defines the input and result every rule must support |
 | Concrete strategies | `NormalPrice`, `StudentPrice`, `HappyHourPrice` | Each calculates the price in one way |
 
 ## PHP example
@@ -145,62 +147,67 @@ Student: 9
 Happy hour: 6
 ```
 
-`Ticket` has no `if`. The last part of the program chooses the rule for each ticket.
+Here each ticket gets its rule in the constructor. If a customer can show a student card after you create the ticket, you could add a `setRule(PriceRule $rule)` method to switch rules on that same ticket.
 
 ## When to use
 
-- You have several ways to do the same job.
+- Several ways of doing a job can share the same interface.
 - You need to choose one while the program runs.
-- A long `if` or `match` chooses between them, and it keeps growing.
+- You have a growing `if` or `match`, or nearly identical ticket classes that differ only in how they calculate a price.
 
-Skip it if you have two short rules that rarely change. A plain `if` is simpler.
+For two short rules that rarely change, a plain `if` may be enough. In PHP, a caller can also pass a small calculation as a function when a separate class would add little.
 
 ## How to implement
 
 1. Find the part that changes, such as the price calculation.
 2. Write an interface with one method for it.
 3. Move each way of doing it into its own class.
-4. Pass one of these objects to the main class through the constructor.
-5. Let the code outside choose which one to pass.
+4. Have the main class accept the interface and call its method with the data it needs.
+5. Choose the strategy in the calling code and pass it in.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
-| You add a new way without editing old code | More classes to read |
-| You can test each way alone | The code outside must know which one to choose |
+| A new price rule leaves `Ticket` unchanged | Each rule adds a class in this version |
+| You can test each rule alone | The checkout must know which rule applies |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Strategy** | The code outside chooses the object, and strategies don't know each other |
-| [State](/design-patterns/behavioral/state) | The states can move the object to another state |
-| [Template Method](/design-patterns/behavioral/template-method) | A child class changes some steps of a job, and no object is passed in |
-| [Decorator](/design-patterns/structural/decorator) | Adds something extra around an object, and the object still does its own job |
+| **Strategy** | A caller chooses **how to do one job**, such as pricing a ticket |
+| [State](/design-patterns/behavioral/state) | The object's current state decides how it responds to an action |
+| [Template Method](/design-patterns/behavioral/template-method) | A parent class fixes the sequence and its children fill in steps |
+| [Decorator](/design-patterns/structural/decorator) | Wraps an object to add extra work around its existing behavior |
+| [Command](/design-patterns/behavioral/command) | Packages a particular request, such as booking a seat, so you can run it later |
 
 ## Quick recall
 
 <Recall q="What does Strategy do, in one sentence?">
 
-Put each way of doing a job in its own class, so you can swap one for another.
+It lets the caller swap algorithms without changing the object that uses them.
 
 </Recall>
 
-<Recall q="In the example, who chooses the price rule?">
+<Recall q="A student arrives during happy hour. Who decides which discount applies?">
 
-The code that creates the `Ticket`. The ticket only uses the rule it receives.
+The checkout applies the cinema's policy and passes the chosen rule to `Ticket`. Each strategy only calculates its own price.
 
 </Recall>
 
 <Recall q="What do you change to add a price for children?">
 
-You add one class that implements `PriceRule`. `Ticket` and the other rules stay the same.
+Add a class that implements `PriceRule` and let the checkout choose it for children. `Ticket` and the other rules stay the same.
 
 </Recall>
 
 <Recall q="How does Strategy differ from State?">
 
-With Strategy, the code outside chooses. With State, the states can move the object to another state.
+With Strategy, the caller chooses how to do a job. With State, a change in the object can change what the next action does.
 
 </Recall>
+
+## Further reading
+
+A route planner keeps the start and destination while you switch from driving to walking. Each choice supplies a different way to find the route. [Refactoring.Guru’s Strategy example](https://refactoring.guru/design-patterns/strategy)

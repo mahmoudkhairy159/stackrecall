@@ -1,6 +1,6 @@
 ---
 title: Flyweight
-description: Let many objects share the data that is the same, so they use less memory.
+description: Save memory by sharing repeated data across many objects and keeping each object's own details separate.
 icon: Feather
 level: advanced
 related:
@@ -11,7 +11,9 @@ related:
 
 ## Intent
 
-Let many objects **share the data that is the same**, so they use less memory.
+Flyweight is a structural pattern that **saves memory by sharing repeated, unchanging data** across many objects.
+
+The map still has 3,000 pins. If it uses just three designs, it only needs three icon objects.
 
 ## Problem
 
@@ -42,11 +44,11 @@ $first = new Pin(10, 20, $cafeIcon);
 $second = new Pin(30, 40, $cafeIcon);
 ```
 
-- The shared object, `Icon`, is the **flyweight**. There is one for each kind of place.
-- Each pin keeps only what is its own: the position.
-- A small **factory** gives out the icons. If an icon already exists, it returns that one.
+- **Intrinsic state** belongs to the shared object, or **flyweight**. Every café uses the same icon.
+- **Extrinsic state** depends on where you use it. Each `Pin` keeps its own coordinates and a reference to the icon.
+- An `IconFactory` keeps a **cache** of icons keyed by kind. Ask for `cafe` twice and you get the same object back.
 
-A shared icon must never change, because a change would show on every pin that uses it.
+Imagine moving one café. Change the coordinates on that pin. If the icon stored the coordinates, moving one café would move them all.
 
 ## Real-world analogy
 
@@ -144,7 +146,7 @@ Loading museum.png
 Pins on the map: 3000
 ```
 
-There are 3,000 pins, but each image is loaded only once. PHP doesn't copy an object when you pass it, so all the café pins point to the same `Icon`.
+The three `Loading` lines show when the example would read each image. All 1,000 café pins point to the same `Icon`. Its `readonly` property keeps one pin from changing the kind for all the others.
 
 ## When to use
 
@@ -156,26 +158,26 @@ Skip it if you have only a few objects. Loading fewer objects at a time is often
 
 ## How to implement
 
-1. Split the data into two parts: what is the same, and what is different for each object.
-2. Move the part that is the same into a `readonly` class.
-3. Write a factory that creates each shared object once.
-4. In the big group of objects, keep only a link to the shared object.
+1. Find the repeated fields that take up most of the memory.
+2. Move them into an immutable object such as `Icon`.
+3. Choose a key that identifies each distinct icon. Have the factory look up the key before creating an icon.
+4. Keep each pin's coordinates alongside its reference to the icon. If the icon needs them to draw, pass them into `draw($x, $y)`.
 
 ## Pros and cons
 
 | Pros | Cons |
 |---|---|
 | Much less memory when a lot of data repeats | The data is split over two classes |
-| Shared data is loaded once | No gain when the objects are all different |
+| Shared data is loaded once | Looking up or recalculating data can cost extra time |
 
 ## Related patterns
 
 | Pattern | How it differs |
 |---|---|
-| **Flyweight** | Shares **one object for each kind** |
-| [Singleton](/design-patterns/creational/singleton) | Allows only one object of the whole class |
-| [Factory Method](/design-patterns/creational/factory-method) | Decides which object to create, not whether to share it |
-| [Composite](/design-patterns/structural/composite) | Builds a tree of objects, and doesn't try to save memory |
+| **Flyweight** | Reuses **one object per distinct set of shared data** |
+| [Singleton](/design-patterns/creational/singleton) | Restricts a class to a single instance |
+| [Factory Method](/design-patterns/creational/factory-method) | Lets subclasses choose a product. Here `IconFactory` looks up icons by key |
+| [Composite](/design-patterns/structural/composite) | Organizes objects into a tree. Repeated leaves can be flyweights |
 
 ## Quick recall
 
@@ -202,3 +204,13 @@ It creates each icon once. When you ask for the same kind again, it returns the 
 Many pins use it, so a change would show on all of them.
 
 </Recall>
+
+<Recall q="Cafés now have red and blue icons. What key should the factory use?">
+
+Include both kind and colour, such as `cafe-red` and `cafe-blue`. Leave out the coordinates so cafés at different addresses can still share an icon.
+
+</Recall>
+
+## Further reading
+
+Picture a forest in a drawing app. Every tree has its own position, but thousands can share the same texture. [Refactoring.Guru’s Flyweight example](https://refactoring.guru/design-patterns/flyweight)
