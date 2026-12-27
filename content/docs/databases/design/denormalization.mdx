@@ -1,8 +1,8 @@
 ---
 title: Denormalization
-description: Learn when to store a calculated value, how to keep it accurate and how to fix it if it drifts.
+description: Compare counting students when a page opens with saving the total and updating it when someone joins or leaves.
 icon: Combine
-level: intermediate
+level: beginner
 related:
   - /databases/design/normalization
   - /databases/transactions/transactions-and-acid
@@ -11,139 +11,145 @@ related:
 
 ## In one line
 
-Denormalization means **storing a copy or a calculated result on purpose** so a frequent read takes less work.
+**Denormalization** means deliberately storing an extra copy of a fact or a calculated result so a frequent query has less work to do.
 
 ## Why it matters
 
-Lina and Omar are enrolled in SQL Basics. The course page shows **2 students**. Where does the 2 come from?
-
-| | Normalized | With a stored count |
-| --- | --- | --- |
-| What you store | One row per enrollment | The same rows plus a count on the course |
-| Each page view | Count the matching rows | Read one number |
-| A student joins | Insert an enrollment | Insert it and raise the count |
-| A student leaves | Delete an enrollment | Delete it and lower the count |
-
-With two students, counting is easy. On a busy course catalog, thousands of visits might repeat the same calculation between sign-ups. Storing the answer moves work **from each read to each change**.
+The SQL Basics page says **2 students enrolled**. Lina and Omar each have one enrollment row. If 1,000 visitors open the page before anyone else joins, should the database count the same rows 1,000 times?
 
 ## How it works
 
-### Decide whether the extra work is worth it
+### Option 1 · Count on each visit
 
-1. **Measure the read.** Count rows in `enrollments` for one course. Try an [index](/databases/performance/indexes) on `course_id`. If the query is fast enough, stop here.
-2. **Keep the original rows.** They tell you who joined. You can always rebuild `courses.enrollment_count` from them.
-3. **Choose how fresh the answer must be.** For a live count, change both tables in one [transaction](/databases/transactions/transactions-and-acid). For a daily report, a scheduled recount may be enough.
+With [normalization](/databases/design/normalization), the enrollment rows already tell us who's in course 10.
 
-The same idea works for a copied instructor name or a summary of sign-ups per month. Before storing either, decide which change should refresh it.
+| Student | Course ID |
+| --- | --- |
+| Lina | 10 |
+| Omar | 10 |
+
+```sql
+SELECT COUNT(*)
+FROM enrollments
+WHERE course_id = 10;
+```
+
+This returns **2**. If Omar leaves, the next count returns **1** automatically.
+
+### Option 2 · Save the answer on the course
+
+Keep both enrollment rows and add one column to `courses`.
+
+| Course ID | Title | Student count |
+| --- | --- | --- |
+| 10 | SQL Basics | **2** |
+
+```sql
+SELECT student_count
+FROM courses
+WHERE id = 10;
+```
+
+This also returns **2**. The page can now read one number without counting the enrollments. **Saving that extra number is the denormalization step.**
 
 ## Example
 
-Lina joins SQL Basics and Web Design. Omar joins SQL Basics. Then Lina clicks the SQL Basics button again. **Predict the count after that extra click.**
+Omar leaves the course. What happens if the app removes his enrollment but forgets to update the total?
 
-A **trigger** is SQL the database runs automatically when a row changes. Here the insert trigger uses `NEW.course_id` from the added row. The delete trigger uses `OLD.course_id` from the removed row. Both run in the transaction that changed the enrollment.
+| Step | Actual students | Saved count |
+| --- | --- | --- |
+| Before Omar leaves | Lina and Omar | 2 |
+| Delete Omar's enrollment | Lina | **2 · wrong** |
+| Update the count | Lina | **1 · correct** |
 
-```php title="enrollment-count.php"
+The enrollment rows tell you who's really in the class. If the numbers disagree, count those rows again. For a live total, save the enrollment change and the new count in one [transaction](/databases/transactions/transactions-and-acid) so they succeed or fail together.
+
+<details>
+<summary className="cursor-pointer font-semibold">Show the PHP and SQLite example</summary>
+
+This example recalculates the total after a deletion. The middle line shows what the app sees inside the transaction before it fixes the count.
+
+```php title="student-count.php"
 <?php
-
-declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
 $db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
     CREATE TABLE courses (
         id INTEGER PRIMARY KEY,
         title TEXT NOT NULL,
-        enrollment_count INTEGER NOT NULL DEFAULT 0
+        student_count INTEGER NOT NULL
     );
     CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL REFERENCES students (id),
-        course_id INTEGER NOT NULL REFERENCES courses (id),
+        student_id INTEGER NOT NULL,
+        course_id INTEGER NOT NULL REFERENCES courses(id),
         PRIMARY KEY (student_id, course_id)
     );
-
-    CREATE TRIGGER student_joins AFTER INSERT ON enrollments
-    BEGIN
-        UPDATE courses SET enrollment_count = enrollment_count + 1
-        WHERE id = NEW.course_id;
-    END;
-
-    CREATE TRIGGER student_leaves AFTER DELETE ON enrollments
-    BEGIN
-        UPDATE courses SET enrollment_count = enrollment_count - 1
-        WHERE id = OLD.course_id;
-    END;
-
-    INSERT INTO students VALUES (1, 'Lina'), (2, 'Omar');
-    INSERT INTO courses (id, title) VALUES (10, 'SQL Basics'), (20, 'Web Design');
-    INSERT INTO enrollments VALUES (1, 10), (1, 20), (2, 10), (1, 10)
-    ON CONFLICT (student_id, course_id) DO NOTHING;
+    INSERT INTO courses VALUES (10, 'SQL Basics', 2);
+    INSERT INTO enrollments VALUES (1, 10), (2, 10);
     SQL);
 
-function checkCount(PDO $db): void
+function showCounts(PDO $db): void
 {
-    $stored = $db->query('SELECT enrollment_count FROM courses WHERE id = 10');
     $actual = $db->query('SELECT COUNT(*) FROM enrollments WHERE course_id = 10');
-    echo 'SQL Basics: stored ', $stored->fetchColumn(), ', counted ', $actual->fetchColumn(), "\n";
+    $saved = $db->query('SELECT student_count FROM courses WHERE id = 10');
+    echo "Actual {$actual->fetchColumn()} | Saved {$saved->fetchColumn()}\n";
 }
 
-checkCount($db);
+showCounts($db);
+$db->beginTransaction();
 $db->exec('DELETE FROM enrollments WHERE student_id = 2 AND course_id = 10');
-checkCount($db);
+showCounts($db);
+$db->exec(<<<'SQL'
+    UPDATE courses
+    SET student_count = (SELECT COUNT(*) FROM enrollments WHERE course_id = 10)
+    WHERE id = 10
+    SQL);
+$db->commit();
+showCounts($db);
 ```
 
 ```text title="Output"
-SQL Basics: stored 2, counted 2
-SQL Basics: stored 1, counted 1
+Actual 2 | Saved 2
+Actual 1 | Saved 2
+Actual 1 | Saved 1
 ```
 
-The [composite key](/databases/design/keys) makes the pair `(1, 10)` unique. The repeat click inserts no row, so the trigger never adds a third student. When Omar leaves, the count drops to 1.
-
-### What if the numbers disagree?
-
-If the stored count is 3 but there are only 2 enrollment rows, the count has **drifted**. Fix the write that missed an update, then rebuild the number from the rows.
-
-```sql
-UPDATE courses
-SET enrollment_count = (
-    SELECT COUNT(*) FROM enrollments WHERE course_id = courses.id
-)
-WHERE id = 10;
-```
+</details>
 
 ## Trade-offs
 
-- Course pages can skip repeated counts. Each sign-up now also writes to the course row, so students joining a popular course can make one another wait.
-- A scheduled refresh reduces work during sign-up. The number can be out of date until the next refresh.
+### Normalization vs. denormalization
+
+| Task or risk | Normalized | Denormalized |
+| --- | --- | --- |
+| 1,000 page views | Count 1,000 times | Read the saved total 1,000 times |
+| One new student | Add one enrollment | Add the enrollment and update the total |
+| Main risk | Slow reads for large classes | An outdated total if an update is missed |
+
+**Start normalized.** If counting is still slow after trying an [index](/databases/performance/indexes) on `course_id`, measure whether saving the total is worth the extra work.
 
 ## Common mistakes
 
-- **Counting clicks.** Only a real insert or deletion should move the count.
-- **Counting twice.** If a trigger updates the count, the app should leave it alone.
-- **Missing a transfer.** These triggers only handle inserts and deletes. To move a student, delete the old link and insert the new one in one transaction. A direct change to `course_id` needs its own update trigger.
+- **Counting clicks.** If Lina clicks Enroll twice but only one row is added, the total should rise by one.
+- **Forgetting transfers.** Moving a student to another course changes two totals. Update both.
 
 ## Quick recall
 
-<Recall q="The count query is already fast with an index. Should you add a counter?">
+<Recall q="The page displays 2 after running COUNT(*). Is that denormalization?">
 
-Usually no. Every write would get more complicated for little benefit.
-
-</Recall>
-
-<Recall q="Lina joins SQL Basics twice. Why does the count rise only once?">
-
-The second attempt conflicts with the existing pair of IDs. No row is added, so the insert trigger never runs for that attempt.
+No. The query calculated the answer. Denormalization happens when you store the answer alongside the data you used to calculate it.
 
 </Recall>
 
-<Recall q="The page shows 25 students but only 23 enrollment rows exist. Which value do you keep?">
+<Recall q="A saved count says 25, but there are 23 enrollment rows. How do you repair it?">
 
-Keep the 23 rows and recalculate the counter. The rows tell you who is enrolled.
+Set the count to 23 and find which enrollment change missed an update.
 
 </Recall>
 
-<Recall q="Which count can wait until tomorrow, a daily report or a live seats-left display?">
+<Recall q="A monthly report can be a day behind. Must every enrollment update the report immediately?">
 
-The daily report. A live display needs a current count, and the enrollment process still needs to check capacity when it saves a place.
+No. You can rebuild the totals overnight if readers know when they were last refreshed.
 
 </Recall>

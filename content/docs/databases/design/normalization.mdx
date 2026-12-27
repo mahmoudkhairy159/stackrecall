@@ -1,8 +1,8 @@
 ---
 title: Normalization
-description: Decide where each fact belongs so a change takes one update and every report stays consistent.
+description: See how splitting one table lets you rename a course once, even if a thousand students take it.
 icon: Split
-level: intermediate
+level: beginner
 related:
   - /databases/design/denormalization
   - /databases/design/keys
@@ -11,173 +11,142 @@ related:
 
 ## In one line
 
-Normalization groups facts by **what determines their value** so you can update each fact in one place.
+**Normalization** means organizing data into linked tables so each fact has one place to be stored and updated.
 
 ## Why it matters
 
-A school keeps all its information in one enrollment sheet. Lina takes two courses. Omar takes one. Maya teaches both courses.
+### Before · One table
 
-| Student | Course | Instructor | Score |
+Lina (student 1) and Omar (student 2) take the same course.
+
+| Student ID | Course ID | Title | Score |
 | --- | --- | --- | --- |
-| Lina | SQL Basics | Maya | 90 |
-| Lina | Web Design | Maya | Pending |
-| Omar | SQL Basics | Maya | 75 |
+| 1 | 10 | SQL Basics | 90 |
+| 2 | 10 | SQL Basics | 75 |
 
-This works as a report. If it's the only place the school stores these facts, three problems can occur. These are called **anomalies**.
-
-- **Update.** Rename SQL Basics in just one row and the same course now has two titles.
-- **Insert.** You can't record a new course until someone enrolls.
-- **Delete.** If Lina drops Web Design, deleting her enrollment also erases the only record of that course.
+The school renames course 10 to **SQL Foundations**. If you edit only Lina's row, Omar still sees SQL Basics. The database now gives two different names for the same course.
 
 ## How it works
 
-Start by asking **what does one row mean?** Here it means one student taking one course. A student can enroll in each course once, so the pair `(student_id, course_id)` identifies an enrollment.
+### After · Two linked tables
 
-The first three **normal forms** build on one another. Each catches a different design problem.
+To split the table, ask **what does each fact describe?**
 
-### First normal form (1NF) · One value per field
+**The title describes the course.** Store it once in `courses`.
 
-Suppose Lina's courses and scores arrived as lists.
-
-| Student | Courses | Scores |
-| --- | --- | --- |
-| Lina | SQL Basics, Web Design | 90, Pending |
-
-Which score goes with which course? You have to match positions in two lists. Give each enrollment its own row, as in the first table. Now each score stays with its course.
-
-### Second normal form (2NF) · Use the whole key
-
-A **functional dependency** means that knowing one value, or a group of values, fixes another. For example, if two rows have course ID 10, they must agree on its title.
-
-| To find this fact | You need | Store it in |
-| --- | --- | --- |
-| Student name | Student ID | `students` |
-| Course title | Course ID | `courses` |
-| Score | Student ID and course ID | `enrollments` |
-
-A title depends on just the course half of the enrollment key. This is a **partial dependency**. Move the title to `courses`. The score stays in `enrollments` because students in the same course can earn different scores.
-
-For 2NF, check every [candidate key](/databases/design/keys). A column outside all candidate keys must depend on each whole key.
-
-### Third normal form (3NF) · Follow the dependency
-
-Each course has one instructor. Suppose you put both `instructor_id` and `instructor_name` in `courses`.
-
-**Course ID → instructor ID → instructor name**
-
-The course tells you who teaches it, and the instructor ID tells you that person's name. This is a **transitive dependency**. Instructor 7 teaches two courses, so storing Maya's name in both rows would repeat the same fact.
-
-For 3NF, take a fact outside all candidate keys. Any other columns that determine it must also identify a row. Instructor ID determines the name, but it can't identify a course. Move the name to `instructors` and keep `instructor_id` in `courses` as a foreign key.
-
-The same three enrollments now draw on four tables.
-
-| Table | Example row |
+| Course ID | Title |
 | --- | --- |
-| `students` | 1, Lina, `lina@example.com` |
-| `instructors` | 7, Maya |
-| `courses` | 10, SQL Basics, 7 |
-| `enrollments` | 1, 10, 90 |
+| 10 | SQL Basics |
 
-Read the last row as **student 1 earned 90 in course 10**. Follow course 10 to instructor 7 to find the teacher's name.
+**The score describes one student taking one course.** Store it with both IDs in `enrollments`.
+
+| Student ID | Course ID | Score |
+| --- | --- | --- |
+| 1 | 10 | 90 |
+| 2 | 10 | 75 |
+
+Course ID 10 links both enrollments to the same title. A `JOIN` follows that link when you display the class list.
+
+### The first three normal forms
+
+Each normal form adds a rule. Here each student can take a course once, so the enrollment [key](/databases/design/keys) is the pair of student and course IDs.
+
+| Form | Rule in this example | What it changes |
+| --- | --- | --- |
+| **1NF** | One value per field. | Give each enrollment a row instead of listing several course IDs in one cell. |
+| **2NF** | A detail must need the whole key. | The score needs both IDs. The title needs only the course ID, so move it to `courses`. |
+| **3NF** | A detail should describe the key directly. | A teacher's name depends on the teacher ID. Keep that ID on the course and the name in `instructors`. |
 
 ## Example
 
-Maya asks to appear as Maya Ali on the report. Update one instructor row, then use `JOIN` to rebuild the three enrollment rows.
+Rename course 10. Only **one stored row** changes.
 
-```php title="enrollments.php"
+```sql
+UPDATE courses
+SET title = 'SQL Foundations'
+WHERE id = 10;
+```
+
+Both students now see the new title when you read the class list.
+
+| Student | Course | Score |
+| --- | --- | --- |
+| Lina | SQL Foundations | 90 |
+| Omar | SQL Foundations | 75 |
+
+<details>
+<summary className="cursor-pointer font-semibold">Show the PHP and SQLite example</summary>
+
+```php title="rename-course.php"
 <?php
-
-declare(strict_types=1);
 
 $db = new PDO('sqlite::memory:');
 $db->exec('PRAGMA foreign_keys = ON');
 $db->exec(<<<'SQL'
-    CREATE TABLE students (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE
-    );
-    CREATE TABLE instructors (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL
-    );
-    CREATE TABLE courses (
-        id INTEGER PRIMARY KEY,
-        title TEXT NOT NULL,
-        instructor_id INTEGER NOT NULL REFERENCES instructors (id)
-    );
+    CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
     CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL REFERENCES students (id),
-        course_id INTEGER NOT NULL REFERENCES courses (id),
-        score INTEGER CHECK (score BETWEEN 0 AND 100),
+        student_id INTEGER NOT NULL REFERENCES students(id),
+        course_id INTEGER NOT NULL REFERENCES courses(id),
+        score INTEGER,
         PRIMARY KEY (student_id, course_id)
     );
 
-    INSERT INTO students VALUES
-        (1, 'Lina', 'lina@example.com'),
-        (2, 'Omar', 'omar@example.com');
-    INSERT INTO instructors VALUES (7, 'Maya');
-    INSERT INTO courses VALUES (10, 'SQL Basics', 7), (20, 'Web Design', 7);
-    INSERT INTO enrollments VALUES (1, 10, 90), (1, 20, NULL), (2, 10, 75);
-
-    UPDATE instructors SET name = 'Maya Ali' WHERE id = 7;
+    INSERT INTO students VALUES (1, 'Lina'), (2, 'Omar');
+    INSERT INTO courses VALUES (10, 'SQL Basics');
+    INSERT INTO enrollments VALUES (1, 10, 90), (2, 10, 75);
+    UPDATE courses SET title = 'SQL Foundations' WHERE id = 10;
     SQL);
 
-$report = $db->query(<<<'SQL'
-    SELECT s.name, c.title, i.name, COALESCE(e.score, 'Pending')
+$rows = $db->query(<<<'SQL'
+    SELECT s.name, c.title, e.score
     FROM enrollments AS e
     JOIN students AS s ON s.id = e.student_id
     JOIN courses AS c ON c.id = e.course_id
-    JOIN instructors AS i ON i.id = c.instructor_id
-    ORDER BY e.student_id, e.course_id
+    ORDER BY s.id
     SQL);
 
-foreach ($report->fetchAll(PDO::FETCH_NUM) as $row) {
-    echo implode(' | ', $row), "\n";
+foreach ($rows as $row) {
+    echo "{$row['name']} | {$row['title']} | {$row['score']}\n";
 }
 ```
 
 ```text title="Output"
-Lina | SQL Basics | Maya Ali | 90
-Lina | Web Design | Maya Ali | Pending
-Omar | SQL Basics | Maya Ali | 75
+Lina | SQL Foundations | 90
+Omar | SQL Foundations | 75
 ```
 
-The report shows Maya Ali three times. The database stores her name once. `COALESCE` displays a missing score as Pending and leaves a real score of zero alone.
+</details>
 
 ## Trade-offs
 
-- Each change has a clear home. Reports that combine facts from several tables need joins.
-- If a report is slow, check its [execution plan](/databases/performance/execution-plans) before considering [denormalization](/databases/design/denormalization).
+| Task | Original table | Normalized tables |
+| --- | --- | --- |
+| Add a course with no students | No enrollment to put it in | Add a course row |
+| Remove the last enrollment | Lose the course details | Keep the course |
+| Read the class list | Read one table | Join the linked tables |
 
 ## Common mistakes
 
-- **Removing every repeated value.** Both courses need instructor ID 7. Each ID records a separate teaching assignment.
-- **Adding an ID and stopping there.** A new row number leaves the student and course pair as a candidate key. Keep that pair unique and check which facts depend on it.
-- **Assuming the sample rows define the rules.** Two students may share a name, even if today's names are all different.
+- **Removing every repeated value.** Both students need course ID 10. Each copy records a different student's enrollment.
+- **Confusing a report with storage.** A title can appear on every line of a report even when the database stores it once.
 
 ## Quick recall
 
-<Recall q="Which normal form catches a list of course IDs in one field?">
+<Recall q="The school adds a course description. Which table should hold it?">
 
-First normal form. Give each student and course pair its own enrollment row.
-
-</Recall>
-
-<Recall q="Why does the course title move out of enrollments while the score stays?">
-
-The course ID alone determines the title. A score describes a particular student taking that course. This is the 2NF check.
+`courses`. Every student taking the course sees the same description.
 
 </Recall>
 
-<Recall q="A course has an instructor ID and an instructor name. What does 3NF change?">
+<Recall q="Why would storing the score on the course give the wrong answer?">
 
-Keep the ID in `courses`. Store the name in `instructors`, where that ID identifies one row.
+A single score on course 10 couldn't represent both Lina's 90 and Omar's 75.
 
 </Recall>
 
-<Recall q="Lina drops Web Design. Which row should you delete?">
+<Recall q="Maya teaches five courses and changes her name. How many rows should you edit?">
 
-Delete the enrollment for student 1 and course 20. Keep the student, the course and its instructor.
+One row in `instructors`. Each course links to Maya by her instructor ID.
 
 </Recall>
