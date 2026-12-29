@@ -1,8 +1,59 @@
 ---
 title: Object-oriented programming
-description: Objects from the first class to the advanced parts of the PHP object model.
+description: Simple definitions, short PHP examples, and when to use each part of object-oriented programming.
 icon: Box
-template: concept
+template: topic
 ---
 
+**Object-oriented programming (OOP)** is a way to organise code into objects. Each object keeps its data together with the actions that work on it.
+
 The groups run from beginner to advanced. If you are new to OOP, read them in order.
+
+### Every topic in one line
+
+**Foundations: how to write a class**
+
+| Topic | What it is |
+| --- | --- |
+| [Classes and objects](/oop/foundations/classes-and-objects) | A class is the plan. An object is a thing made from it |
+| [Constructors and destructors](/oop/foundations/constructors-and-destructors) | Code that runs when an object is created or destroyed |
+| [Visibility](/oop/foundations/visibility) | Who can use a property or method: public, protected or private |
+| [Static members](/oop/foundations/static-members) | Data and methods that belong to the class, not to one object |
+
+**Principles: the four big ideas**
+
+| Topic | What it is |
+| --- | --- |
+| [Encapsulation](/oop/principles/encapsulation) | Protecting data inside an object and controlling how it changes |
+| [Abstraction](/oop/principles/abstraction) | Showing what something does and hiding how it works |
+| [Inheritance](/oop/principles/inheritance) | A child class reuses and extends a parent class |
+| [Polymorphism](/oop/principles/polymorphism) | Different objects answer the same call in their own way |
+
+**Building blocks: contracts and shared code**
+
+| Topic | What it is |
+| --- | --- |
+| [Interfaces](/oop/building-blocks/interfaces) | A list of methods that a class promises to have |
+| [Abstract classes](/oop/building-blocks/abstract-classes) | An unfinished parent class that children complete |
+| [Traits](/oop/building-blocks/traits) | Reusable methods you can add to any class |
+| [Enums](/oop/building-blocks/enums) | A type with a fixed list of allowed values |
+
+**Working together: how objects connect**
+
+| Topic | What it is |
+| --- | --- |
+| [Association, aggregation and composition](/oop/relationships/association-aggregation-composition) | Three kinds of link between objects, from loose to strong |
+| [Composition over inheritance](/oop/relationships/composition-over-inheritance) | Building a class from smaller objects before extending a parent |
+| [Dependency injection](/oop/relationships/dependency-injection) | Giving an object what it needs from outside |
+| [Coupling and cohesion](/oop/relationships/coupling-and-cohesion) | How much classes depend on each other, and how focused each one is |
+
+**Advanced: more of the PHP object model**
+
+| Topic | What it is |
+| --- | --- |
+| [Immutability and value objects](/oop/advanced/immutability-and-value-objects) | Objects that never change and are compared by their value |
+| [Identity and cloning](/oop/advanced/identity-and-cloning) | The same object, an equal object, or a copy |
+| [Late static binding](/oop/advanced/late-static-binding) | Using `static` to mean the class that was really called |
+| [Magic methods](/oop/advanced/magic-methods) | Methods PHP calls for you, such as `__toString` |
+| [Covariance and contravariance](/oop/advanced/covariance-and-contravariance) | How a child method may change its return and parameter types |
+| [Attributes and reflection](/oop/advanced/attributes-and-reflection) | Adding notes to code and reading them while it runs |

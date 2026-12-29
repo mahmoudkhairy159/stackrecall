@@ -1,6 +1,6 @@
 ---
 title: RxJS
-description: RxJS handles values that arrive over time, such as keystrokes, and lets you control how they are processed.
+description: RxJS is a library for working with values that arrive over time, using Observables and operators.
 icon: Radio
 level: intermediate
 related:
@@ -9,68 +9,62 @@ related:
   - /angular/services/dependency-injection
 ---
 
-## In one line
+## Definition
 
-An **Observable** is a stream of values over time. RxJS gives you **operators** to filter, delay and combine those values.
+**RxJS** is a library for working with values that arrive over time. Its main type is the **Observable**, a stream that can send many values to whoever subscribes.
 
-## Why it matters
+**Think of it as** a magazine subscription. New issues keep arriving until the magazine ends or you unsubscribe.
 
-A search box should wait until the user stops typing, skip a repeated term, and ignore the slow response to an old term. Written with timers and flags, this takes a lot of code and is easy to get wrong. In RxJS each rule is one line.
+## Key points
 
-## How it works
+| | Observable | Promise | Signal |
+| --- | --- | --- | --- |
+| **Holds** | Zero, one or many values over time | One future result | One current value |
+| **Starts** | Usually when you subscribe | Its work has already started | Always has a value |
+| **Read it with** | `subscribe()` | `await` or `then()` | A call: `count()` |
+| **Cancel** | Unsubscribe | Not built in | Not needed |
 
-Nothing happens until you **subscribe**. Values then flow through the operators you listed in `pipe()`.
-
-A few operators cover most needs:
+**Operators** are functions that process a stream. You list them inside `pipe()`.
 
 | Operator | What it does |
-|---|---|
+| --- | --- |
 | `map` | Changes each value |
-| `filter` | Lets some values through |
 | `debounceTime(300)` | Waits for a 300 ms pause |
-| `distinctUntilChanged` | Skips a value equal to the last one |
-| `switchMap` | Starts new work and cancels the previous |
-| `catchError` | Replaces an error with another stream |
+| `switchMap` | Starts new work and cancels the old |
+| `catchError` | Handles an error |
 
-Two functions connect streams to signals: `toObservable(signal)` and `toSignal(observable)`. `toSignal` subscribes for you, and unsubscribes when the component is destroyed.
-
-**Signal or Observable?** Use a signal for a value you have now, such as a selected tab. Use an Observable when timing matters: pauses, cancellation, a WebSocket.
+`toSignal()` turns an Observable into a signal, and `toObservable()` does the opposite.
 
 ## Example
+
+A search box that waits until the user stops typing.
 
 ```ts title="src/app/city-search.ts"
 import { HttpClient } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, debounceTime, distinctUntilChanged, map, of, switchMap } from 'rxjs';
+import { catchError, debounceTime, of, switchMap } from 'rxjs';
 
 @Component({
   selector: 'app-city-search',
   template: `
     <label>City <input #box (input)="term.set(box.value)" /></label>
-    <ul>
-      @for (city of cities(); track city) {
-        <li>{{ city }}</li>
-      }
-    </ul>
+    @for (city of cities(); track city) {
+      <p>{{ city }}</p>
+    }
   `,
 })
 export class CitySearch {
   private readonly http = inject(HttpClient);
-
   protected readonly term = signal('');
 
   protected readonly cities = toSignal(
     toObservable(this.term).pipe(
-      map((term) => term.trim()),
       debounceTime(300),
-      distinctUntilChanged(),
-      switchMap((term) =>
-        term === ''
-          ? of([])
-          : this.http
-              .get<string[]>('/api/cities', { params: { q: term } })
-              .pipe(catchError(() => of([]))),
+      switchMap((q) =>
+        this.http
+          .get<string[]>('/api/cities', { params: { q } })
+          .pipe(catchError(() => of([]))),
       ),
     ),
     { initialValue: [] },
@@ -78,38 +72,55 @@ export class CitySearch {
 }
 ```
 
-`catchError` sits on the inner request. On the outer stream, the first failed request would end the search for good.
+A new search cancels the old request, so an old result can't replace a newer one. `toSignal()` also unsubscribes when the component is destroyed.
 
-If you only need to load data when a signal changes, `httpResource` does it with less code.
+## When to use
 
-## Common mistakes
+- Timing matters, such as waiting for a pause in typing.
+- New work must cancel old work.
+- Values keep arriving, such as WebSocket messages.
 
-- **Subscribing without unsubscribing.** A stream that never ends keeps running after the component is gone. Use `toSignal`, or add `takeUntilDestroyed()`.
-- **Subscribing inside `subscribe`.** You lose cancellation and error handling. Use `switchMap`.
-- **Using `switchMap` for saves.** A second click cancels the first request. Use `concatMap` to run them in order.
+## When not to use
+
+- You only need a current value, such as an open menu. Use a [signal](/angular/components/signals).
+- You only load data for a page. `httpResource` needs less code.
+- You wait for one result from a browser API. A Promise with `await` is simpler.
+
+## Pros and cons
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **Observable** | Many values, cancellation, powerful operators | Hard to learn, easy to forget to unsubscribe |
+| **Promise** | Built into JavaScript, simple with `await` | One result, no built-in cancellation |
+| **Signal** | Simple, updates the page by itself | No tools for timing or streams |
 
 ## Quick recall
 
-<Recall q="A user types quickly and an old response arrives last. Which operator prevents the wrong result?">
+<Recall q="What is an Observable?">
 
-`switchMap`. It cancels the previous request when a new term arrives.
-
-</Recall>
-
-<Recall q="Why put catchError inside switchMap rather than after it?">
-
-An error ends the stream it reaches. Inside, only that request ends and the search keeps working.
+A stream that can send zero, one or many values over time to whoever subscribes.
 
 </Recall>
 
-<Recall q="Would you hold the open or closed state of a menu in a signal or an Observable?">
+<Recall q="What is the difference between an Observable and a Promise?">
 
-A signal. It is a current value, and timing plays no part.
+An Observable can send many values, usually starts when you subscribe, and can be cancelled. A Promise gives one result, and its work has already started.
+
+</Recall>
+
+<Recall q="When do you use a signal instead of an Observable?">
+
+When you need one current value, such as a selected tab. Use an Observable when timing, cancellation or many events matter.
+
+</Recall>
+
+<Recall q="What does switchMap do?">
+
+It starts new work for each value and cancels the previous work, so only the latest result arrives.
 
 </Recall>
 
 ## Further reading
 
 - [RxJS interop with signals](https://angular.dev/ecosystem/rxjs-interop)
-- [Unsubscribing with `takeUntilDestroyed`](https://angular.dev/ecosystem/rxjs-interop/take-until-destroyed)
 - [RxJS operators](https://rxjs.dev/guide/operators)

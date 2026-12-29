@@ -1,6 +1,6 @@
 ---
 title: Pipes
-description: A pipe formats a value for display inside a template, without changing the value itself.
+description: A pipe transforms a value in a template before it is shown, without changing the original.
 icon: Funnel
 level: beginner
 related:
@@ -9,103 +9,105 @@ related:
   - /angular/components/directives
 ---
 
-## In one line
+## Definition
 
-A pipe takes a value in a template and returns it in a form that is ready to show, as in `{{ price | currency }}`.
+A **pipe** transforms a value in a template before it is shown. You write it with the `|` symbol, as in `{{ price | currency }}`.
 
-## Why it matters
+**Think of it as** a photo filter. You see a different version, but the original photo stays the same.
 
-Your data holds `2026-03-09T08:30:00Z` and `1999.5`. Your users want "Mar 9, 2026" and "$1,999.50". If each component formats these itself, the same date looks different on every page.
+## Key points
 
-A pipe puts the rule in one place and leaves the original data alone.
+- **Common built-in pipes** are `date`, `currency`, `percent`, `uppercase`, `json` and `async`.
+- **Options go after a colon**, as in `{{ day | date: 'mediumDate' }}`.
+- **Import the pipe's class** in the component. For example, `currency` needs `CurrencyPipe`.
+- **To write your own**, add `@Pipe` to a class with a `transform()` method.
 
-## How it works
+| Type | When it runs | Speed |
+| --- | --- | --- |
+| **Pure** (default) | Only when its input or an option changes | Fast |
+| **Impure** (`pure: false`) | Every time Angular checks the template | Can be slow |
 
-Write the value, a `|`, then the pipe's name. Options follow after colons: `{{ total | currency: 'EUR' }}`. You can chain pipes, and they run from left to right.
-
-Common ones from `@angular/common`:
-
-| Pipe | Use |
-|---|---|
-| `date` | Dates and times |
-| `currency`, `number`, `percent` | Numbers |
-| `uppercase`, `titlecase` | Text |
-| `json` | Printing an object while debugging |
-| `async` | The latest value of an Observable or Promise |
-
-Import each pipe's class in the component, for example `DatePipe` for `date`.
-
-To write your own, add `@Pipe` to a class with a `transform()` method.
-
-Pipes are **pure** by default. Angular calls `transform()` again only when the value or an option changes. For arrays and objects, that means a new reference.
+A pure pipe doesn't notice an item pushed into the same array. It needs a **new** array or object.
 
 ## Example
 
-A pipe that shows a file size in a readable unit:
+A shop shows a price with a built-in pipe and shortens the title with its own.
 
-```ts title="src/app/file-size-pipe.ts"
+```ts title="src/app/truncate-pipe.ts"
 import { Pipe, PipeTransform } from '@angular/core';
 
-@Pipe({ name: 'fileSize' })
-export class FileSizePipe implements PipeTransform {
-  transform(bytes: number, decimals = 1): string {
-    if (bytes < 1000) return `${bytes} B`;
-    if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(decimals)} kB`;
-    return `${(bytes / 1_000_000).toFixed(decimals)} MB`;
+@Pipe({ name: 'truncate' })
+export class TruncatePipe implements PipeTransform {
+  transform(text: string, max = 50): string {
+    return text.length > max ? `${text.slice(0, max)}...` : text;
   }
 }
 ```
 
-```ts title="src/app/attachment.ts"
-import { DatePipe } from '@angular/common';
+```ts title="src/app/product.ts"
+import { CurrencyPipe } from '@angular/common';
 import { Component } from '@angular/core';
-import { FileSizePipe } from './file-size-pipe';
+import { TruncatePipe } from './truncate-pipe';
 
 @Component({
-  selector: 'app-attachment',
-  imports: [DatePipe, FileSizePipe],
+  selector: 'app-product',
+  imports: [CurrencyPipe, TruncatePipe],
   template: `
-    <p>{{ file.name }}, {{ file.bytes | fileSize }}</p>
-    <p>Precise: {{ file.bytes | fileSize: 3 }}</p>
-    <p>Added {{ file.addedAt | date: 'mediumDate' }}</p>
+    <h2>{{ title | truncate: 8 }}</h2>
+    <p>{{ price | currency: 'USD' }}</p>
   `,
 })
-export class Attachment {
-  protected readonly file = {
-    name: 'report.pdf',
-    bytes: 2_480_000,
-    addedAt: '2026-03-09T08:30:00Z',
-  };
+export class Product {
+  protected readonly title = 'Wireless headphones';
+  protected readonly price = 1999.5;
 }
 ```
 
-The first line shows `report.pdf, 2.5 MB` and the second shows `Precise: 2.480 MB`.
+With the default English (US) settings, the page shows `Wireless...` and `$1,999.50`. The values in the class don't change.
 
-Use a pipe for display only. To filter or sort a list, use a `computed` signal, which you can also read in the class.
+## When to use
 
-## Common mistakes
+- You format dates, money, numbers or text for display.
+- Several templates need the same format.
+- You show the latest value of an Observable or Promise, with `async`.
 
-- **Forgetting to import the pipe.** The build fails with "No pipe found with name 'fileSize'".
-- **Changing an array in place and expecting the pipe to run.** The reference is the same, so a pure pipe is not called. Create a new array.
-- **Setting `pure: false` to fix that.** The pipe then runs on every check of the template, which can make the page slow.
+## When not to use
+
+- You also need the result in the class. Use a `computed` [signal](/angular/components/signals).
+- You filter or sort a list. A `computed` signal is usually clearer.
+- **Don't make a pipe impure only to notice array changes.** Create a new array instead.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| One format for the whole app | Made for templates, so class code needs another way |
+| The original data stays the same | Each component must import the pipes it uses |
+| Pure pipes avoid repeated work | Impure pipes can slow the page |
 
 ## Quick recall
 
-<Recall q="When does a pure pipe run again?">
+<Recall q="What is a pipe in Angular?">
 
-When its input value or one of its options changes. An array or object must be a new reference.
-
-</Recall>
-
-<Recall q="You need the filtered list in the template and in a method. Pipe or computed?">
-
-A `computed`. A pipe's result only exists in the template.
+A way to transform a value in a template before showing it. It uses the `|` symbol and doesn't change the original value.
 
 </Recall>
 
-<Recall q="Does a pipe change the original value?">
+<Recall q="What is the difference between a pure and an impure pipe?">
 
-No. It returns a new value for display, and the data stays as it was.
+A pure pipe runs only when its input or an option changes. An impure pipe runs every time Angular checks the template. Pure is the default.
+
+</Recall>
+
+<Recall q="How do you create a custom pipe?">
+
+Add `@Pipe` with a name to a class, and give the class a `transform()` method that returns the new value.
+
+</Recall>
+
+<Recall q="When is a computed signal better than a pipe?">
+
+When you also need the result in the class, or when you filter or sort a list.
 
 </Recall>
 

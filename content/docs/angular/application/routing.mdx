@@ -1,6 +1,6 @@
 ---
 title: Routing
-description: The router shows a different component for each URL without reloading the page.
+description: Routing shows a different component for each URL without reloading the whole page.
 icon: Signpost
 level: beginner
 related:
@@ -9,63 +9,34 @@ related:
   - /angular/components/inputs-and-outputs
 ---
 
-## In one line
+## Definition
 
-You list which component belongs to which URL, and the router swaps them as the user moves around.
+**Routing** connects each URL to a component. The Angular **router** changes what is on the screen when the URL changes, without reloading the whole page.
 
-## Why it matters
+**Think of it as** a reception desk in a building. You give a room number, and you are sent to the right room.
 
-You could switch pages with an `@if` and a signal. But then the URL never changes: the back button leaves the app, a refresh returns to the start, and nobody can share a link to one product.
+## Key points
 
-The router keeps the URL and the page in step.
+| Part | What it does |
+| --- | --- |
+| `Routes` | The list of URLs and their components |
+| `provideRouter()` | Turns on routing in `app.config.ts` |
+| `<router-outlet />` | Marks the place where the page appears |
+| `routerLink` | Links to a page without a reload |
+| `Router` | Changes the page from code, with `navigate()` |
 
-## How it works
-
-1. Define the list in `app.routes.ts`. Each route has a `path` and a `component`.
-2. Pass it to `provideRouter()` in `app.config.ts`.
-3. Put `<router-outlet />` where the page should appear.
-4. Link with `routerLink` instead of `href`.
-
-The **first match wins**, so order matters. `:id` in a path is a parameter and matches any value. `**` matches everything, so it goes last.
-
-With `withComponentInputBinding()`, the router passes route and query parameters to inputs of the same name. They arrive as strings.
-
-To move from code, inject `Router` and call `navigate(['/books', id])`.
+- **`:id` is a parameter.** The path `books/:id` matches `/books/7` and `/books/8`.
+- **The first match wins.** Put `**` last, because it matches every URL. It is used for the "not found" page.
 
 ## Example
 
-```ts title="src/app/book-pages.ts"
-import { Component, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
-
-@Component({
-  selector: 'app-book-list',
-  imports: [RouterLink],
-  template: `<a [routerLink]="['/books', 7]">Open book 7</a>`,
-})
-export class BookList {}
-
-@Component({
-  selector: 'app-book-details',
-  template: `<h1>Book {{ id() }}</h1>`,
-})
-export class BookDetails {
-  readonly id = input.required<string>();
-}
-
-@Component({
-  selector: 'app-not-found',
-  template: `<h1>Page not found</h1>`,
-})
-export class NotFound {}
-```
-
 ```ts title="src/app/app.routes.ts"
 import { Routes } from '@angular/router';
-import { BookDetails, BookList, NotFound } from './book-pages';
+import { BookDetails } from './book-details';
+import { BookList } from './book-list';
+import { NotFound } from './not-found';
 
 export const routes: Routes = [
-  { path: '', redirectTo: 'books', pathMatch: 'full' },
   { path: 'books', component: BookList, title: 'Books' },
   { path: 'books/:id', component: BookDetails },
   { path: '**', component: NotFound },
@@ -82,31 +53,63 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-Going from `/books/7` to `/books/8` keeps the same `BookDetails` instance and updates `id`. Derive data from the input with `computed` or `httpResource`, and it stays correct.
+```ts title="src/app/book-details.ts"
+import { Component, input } from '@angular/core';
 
-## Common mistakes
+@Component({
+  selector: 'app-book-details',
+  template: `<h1>Book {{ id() }}</h1>`,
+})
+export class BookDetails {
+  readonly id = input.required<string>();
+}
+```
 
-- **Using `href` for internal links.** The browser reloads the whole app and loses its state.
-- **Putting `**` first.** It matches every URL, so no other route is ever reached.
-- **Leaving out `pathMatch: 'full'` on the empty redirect.** An empty path is the start of every URL, so Angular rejects the configuration.
+Opening `/books/7` shows "Book 7". `withComponentInputBinding()` passes the `:id` part of the URL to the input with the same name, as a string.
+
+## When to use
+
+- The app has several pages.
+- Users should be able to share, bookmark or refresh a page.
+- The back button should return to the previous page.
+
+## When not to use
+
+- You show or hide a small part of a page, such as a menu. Use a signal and `@if`.
+- You link to another website. Use a normal `href`.
+- The app has only one screen.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Moving between pages needs no full reload | The first visit must load the app's JavaScript |
+| Links, refresh and the back button work | The web server must return the app for every page URL |
+| Pages can be protected or loaded on demand | Wrong route order can open the wrong page |
 
 ## Quick recall
 
+<Recall q="What does the Angular router do?">
+
+It shows the component that belongs to the current URL, without reloading the whole page.
+
+</Recall>
+
+<Recall q="What is router-outlet?">
+
+The place in a template where the router shows the current page.
+
+</Recall>
+
 <Recall q="Why should the ** route be last?">
 
-The router takes the first route that matches, and `**` matches everything.
+The first matching route wins, and `**` matches every URL.
 
 </Recall>
 
-<Recall q="A user goes from /books/7 to /books/8. Does the component's constructor run again?">
+<Recall q="What is the difference between routerLink and href?">
 
-No. The router reuses the component and changes its `id` input.
-
-</Recall>
-
-<Recall q="What do you lose if you switch pages with a signal instead of the router?">
-
-The URL does not change, so the back button, refresh and shared links don't work.
+`routerLink` changes the page inside the app. A normal `href` makes the browser reload the whole app.
 
 </Recall>
 
@@ -114,4 +117,3 @@ The URL does not change, so the back button, refresh and shared links don't work
 
 - [Define routes](https://angular.dev/guide/routing/define-routes)
 - [Navigate to routes](https://angular.dev/guide/routing/navigate-to-routes)
-- [Read route state](https://angular.dev/guide/routing/read-route-state)

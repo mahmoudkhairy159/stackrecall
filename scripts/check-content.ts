@@ -2,7 +2,8 @@
  * Checks every topic: front matter, required sections, links, leftover TODOs, and
  * that each complete PHP example runs and prints the output shown under it. In
  * categories that use the guide template, PHP files are only checked for syntax. In
- * categories that use the topic template, so is every PHP block, including excerpts.
+ * categories that use the topic template, a complete example with an output is run, and
+ * every other PHP block is checked for syntax.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -119,9 +120,12 @@ for (const page of pages.filter((page) => page.file.startsWith(only))) {
   if (questions < 3 || questions > 5) report(page.file, `has ${questions} recall questions, expected 3 to 5`);
 
   if (category.data.template === 'topic') {
-    const blocks = [...page.body.matchAll(/^```php[^\n]*\n([\s\S]*?)^```/gm)];
-    if (blocks.length === 0) report(page.file, 'has no PHP example');
-    for (const [, code] of blocks) examples.push({ file: page.file, code: code.startsWith('<?php') ? code : `<?php\n${code}` });
+    if (!/^```(?!mermaid|text)\w/m.test(page.body)) report(page.file, 'has no code example');
+    for (const [, code, expected] of page.body.matchAll(/^```php[^\n]*\n([\s\S]*?)^```(?:\n+```text title="Output"\n([\s\S]*?)^```)?/gm)) {
+      const complete = code.startsWith('<?php');
+      if (expected !== undefined && !complete) report(page.file, 'an example with an output must start with <?php');
+      examples.push({ file: page.file, code: complete ? code : `<?php\n${code}`, expected });
+    }
     continue;
   }
 

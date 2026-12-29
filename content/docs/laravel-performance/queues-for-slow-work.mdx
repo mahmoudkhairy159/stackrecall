@@ -1,6 +1,6 @@
 ---
 title: Queues for slow work
-description: Move a long course export out of the web request and keep confirmation emails moving while it runs.
+description: A queue holds slow tasks so a background worker can do them after the user gets a response.
 icon: Hourglass
 level: intermediate
 related:
@@ -9,127 +9,102 @@ related:
   - /laravel-performance/large-datasets
 ---
 
-## In one line
+## Definition
 
-A **background queue** lets the web request finish as soon as a task is accepted, while a worker completes the task separately.
+A **queue** is a list of tasks that wait to be done in the background. Each task is a **job**, and a **worker** is the process that runs the jobs.
 
-## Why it matters
+**Think of it as** a coffee shop. The cashier takes your order and serves the next person, while a barista makes the coffee.
 
-Maya asks for a CSV of all students in SQL Basics. Building it takes 70 seconds. She clicks twice because the page looks stuck. Meanwhile, Lina is waiting for a confirmation email.
+## Key points
 
-Two different delays matter here.
+- **A queue makes the response faster, not the task itself.**
+- **A job can run more than once.** Write it so that a second run does no harm. This is called **idempotent**.
+- **Send the job after the database commit**, with `afterCommit()`. Otherwise the worker may not find the new row.
+- **Keep the timeout shorter than `retry_after`** in `config/queue.php`. Otherwise two workers can run the same job.
 
-| Clock | Starts when | Ends when |
-| --- | --- | --- |
-| Response time | Maya clicks Export | The page shows a tracking number |
-| Completion time | Maya clicks Export | The file is ready to download |
-
-A queue can shorten the first delay. The second includes **time waiting for a worker plus time building the file**. Track both when [measuring performance](/laravel-performance/finding-slow-code).
-
-## How it works
-
-### Decide what can wait
-
-Save the request and check [permission](/laravel/security/authorization) before responding. Return `202 Accepted` with a tracking ID. A [job](/laravel/architecture/queues-and-jobs) can build the file and update its status. The page can poll for that ID until it sees `ready` or `failed`.
-
-### Protect short jobs
-
-If all workers are building exports, an email has to wait. Put exports on a separate queue and give it a dedicated worker. A single worker listening to both queues can still be busy with a long export when mail arrives.
+| Setting | Meaning |
+| --- | --- |
+| **`$tries`** | How many times a job may be tried |
+| **`$timeout`** | How many seconds it may run |
+| **`onQueue()`** | Which queue it goes to, such as `invoices` |
 
 ## Example
 
-Maya's browser generates a request ID once per export and **reuses it on retries**. The `exports` table has a unique constraint on the user ID, course ID and request ID. That prevents two matching rows even if requests arrive together.
+A shop saves an order and makes the PDF invoice in the background.
 
-Assume the user has an `exports()` relationship, the export model allows the fields below and a policy defines `exportRoster`. The job accepts an export ID and writes the file to private storage.
-
-```php title="app/Http/Controllers/ExportController.php"
-<?php
-
-namespace App\Http\Controllers;
-
-use App\Jobs\BuildRosterExport;
-use App\Models\Course;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
-
-class ExportController extends Controller
+```php title="Job"
+class CreateInvoice implements ShouldQueue
 {
-    public function store(Request $request, Course $course): JsonResponse
+    use Queueable;
+
+    public int $tries = 3;
+    public int $timeout = 60;
+
+    public function __construct(public Order $order) {}
+
+    public function handle(InvoicePdf $pdf): void
     {
-        Gate::authorize('exportRoster', $course);
-        $data = $request->validate(['request_id' => ['required', 'uuid']]);
-
-        $export = $request->user()->exports()->firstOrCreate(
-            ['course_id' => $course->id, 'request_id' => $data['request_id']],
-            ['status' => 'pending'],
-        );
-
-        if ($export->wasRecentlyCreated) {
-            BuildRosterExport::dispatch($export->id)
-                ->onConnection('database')
-                ->onQueue('exports')
-                ->afterCommit();
-        }
-
-        return response()->json(
-            ['id' => $export->id, 'status' => $export->status],
-            $export->status === 'pending' ? 202 : 200,
-        );
+        Storage::put("invoices/{$this->order->id}.pdf", $pdf->render($this->order));
     }
 }
 ```
 
-Maya gets export 81 with status `pending`. A retry with the same request ID gets 81 again. Once the worker finishes, she can retrieve the file. Check ownership and permission again on the status and download routes.
+```php title="OrderController"
+$order = $request->user()->orders()->create($request->validated());
 
-### Give each queue a worker
+CreateInvoice::dispatch($order)->onQueue('invoices')->afterCommit();
 
-Run these as **separate processes**. Here the default queue handles short jobs such as Lina's confirmation email.
-
-```bash title="Workers"
-php artisan queue:work database --queue=default --timeout=30
-php artisan queue:work database --queue=exports --timeout=120
+return response()->json($order, 201);
 ```
 
-For this example, set `retry_after` on the database queue connection in `config/queue.php` to **150 seconds**. Assume the worker has the PHP PCNTL extension and the job has no timeout override.
+```bash title="Worker"
+php artisan queue:work --queue=invoices
+```
 
-| Time | Meaning |
+The customer gets a response without waiting for the PDF. A retry writes to the same file, so it creates no duplicate.
+
+## When to use
+
+- Sending emails and notifications.
+- Creating PDFs, exports or image sizes.
+- Calling a slow outside service when the user doesn't need the answer now.
+
+## When not to use
+
+- The user needs the result in this response, such as a login check.
+- The task takes only a few milliseconds.
+- The task is slow because of a bad query. Fix the query first.
+
+## Pros and cons
+
+| Pros | Cons |
 | --- | --- |
-| 70 s | Typical export duration in this example |
-| 120 s | Worker stops a job that runs too long |
-| 150 s | An unacknowledged job can become available again |
-
-Keep the effective timeout below `retry_after` by several seconds. Otherwise a second worker can begin the same job while the first is still writing.
-
-## Common mistakes
-
-- **Generating a new request ID on each retry.** The server treats it as a new export. Use a new ID only for a new request.
-- **Leaving an export pending forever.** Mark it failed in the job's `failed()` method. Also check for abandoned pending rows in case dispatch failed after the row was saved.
-- **Watching only response times.** Track the oldest waiting job and finished export times. Schedule `queue:monitor` to raise a `QueueBusy` event when the backlog crosses a threshold.
-- **Assuming a worker runs once.** Make a retry safe by writing to the same export location and checking for an already completed file.
+| Users get a fast response | The result comes later |
+| Failed jobs can be tried again | Errors are easy to miss unless you watch failed jobs |
+| You can add workers when there is more work | Workers must be run, monitored and restarted |
 
 ## Quick recall
 
-<Recall q="The page responds in 100 ms but the file takes two minutes. Where do you look?">
+<Recall q="What are a queue, a job and a worker?">
 
-Compare the wait for a free worker with the time spent building the file. They call for different fixes.
-
-</Recall>
-
-<Recall q="Why does the same request ID matter when Maya clicks twice?">
-
-It lets both calls find the same export row. The unique constraint enforces that rule even if they overlap.
+A queue is a list of waiting tasks. A job is one task. A worker is the process that runs the jobs.
 
 </Recall>
 
-<Recall q="The worker times out at 120 seconds but the queue retries after 90. What can go wrong?">
+<Recall q="What work should go to a queue?">
 
-A different worker can reserve the job while the first is still running. Set the retry interval above the effective timeout.
+Slow work whose result the user doesn't need right away, such as emails, PDFs and exports.
 
 </Recall>
 
-<Recall q="Why give email its own worker as well as its own queue?">
+<Recall q="Why should a job be safe to run twice?">
 
-A name separates the lists. A dedicated worker keeps capacity available for the short jobs.
+A job may run again after an error or a timeout. The second run must not send, charge or create something twice.
+
+</Recall>
+
+<Recall q="Does a queue make a task faster?">
+
+No. It makes the response faster, because the task runs in the background.
 
 </Recall>

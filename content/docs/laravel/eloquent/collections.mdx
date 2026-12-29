@@ -1,6 +1,6 @@
 ---
 title: Collections
-description: Choose whether SQL or PHP should do the work, then filter, group and summarize a course outline.
+description: An object that wraps a list of items and gives you methods to filter, change and summarize them.
 icon: Layers
 level: beginner
 related:
@@ -9,111 +9,91 @@ related:
   - /laravel-performance/large-datasets
 ---
 
-## In one line
+## Definition
 
-A **collection** holds a group of items in PHP and gives you methods to filter, rearrange or summarize them.
+A **collection** is an object that wraps an array and gives you methods to filter, change and summarize its items.
 
-## Why it matters
+**Think of it as** a pile of photos on your table. They are already in front of you, so you can sort, group or count them without going back to the album.
 
-Lina opens SQL Basics. The page needs the full outline, a list of lessons she can finish in 15 minutes and the total study time. Can one query supply all three?
+## Key points
 
-Yes. The page needs every lesson in this course anyway. Load them once, then use the same small collection three ways.
+- **`get()` on a model query returns a collection of models.** `collect([...])` makes one from a normal array.
+- **Methods can be chained.** Most return a new collection and don't change the old one.
 
-## How it works
-
-### Find the point where rows enter PHP
-
-```php title="Two ways to find short lessons"
-$short = $course->lessons()->where('minutes', '<=', 15)->get();
-
-$all = $course->lessons()->get();
-$short = $all->where('minutes', '<=', 15);
-```
-
-In the first version, the database filters rows before sending them. In the second, `get()` loads every lesson for this course. The collection then filters those objects in PHP.
-
-**Memory tip.** If you need only the matching rows, filter before `get()`. If you already need the full list, reuse it.
-
-### Choose a method by its result
-
-`collect([...])` wraps an ordinary array. An Eloquent query's `get()` returns a collection of models with the same basic tools.
-
-| What you need | Method |
+| Method | What it does |
 | --- | --- |
-| Keep matching items | `filter()` |
-| Split matches and the rest | `partition()` |
-| Produce one result per item | `map()` |
-| Read one field from every item | `pluck()` |
-| Make groups of items | `groupBy()` |
-| Look up one item per key | `keyBy()` |
-| Add up a field | `sum()` |
+| `filter()` | Keeps the matching items |
+| `map()` | Turns each item into something else |
+| `pluck()` | Takes one field from each item |
+| `groupBy()` | Puts items into groups |
+| `sum()` | Adds up a field |
 
-Most transformations return a new collection. Methods such as `push()` and `transform()` change the collection you call them on.
+**Query builder or collection?** Many methods, such as `where()` and `sum()`, exist on both.
+
+| | Query builder | Collection |
+| --- | --- | --- |
+| **Works in** | The database | PHP memory |
+| **When** | Before `get()` | After `get()` |
+| **`where()`** | Loads only the matching rows | Filters rows that are already loaded |
 
 ## Example
 
-SQL Basics has three lessons in this order. Predict the short list before reading the code.
+An orders page needs a customer's last 50 orders, the total of the paid ones and the orders grouped by status.
 
-| ID | Title | Minutes |
-| --- | --- | --- |
-| 101 | Tables | 8 |
-| 102 | Queries | 25 |
-| 103 | Joins | 12 |
+```php title="One query, three results"
+$orders = Order::where('user_id', $user->id) // Query builder
+    ->latest()
+    ->limit(50)
+    ->get();                                 // Now a collection
 
-```php title="Building the course outline"
-use App\Models\Lesson;
-
-$lessons = Lesson::where('course_id', 10)
-    ->orderBy('id')
-    ->get(['id', 'title', 'minutes']);
-
-[$short, $long] = $lessons->partition(
-    fn (Lesson $lesson) => $lesson->minutes <= 15
-);
-
-$outline = $lessons->pluck('title');
-$quickPicks = $short->map(fn (Lesson $lesson) => [
-    'title' => $lesson->title,
-    'minutes' => $lesson->minutes,
-])->values();
-
-$total = $lessons->sum('minutes');
+$paidTotal = $orders->where('status', 'paid')->sum('total');
+$byStatus = $orders->groupBy('status');
 ```
 
-- The outline still contains **Tables, Queries and Joins**.
-- The quick picks contain **Tables and Joins**. Queries goes into `$long`.
-- The total is **45 minutes**. The original collection still holds all three lessons.
+The database runs one query. The last two lines reuse the orders already in memory.
 
-`partition()` preserves the original keys. Tables and Joins had positions 0 and 2. Calling `values()` resets them to 0 and 1 so JSON encodes the result as a list.
+## When to use
 
-## Common mistakes
+- You already have the items and need them in another form.
+- You need several results from the same small list.
+- The rule needs PHP code that the database can't run.
 
-- **Loading rows just to add numbers.** If the page only shows the total, use `$course->lessons()->sum('minutes')` to let SQL do it.
-- **Losing items with repeated keys.** `keyBy('course_id')` keeps just the last lesson for each course. Use `groupBy('course_id')` to keep them all.
-- **Loading an entire catalog.** For [large datasets](/laravel-performance/large-datasets), process a batch at a time. A collection callback that reads an unloaded relationship can also [trigger extra queries](/laravel-performance/n-plus-one-queries).
+## When not to use
+
+- **To filter a large table.** Put `where()` before `get()`.
+- **For a single total.** `Order::sum('total')` lets the database do the work.
+- **For many thousands of rows.** Use `chunkById()` or `lazyById()` to read them in parts. See [large datasets](/laravel-performance/large-datasets).
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Clear, chainable code in place of nested loops | All items must fit in memory |
+| Works on models and on normal arrays | Filtering in PHP is wasteful if the database could do it |
+| Reuses loaded data without a new query | Long chains can be hard to debug |
 
 ## Quick recall
 
-<Recall q="The page needs just the 12-minute and 8-minute lessons. Where should the filter go?">
+<Recall q="What is a Laravel collection?">
 
-Before `get()`. SQL can return just those two rows.
-
-</Recall>
-
-<Recall q="How can you show both short and long lessons without filtering the list twice?">
-
-Use `partition()`. The first result holds the matches, the second holds the rest.
+An object that wraps an array and gives you methods such as `filter()`, `map()` and `groupBy()`.
 
 </Recall>
 
-<Recall q="Why did the quick picks turn into a JSON object when Queries was left out?">
+<Recall q="What is the difference between the query builder and a collection?">
 
-The remaining keys were 0 and 2. Use `values()` to reset them to consecutive numbers starting at zero.
+The query builder works in the database, before the rows are loaded. A collection works in PHP memory, after they are loaded.
 
 </Recall>
 
-<Recall q="You group three lessons under course 10 with keyBy. How many survive?">
+<Recall q="Why is where() before get() usually better than after it?">
 
-Only the last one. `groupBy` keeps a whole collection for each course ID.
+The database sends only the matching rows. After `get()`, all the rows have already been loaded.
+
+</Recall>
+
+<Recall q="What is the difference between filter() and map()?">
+
+`filter()` keeps the matching items and leaves out the rest. `map()` returns one result for every item.
 
 </Recall>

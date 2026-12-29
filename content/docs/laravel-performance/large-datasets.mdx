@@ -1,6 +1,6 @@
 ---
 title: Working through large datasets
-description: Process a large table in batches and see why updating rows can make an offset skip half the work.
+description: Batch processing handles a large table in small groups of rows, so memory use stays low.
 icon: Boxes
 level: intermediate
 related:
@@ -9,108 +9,88 @@ related:
   - /laravel/architecture/task-scheduling
 ---
 
-## In one line
+## Definition
 
-When a task needs every row, **process one batch at a time** and keep a stable way to find the next batch.
+**Batch processing**, also called **chunking**, means handling a large set of rows in small groups instead of loading them all at once.
 
-## Why it matters
+**Think of it as** moving house. You carry one box at a time, not everything together.
 
-An import added thousands of courses. Each needs a short outline built from its lesson titles. Loading every course and lesson with `get()` can exhaust the command's memory. Splitting the work into pages helps, but the way you turn the page matters.
+## Key points
 
-Imagine four courses still need outlines. You process two at a time. Each saved course disappears from the list of unfinished work.
+- **`get()` loads every row into memory.** On a very large table, PHP can run out of memory.
 
-| Step | Unfinished IDs | Next result |
+| Method | How it works | Best for |
 | --- | --- | --- |
-| Start | 10, 20, 30, 40 | Take 10 and 20 |
-| Skip two rows | 30, 40 | Nothing left after the skip |
-| Instead, ask for IDs above 20 | 30, 40 | Take 30 and 40 |
+| **`chunk()`** | Gives you groups of rows, using an offset | Reading rows without changing them |
+| **`chunkById()`** | Gives you groups, using the last ID | Updating rows while you read |
+| **`lazyById()`** | Fetches groups, but you loop over single models | A simple loop over many rows |
+| **`cursor()`** | One query, one model at a time. The database driver may still keep all the raw rows in memory | Fewer models in memory, no relationships |
 
-**An offset counts positions. An ID marks a place.** The remaining rows moved, but their IDs stayed the same.
+- **`chunk()` can skip rows** if you change the column you filter by. Changed rows leave the list, and the offset jumps over others.
+- **`cursor()` can't eager load relationships.**
 
-## How it works
-
-### Choose the smallest operation
-
-- **One SQL statement** works when the same change applies to every matching row. A mass update skips individual model events.
-- **`chunkById`** gives a callback a batch of models. Use it when one API call or file write handles a batch.
-- **`lazyById`** fetches batches and lets you loop through individual models. You can eager load relations for each batch.
-- **`cursor`** uses one query and yields one model at a time. It can't eager load relations, and the database driver may still buffer raw results.
-
-Use an ID that stays unique and unchanged throughout the run. For each new batch, the ID methods ask for rows beyond the last ID they saw.
+**Remember:** if you change the rows, use a "ById" method.
 
 ## Example
 
-Suppose `courses.outline` is a nullable text column. A missing outline is `NULL`. An empty course gets the text "No lessons yet". This one-time backfill runs in a console command.
+Remind every customer who has an unpaid order.
 
-```php title="app/Console/Commands/BuildOutlines.php"
-<?php
-
-namespace App\Console\Commands;
-
-use App\Models\Course;
-use Illuminate\Console\Command;
-
-class BuildOutlines extends Command
-{
-    protected $signature = 'courses:build-outlines';
-
-    public function handle(): int
-    {
-        $courses = Course::query()
-            ->whereNull('outline')
-            ->with(['lessons' => fn ($query) => $query
-                ->select(['id', 'course_id', 'title'])
-                ->orderBy('id')])
-            ->lazyById(200);
-
-        foreach ($courses as $course) {
-            $course->outline = $course->lessons->isEmpty()
-                ? 'No lessons yet'
-                : $course->lessons->pluck('title')->implode(' / ');
-
-            $course->saveOrFail();
+```php title="Console command"
+// Inside handle()
+Order::where('status', 'unpaid')
+    ->with('user')
+    ->chunkById(200, function (Collection $orders) {
+        foreach ($orders as $order) {
+            $order->user->notify(new PaymentReminder($order));
+            $order->update(['status' => 'reminded']);
         }
-
-        $this->info('Peak bytes: '.memory_get_peak_usage(true));
-
-        return self::SUCCESS;
-    }
-}
+    });
 ```
 
-For the lessons in [Collections](/laravel/eloquent/collections), the outline becomes **Tables / Queries / Joins**. On a restart, the query skips courses whose outlines were already saved. For a quick test, set the batch size to two and confirm that all four sample courses get outlines.
+Laravel loads 200 orders at a time with their users. The status changes during the loop, so `chunkById()` is the safe choice.
 
-The batch size limits the number of **courses** fetched per query. A course with thousands of lessons can still make a batch large. Compare peak memory with different batch sizes using the same data.
+## When to use
 
-## Common mistakes
+- A command or job must go through a large table.
+- Each row needs its own work in PHP, such as an email or a line in a file.
 
-- **Changing the filtered column with ordinary `chunk`.** As rows leave the result, its next offset can jump past unfinished work.
-- **Saving every model in a results array.** Write each result as you go so previous batches can be released.
-- **Treating a batch as a snapshot.** Other processes may add rows while the command runs. If the import has a fixed boundary, filter by its import ID.
-- **Running overlapping copies.** Two workers can select the same missing outlines. Use [scheduling controls](/laravel/architecture/task-scheduling) or coordinate how workers claim rows.
+## When not to use
+
+- All rows get the same change. One `update()` query is faster, but it doesn't fire model events.
+- The table is small. `get()` is simpler.
+- A user is browsing a list. Use [pagination](/databases/performance/pagination).
+- You only need a total. Use `count()` or `sum()`.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Memory use stays low | Usually more queries than one `get()` |
+| Works for very large tables | The full job can still take a long time |
+| Finished rows stay done if the job stops | You need a way to continue after a failure |
 
 ## Quick recall
 
-<Recall q="After saving IDs 10 and 20, the unfinished list is 30 and 40. What does an offset of two return?">
+<Recall q="What is batch processing?">
 
-Nothing. It skips both remaining rows. The condition `id > 20` would find both.
-
-</Recall>
-
-<Recall q="A partner accepts 100 records in each upload. Which method fits?">
-
-`chunkById(100, ...)` gives the callback a batch to send together.
+Handling a large set of rows in small groups, so they are not all in memory at once.
 
 </Recall>
 
-<Recall q="Why use lazyById instead of cursor for the outline command?">
+<Recall q="What is the difference between chunk() and chunkById()?">
 
-It lets the command eager load the lessons for each batch. A cursor can't eager load those relationships.
+`chunk()` uses an offset. `chunkById()` continues after the last ID, so it doesn't skip rows when you change the filtered column.
 
 </Recall>
 
-<Recall q="Will a batch size of 200 guarantee that only 200 models are in memory?">
+<Recall q="What is a limit of cursor()?">
 
-No. The batch can also contain all the related lesson models, plus any objects the code keeps from earlier batches.
+It can't eager load relationships, so reading one in the loop causes N+1 queries.
+
+</Recall>
+
+<Recall q="When is chunking the wrong choice?">
+
+When one database query can do the work, such as the same update for every row, or a count or sum.
 
 </Recall>

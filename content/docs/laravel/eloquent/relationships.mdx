@@ -1,6 +1,6 @@
 ---
 title: Eloquent relationships
-description: Use the keys in your tables to choose a relationship, load lessons and enroll students without removing existing links.
+description: Methods on a model that tell Laravel how to find its related records.
 icon: Link
 level: beginner
 related:
@@ -9,125 +9,106 @@ related:
   - /laravel/eloquent/models
 ---
 
-## In one line
+## Definition
 
-An Eloquent **relationship** is a method on a model that tells Laravel how to find related rows.
+An **Eloquent relationship** is a method on a model that tells Laravel how that model is connected to another one. You can then read related records without writing the query yourself.
 
-## Why it matters
+**Think of it as** links on a profile page. From a user, you click "Posts" and see that user's posts.
 
-Maya teaches SQL Basics. Lina takes it. Both people have rows in `users`, so how does the app tell their roles apart?
+## Key points
 
-The course has a single `instructor_id` pointing to Maya. Students can take several courses, so a separate table stores one row for each enrollment. The [database design](/databases/design/relationships) tells you which Eloquent methods to use.
+The [database relationships](/databases/design/relationships) page explains the types. This table shows the Eloquent method for each one.
 
-## How it works
-
-### Find the foreign key
-
-| Starting point | Relationship | Where the link lives |
+| Method | Use it when | Example |
 | --- | --- | --- |
-| A lesson's course | `belongsTo` | Course ID on the lesson |
-| A course's lessons | `hasMany` | Course ID on each lesson |
-| A user's one profile | `hasOne` | Unique user ID on the profile |
-| A course's students | `belongsToMany` | One row per enrollment |
+| `belongsTo` | This model's table **has** the foreign key | A post belongs to a user |
+| `hasOne` | The other table has the key, with one row | A user has one profile |
+| `hasMany` | The other table has the key, with many rows | A user has many posts |
+| `belongsToMany` | A pivot table connects both | A post has many tags |
 
-The enrollment table is called a **pivot table**. By default Laravel combines the two singular model names in alphabetical order. `Course` and `User` give us `course_user`, even when the method is called `students()`.
+- **`$user->posts`** gives you the posts. Laravel loads them the first time, then reuses them.
+- **`$user->posts()`** gives you a query, so you can add conditions.
 
-```mermaid
-flowchart TD
-  course["SQL Basics · 10"] -->|instructor_id| maya["Maya · 7"]
-  link["Enrollment"] -->|course_id| course
-  link -->|user_id| lina["Lina · 1"]
-```
-
-### Choose between the property and the method
-
-- `$course->lessons` gives you the collection. It uses the loaded result or normally fetches it on first access.
-- `$course->lessons()` gives you a relationship you can query. Add conditions or call `count()` to ask the database for a number.
-
-**Memory tip.** Use the property for the result. Use the parentheses to ask a new question.
+**Remember:** no parentheses for the result, parentheses for a query.
 
 ## Example
 
-Add these methods to the [Course model](/laravel/eloquent/models). The pivot table has `course_id`, `user_id` and both timestamp columns.
-
-```php title="app/Models/Course.php"
-<?php
-
-namespace App\Models;
-
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-
-#[Fillable(['title'])]
-class Course extends Model
+```php title="Relationship methods"
+class User extends Authenticatable
 {
-    public function instructor(): BelongsTo
+    public function posts(): HasMany
     {
-        return $this->belongsTo(User::class, 'instructor_id');
+        return $this->hasMany(Post::class);
+    }
+}
+
+class Post extends Model
+{
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
-    public function lessons(): HasMany
+    public function tags(): BelongsToMany
     {
-        return $this->hasMany(Lesson::class);
-    }
-
-    public function students(): BelongsToMany
-    {
-        return $this->belongsToMany(User::class)->withTimestamps();
+        return $this->belongsToMany(Tag::class);
     }
 }
 ```
 
-On the other side, `Lesson::course()` can return `$this->belongsTo(Course::class)`. In `User::courses()`, return `$this->belongsToMany(Course::class)->withTimestamps()` to find the courses a student has joined.
+```php title="Using them"
+$posts = $user->posts;                                // All posts
+$latest = $user->posts()->latest()->limit(5)->get();  // A new query
 
-Suppose Omar, user 2, already takes SQL Basics. Add Lina, user 1, and a new lesson. The `Lesson` model allows mass assignment of `title` and `minutes`.
+$post->tags()->attach($tagId);                        // Adds one tag
 
-```php title="Adding links to course 10"
-use App\Models\Course;
-
-$course = Course::findOrFail(10);
-
-$course->students()->syncWithoutDetaching([1]);
-$course->lessons()->create(['title' => 'Joins', 'minutes' => 12]);
-
-$studentCount = $course->students()->count();
-$shortLessons = $course->lessons()->where('minutes', '<=', 15)->get();
+$posts = Post::with('user')->get();                   // Eager loading
 ```
 
-The count is **2**. Omar keeps his place, and Lina joins him. Creating Joins through `lessons()` sets `course_id` to 10 automatically. The 12-minute lesson appears in the filtered result.
+`with('user')` loads all the authors in one extra query. This is **eager loading**.
 
-## Common mistakes
+## When to use
 
-- **Replacing a whole list by accident.** `sync([1])` keeps only user 1. Use `syncWithoutDetaching([1])` to add Lina while preserving other enrollments.
-- **Assuming a link is unique.** `attach()` attempts an insert. Enforce a unique pair of IDs in the [migration](/laravel/eloquent/migrations) to protect concurrent requests too.
-- **Reading a stale collection.** If you already loaded `lessons`, creating a lesson doesn't refresh that collection. Call `$course->load('lessons')` to reload it.
-- **Fetching lessons inside a loop.** For a course list that needs lessons, use `Course::with('lessons')->get()` to avoid [N+1 queries](/laravel-performance/n-plus-one-queries).
+- Two models are connected by a foreign key or a pivot table.
+- You often move from one record to its related records.
+- You want to filter by related data, for example with `whereHas()`.
+
+## When not to use
+
+- **Only to count records.** Use `withCount('posts')` and don't load them all.
+- **Inside a loop without eager loading.** This causes the [N+1 problem](/laravel-performance/n-plus-one-queries).
+- **For a report over many tables.** One query with joins may be faster.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Reads almost like English | Lazy loading in a loop runs many queries |
+| The connection is defined in one place | Loads all columns unless you choose fewer |
+| Sets the foreign key when you create through `hasMany` | `sync()` removes links that aren't in your list |
 
 ## Quick recall
 
-<Recall q="The lessons table has course_id. Which model gets belongsTo?">
+<Recall q="What is an Eloquent relationship?">
 
-`Lesson` holds the foreign key, so it belongs to `Course`. The course has many lessons.
-
-</Recall>
-
-<Recall q="Why does Maya appear as instructor even though both Maya and Lina are users?">
-
-The instructor relationship follows `courses.instructor_id`. The students relationship uses enrollment rows in `course_user`.
+A model method that tells Laravel how to find related records, such as `hasMany` or `belongsTo`.
 
 </Recall>
 
-<Recall q="All lessons are already loaded. How do you count them without a new query?">
+<Recall q="How do you choose between belongsTo and hasMany?">
 
-Use `$course->lessons->count()`. Calling `lessons()->count()` would ask the database again.
+The model whose table has the foreign key uses `belongsTo`. The model on the other side uses `hasMany`, or `hasOne` for a single row.
 
 </Recall>
 
-<Recall q="Omar is user 2. What happens if you call sync([1]) on the students relationship?">
+<Recall q="What is the difference between $user->posts and $user->posts()?">
 
-Only Lina stays linked to the course. Omar's enrollment is removed, but his user account remains.
+`$user->posts` returns the posts. `$user->posts()` returns a query you can filter, sort or count.
+
+</Recall>
+
+<Recall q="What is the difference between attach() and sync()?">
+
+`attach()` adds links to the pivot table. `sync()` makes the links match your list exactly, so it also removes links that aren't in it.
 
 </Recall>

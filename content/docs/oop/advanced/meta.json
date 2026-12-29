@@ -1,6 +1,6 @@
 {
   "title": "Advanced",
-  "description": "Finer points of the PHP object model.",
+  "description": "Value objects, cloning, late static binding, magic methods, type variance, and attributes with reflection.",
   "pages": [
     "immutability-and-value-objects",
     "identity-and-cloning",

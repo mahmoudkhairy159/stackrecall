@@ -1,6 +1,6 @@
 ---
 title: Attributes and Reflection
-description: Attributes attach structured data to your code, and reflection lets a program read that data and inspect classes at runtime.
+description: Attributes add structured information to code, and reflection lets a program inspect its own classes and read that information at runtime.
 icon: Tag
 level: advanced
 related:
@@ -9,148 +9,109 @@ related:
   - /laravel/core/service-container
 ---
 
-## In one line
+## Definition
 
-An **attribute** is a label you put on code. **Reflection** is how a program reads that label.
+An **attribute** is structured information, called metadata, that you attach to code such as a class, method or property. It looks like `#[Route('/users')]`.
 
-## Why it matters
+**Reflection** is the ability of a program to inspect its own classes, methods and types while it runs.
 
-A command-line tool keeps a list of its commands:
+**Think of it as** a parcel. The attribute is the "fragile" label. Reflection is the person who reads it. If nobody reads the label, nothing happens.
 
-```php title="Name and method live in two places"
-$commands = [
-    'cache:clear' => 'clear',
-    'cache:warm' => 'warm',
-];
-```
-
-You add a method and forget the list, so the new command doesn't exist. You rename a method, and the list points to nothing.
-
-With an attribute, the name sits right on the method, so there is no second place to forget.
-
-## How it works
-
-Think of a parcel. The attribute is the label that says "fragile". Reflection is the person who reads the label. The label alone protects nothing: if nobody reads it, the parcel is thrown around like any other.
+## Key points
 
 | | Attribute | Reflection |
 | --- | --- | --- |
-| What it is | A label on a class, method, property or parameter | Built-in classes that inspect your code |
-| Looks like | `#[Command('cache:clear')]` | `new ReflectionClass(...)` |
 | Job | Holds information | Reads information |
-| Works alone? | No, some code must read it | Yes, it can also read names, types and parameters |
+| In PHP | A class marked with `#[Attribute]` | Built-in classes such as `ReflectionClass` |
+| Works alone? | No, something must read it | Yes, it also reads names, types and parameters |
 
-PHP itself reads a few built-in attributes, such as `#[\Override]`. Your own attributes do nothing until your code reads them.
+- **PHP reads a few attributes itself**, such as `#[Override]`. Your own need code that reads them.
+- **`getAttributes()` finds the labels.** `newInstance()` turns one into an object.
+- **A misspelled attribute gives no error** until some code calls `newInstance()`.
 
-There are three steps:
-
-1. **Define the label.** Write a normal class and put `#[Attribute]` on it.
-2. **Stick it on.** Write `#[Command(...)]` above a method.
-3. **Read it.** Create a `ReflectionClass`, get its methods, and call `getAttributes()` on each. Then `newInstance()` gives you the label as an object.
-
-Reflection is useful without attributes too. A [service container](/laravel/core/service-container) reads the types of a constructor's parameters to find out what to inject.
-
-### When to use them
-
-- **Use an existing attribute** when your framework or tool offers one, for example to mark a method as a test. This is the most common case, and the framework does the reading.
-- **Write your own** when many classes or methods need the same kind of extra information, and one piece of code will read it.
-- **Use neither** when a plain array or an [interface](/oop/building-blocks/interfaces) does the job. Both are easier to follow.
-
-**To remember it:** an attribute is the label, and reflection is the reader. No reader, no effect. For your own attributes, you write the reader.
+In Laravel: the [service container](/laravel/core/service-container) uses reflection to read constructor types and inject the right objects.
 
 ## Example
 
-All three steps are here: `Command` is the label, `CacheCommands` wears it, and `listCommands()` reads it.
-
-```php title="commands.php"
+```php title="routes.php"
 <?php
 
 declare(strict_types=1);
 
-// Step 1: define the label. It is allowed on methods only.
 #[Attribute(Attribute::TARGET_METHOD)]
-final readonly class Command
+final readonly class Route
 {
-    public function __construct(public string $name) {}
+    public function __construct(public string $path) {}
 }
 
-// Step 2: stick it on.
-final class CacheCommands
+final class UserController
 {
-    #[Command('cache:clear')]
-    public function clear(): string
-    {
-        return 'Cache cleared';
-    }
+    #[Route('/users')]
+    public function index(): void {}
 
-    #[Command('cache:warm')]
-    public function warm(): string
-    {
-        return 'Cache warmed';
-    }
+    #[Route('/users/create')]
+    public function create(): void {}
 
     public function helper(): void {}
 }
 
-// Step 3: read it.
-/** @return array<string, string> command name => method name */
-function listCommands(string $class): array
-{
-    $commands = [];
-    foreach ((new ReflectionClass($class))->getMethods() as $method) {
-        foreach ($method->getAttributes(Command::class) as $attribute) {
-            $commands[$attribute->newInstance()->name] = $method->getName();
-        }
+$class = new ReflectionClass(UserController::class);
+
+foreach ($class->getMethods() as $method) {
+    foreach ($method->getAttributes(Route::class) as $attribute) {
+        echo $attribute->newInstance()->path, ' -> ', $method->getName(), "\n";
     }
-
-    return $commands;
-}
-
-$handler = new CacheCommands();
-foreach (listCommands(CacheCommands::class) as $name => $method) {
-    echo $name, ' -> ', $handler->$method(), "\n";
 }
 ```
 
 ```text title="Output"
-cache:clear -> Cache cleared
-cache:warm -> Cache warmed
+/users -> index
+/users/create -> create
 ```
 
-`helper()` has no label, so it isn't a command. To add a command, you add one method with a label.
+`Route` is the label, and the loop is the reader. `helper()` has no label, so it isn't listed.
 
-## Trade-offs
+## When to use
 
-- The information sits next to the code it describes. When you rename or delete the method, the label moves with it.
-- The link is hard to see. Someone who reads `#[Command]` has to find the code that uses it.
+- Your framework or tool already offers an attribute, such as one that marks a test.
+- Many classes or methods need the same kind of extra information, and one piece of code reads it.
+- You are building a general tool, such as a container, a validator or a test runner.
 
-## Common mistakes
+## When not to use
 
-- **Expecting an attribute to do something.** Without code that reads it, `#[Command]` is only a note.
-- **Trusting PHP to catch a typo.** PHP looks for the attribute's class only when you call `newInstance()`. If nobody reads a misspelled label, there is no error.
-- **Reading every class on every request.** With many classes that is wasted work. Do it once and cache the result.
+- A plain array or a config file does the job. Both are easier to follow.
+- Every class must have certain methods. Use an [interface](/oop/building-blocks/interfaces), which PHP checks for you.
+- You want reflection to reach private members in normal code. Change the class instead.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Attributes** | The information sits next to the code it describes | It is hard to see which code reads it |
+| **Reflection** | One tool can work with any class | Slower than direct code, and editors can't check it well |
 
 ## Quick recall
 
-<Recall q="What is the difference between an attribute and reflection?">
+<Recall q="What is an attribute?">
 
-An attribute is a label that holds information about code. Reflection is how a program reads it.
-
-</Recall>
-
-<Recall q="You add an attribute to a method and nothing happens. Why?">
-
-An attribute is only a label. Some code has to read it through reflection and act on it.
+Structured information attached to code, such as a class, method or property. It does nothing until something reads it.
 
 </Recall>
 
-<Recall q="When does PHP notice that an attribute class doesn't exist?">
+<Recall q="What is reflection?">
 
-When some code calls `newInstance()` on it. Until then, the misspelled name causes no error.
+The ability of a program to inspect its own classes, methods, types and attributes while it runs.
 
 </Recall>
 
-<Recall q="How can a container know what a constructor needs without being told?">
+<Recall q="How do attributes and reflection work together?">
 
-It uses reflection to read the types of the constructor's parameters.
+The attribute holds the information, and reflection finds it and turns it into an object that your code can use.
+
+</Recall>
+
+<Recall q="What is the main drawback of attributes?">
+
+The link is hidden. You see the attribute, but you must search for the code that reads it.
 
 </Recall>

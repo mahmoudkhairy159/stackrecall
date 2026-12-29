@@ -1,6 +1,6 @@
 ---
 title: Middleware
-description: Trace how a request reaches a lesson list, when it stops and where to add a response header.
+description: Code that runs before or after a request reaches your controller.
 icon: Layers
 level: beginner
 related:
@@ -10,128 +10,95 @@ related:
   - /design-patterns/behavioral/chain-of-responsibility
 ---
 
-## In one line
+## Definition
 
-**Middleware** wraps a request. It can pass the request along, stop it early or change the response on its way back.
+**Middleware** is code that sits between the request and your controller. It can check the request, stop it or change the response.
 
-## Why it matters
+**Think of it as** a security guard at a door. The guard checks you before you enter, and can turn you away.
 
-Anyone can read the SQL Basics description. Only enrolled students should see its lessons and downloads. Lina is enrolled. Omar has an account but hasn't joined this course.
+## Key points
 
-If every controller repeats the same enrollment check, it's easy to leave one download unprotected. A shared middleware can run the check before any of those actions.
+- **`$next($request)` passes the request on.** Code before it runs on the way in. Code after it runs on the way out.
+- **Returning a response without calling `$next` stops the request.** The controller never runs.
+- **Order matters.** Put `auth` before a check that needs the signed-in user.
 
-## How it works
-
-### Follow the call to next
-
-A middleware's `handle()` method receives the request and a function called `$next`. Calling `$next($request)` hands control to the next layer and eventually returns a response.
-
-| Place in the method | What can happen |
+| Type | Runs for |
 | --- | --- |
-| Before `$next` | Check enrollment or read a request header |
-| Stop early | Return a response or abort. The action won't run |
-| After `$next` returns | Add a header to the response and return it |
+| **Global** | Every HTTP request |
+| **Group** | All routes in a group, such as `web` or `api` |
+| **Route** | Only the routes you attach it to |
 
-If authentication runs first and enrollment runs second, the request passes through **authentication → enrollment → action**. The response travels back in the opposite order.
-
-### Decide where the check belongs
-
-- **Global.** `append()` in `bootstrap/app.php` adds middleware to the global stack, even for requests that may have no matching route.
-- **Group.** `web(append: [...])` adds a layer to the web group, such as choosing a language from the session.
-- **Route.** Attach a class or an alias to specific routes. An alias alone runs nothing.
+Laravel includes useful ones: `auth` (signed-in users only), `throttle` (limits requests) and `can` (checks permission).
 
 ## Example
 
-The route uses [model binding](/laravel/core/routing) for `Course $course`. The signed-in user's `courses()` relationship lists their enrollments. The [published scope](/laravel/eloquent/scopes-and-casts) limits access to courses available to students.
+Only users with an active subscription can read premium posts.
 
-```php title="app/Http/Middleware/EnsureEnrolled.php"
-<?php
-
-namespace App\Http\Middleware;
-
-use Closure;
-use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
-
-class EnsureEnrolled
+```php title="app/Http/Middleware/EnsureUserIsSubscribed.php"
+class EnsureUserIsSubscribed
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $course = $request->route('course');
-        $enrolled = $request->user()->courses()
-            ->published()
-            ->whereKey($course->getKey())
-            ->exists();
+        if (! $request->user()->is_subscribed) {
+            return redirect()->route('plans');
+        }
 
-        abort_unless($enrolled, 403);
-
-        $response = $next($request);
-        $response->headers->set('Cache-Control', 'private, no-store');
-
-        return $response;
+        return $next($request);
     }
 }
 ```
 
-Register the alias inside your existing `withMiddleware` callback.
-
-```php title="bootstrap/app.php"
-$middleware->alias([
-    'enrolled' => \App\Http\Middleware\EnsureEnrolled::class,
-]);
-```
-
-Attach `auth` first so the custom middleware can use the signed-in user. The route function receives the same course the middleware checked.
-
 ```php title="routes/web.php"
-<?php
-
-use App\Models\Course;
-use Illuminate\Support\Facades\Route;
-
-Route::get('/courses/{course}/lessons', function (Course $course) {
-    return response()->json($course->lessons()->orderBy('id')->pluck('title'));
-})->middleware(['auth', 'enrolled']);
+Route::get('/premium', [PremiumPostController::class, 'index'])
+    ->middleware(['auth', EnsureUserIsSubscribed::class]);
 ```
 
-Now follow `GET /courses/10/lessons` with a client asking for JSON. Suppose SQL Basics is published and only Lina has enrolled so far.
+A guest is stopped by `auth`. A user without a subscription goes to the plans page. Only subscribers reach the controller.
 
-| Visitor | Where the request ends | Status |
-| --- | --- | --- |
-| Guest | `auth` needs a signed-in user | 401 |
-| Omar | `enrolled` finds no link to course 10 | 403 |
-| Lina | The action returns lesson titles | 200 |
+## When to use
 
-Only Lina reaches the code that adds the header. For a guest asking for HTML, `auth` normally redirects to the login page instead.
+- Many routes need the same check, such as login or subscription.
+- You need to add a header to many responses.
+- You want to limit how often a client can call a route.
+- You need to set the language for each request.
 
-## Common mistakes
+## When not to use
 
-- **Dropping the response.** After adding a header, return the response from `handle()`.
-- **Assuming the user and course exist everywhere.** This middleware relies on authentication and a bound course. Use it on routes that provide both.
-- **Repeating permission rules.** If instructors can also see lessons, put the shared rule in a [policy](/laravel/security/authorization). The built-in `can:viewLessons,course` middleware can call the policy with the bound course. Values after the colon are middleware arguments.
+- **For business logic**, such as creating an order. Use a [service class](/laravel/architecture/service-layer).
+- **To check form fields.** Use [validation](/laravel/core/validation).
+- **For complex rules about one record**, such as "can edit this post". Use a [policy](/laravel/security/authorization).
+- **For a step that only one action needs.** Keep it in the controller.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| One check protects many routes | The check isn't visible in the controller |
+| Stops bad requests early | Forgetting to attach it leaves a route open |
+| Small and reusable | Slow global middleware slows every request |
 
 ## Quick recall
 
-<Recall q="Why does Omar receive 403 even though he signed in successfully?">
+<Recall q="What is middleware?">
 
-He passed authentication. The next layer couldn't find his enrollment in SQL Basics and stopped the request.
-
-</Recall>
-
-<Recall q="How can you tell which lines of the middleware run before the route function?">
-
-Read up to `$next($request)`. The call sends the request onward. Code after the call gets the response on the way back.
+Code that sits between the request and the controller. It can check the request, stop it or change the response.
 
 </Recall>
 
-<Recall q="You added the enrolled alias in bootstrap/app.php. Why is the public course page still accessible?">
+<Recall q="What does calling next do?">
 
-An alias only names the middleware. It runs when assigned to a route or group. Here only the lesson list uses it.
+It passes the request to the next layer and returns the response. If you don't call it, the request stops there.
 
 </Recall>
 
-<Recall q="Would this middleware add the private header to Omar's denial?">
+<Recall q="What are the three ways to apply middleware?">
 
-No. The enrollment check aborts before the call to `$next` and the header code.
+Globally for every request, to a group such as `web`, or to specific routes.
+
+</Recall>
+
+<Recall q="When should you use a policy instead of middleware?">
+
+When the rule is about permission for one record, such as whether this user may edit this post.
 
 </Recall>

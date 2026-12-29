@@ -1,6 +1,6 @@
 ---
 title: Iterator
-description: Read a collection one item at a time while each iterator keeps its own place and the storage stays hidden.
+description: A behavioral pattern that lets you go through a collection one item at a time without knowing how it stores them.
 icon: StepForward
 level: beginner
 related:
@@ -9,79 +9,30 @@ related:
   - /design-patterns/creational/factory-method
 ---
 
-## Intent
+## Definition
 
-Iterator is a behavioral pattern that lets you **visit items one at a time** while hiding how the collection stores them.
+**Iterator** is a behavioral pattern that lets you go through the items of a collection one by one, without knowing how the collection stores them.
 
-A music player asks for the next song. The iterator remembers the album and track, so the player can use one loop.
+**Think of it as** the "next" button on a music player. You move from song to song without knowing how the songs are stored.
 
-## Problem
+## Key points
 
-Your music app has a playlist. At first it is a simple array of songs, and every screen uses a normal `foreach`.
+- **The iterator remembers the position**, so the collection doesn't have to.
+- **One collection can have several iterators**, such as normal order and reverse order.
+- **PHP has this pattern built in.** `foreach` works with any object that implements one of these interfaces:
 
-Then you want to show albums, so you store the songs by album. Now every screen needs two loops:
+| PHP interface | Use it to |
+| --- | --- |
+| `Iterator` | Write the steps yourself, such as `current()` and `next()` |
+| `IteratorAggregate` | Return a ready iterator from `getIterator()` |
 
-```php
-foreach ($playlist->albums as $songs) {
-    foreach ($songs as $song) {
-        echo "$song\n";
-    }
-}
-```
+A **generator** is a function that uses `yield`. It is a short way to make an iterator in PHP.
 
-The player, the search and the share page all have a copy of these loops.
+In Laravel: `Collection` implements `IteratorAggregate`, so you can use it in `foreach`.
 
-Each time you change how the songs are stored, you must edit every screen.
+## Example
 
-## Solution
-
-Let the playlist give each screen its own **iterator**. Every screen can use the same loop.
-
-```php
-foreach ($playlist as $song) {
-    echo "$song\n";
-}
-```
-
-1. The playlist implements PHP's `IteratorAggregate` interface. When `foreach` starts, PHP calls `getIterator()`.
-2. That method uses `yield`, so PHP returns a `Generator`. This object implements PHP's `Iterator` interface.
-3. Each `yield` hands one song to the loop and pauses. The next step resumes at that spot.
-
-The **collection holds the songs**. Each **iterator holds its own place**. Search can scan from the start while the player is halfway through an album.
-
-## Real-world analogy
-
-You and a friend are reading the same series of books. The librarian keeps a separate bookmark for each of you. You can ask for the next book without knowing which shelf it's on or how far your friend has read.
-
-The library is the playlist. Each iterator acts like the librarian with one reader's bookmark.
-
-**To remember it:** one library, a separate bookmark for each reader.
-
-## Structure
-
-```mermaid
-classDiagram
-  class IteratorAggregate {
-    <<interface>>
-    +getIterator() Traversable
-  }
-  class Playlist {
-    -array albums
-    +addAlbum(name, songs)
-    +getIterator() Generator
-  }
-  IteratorAggregate <|.. Playlist
-  Playlist ..> Generator : creates
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Collection | `IteratorAggregate` | Promises a way to loop over the items |
-| Concrete collection | `Playlist` | Stores the songs and creates the iterator |
-| Concrete iterator | `Generator` | Keeps its place when the loop pauses |
-| Client | The `foreach` loop | Uses each song without opening the albums |
-
-## PHP example
+A playlist can be played in order or in reverse. Its array stays private.
 
 ```php title="playlist.php"
 <?php
@@ -90,101 +41,92 @@ declare(strict_types=1);
 
 final class Playlist implements IteratorAggregate
 {
-    private array $albums = [];
+    /** @param list<string> $songs */
+    public function __construct(private array $songs) {}
 
-    public function addAlbum(string $name, array $songs): void
+    public function getIterator(): Iterator
     {
-        $this->albums[$name] = $songs;
+        yield from $this->songs;
     }
 
-    public function getIterator(): Generator
+    public function reversed(): Iterator
     {
-        foreach ($this->albums as $songs) {
-            foreach ($songs as $song) {
-                yield $song;
-            }
+        for ($i = count($this->songs) - 1; $i >= 0; $i--) {
+            yield $this->songs[$i];
         }
     }
 }
 
-$playlist = new Playlist();
-$playlist->addAlbum('Summer', ['Blue Sky', 'Warm Sand']);
-$playlist->addAlbum('Winter', ['First Snow']);
+$playlist = new Playlist(['Intro', 'Sunrise', 'Goodbye']);
 
 foreach ($playlist as $song) {
-    echo "Playing: $song\n";
+    echo $song, "\n";
+}
+
+echo "Reversed:\n";
+foreach ($playlist->reversed() as $song) {
+    echo $song, "\n";
 }
 ```
 
 ```text title="Output"
-Playing: Blue Sky
-Playing: Warm Sand
-Playing: First Snow
+Intro
+Sunrise
+Goodbye
+Reversed:
+Goodbye
+Sunrise
+Intro
 ```
 
-The loop at the end sees only songs. It doesn't know that albums exist.
-
-Once a generator reaches the end, it can't start over. Another `foreach` on `$playlist` calls `getIterator()` again and gets a fresh generator.
-
-The same collection can offer different orders. A `reverseAlbums()` method could return an iterator that plays Winter before Summer, leaving the playlist itself unchanged.
+The loops never see the private array. The playlist could store its songs in another way, and both loops would stay the same.
 
 ## When to use
 
-- The items are stored in a way that is hard to loop over, such as groups or pages.
-- The same loop is copied in several places.
-- Different readers need to pause or advance independently through the same data.
+- You want to hide how a collection stores its items.
+- You need more than one way to go through the same items.
+- The data is large, and you want to load one item at a time.
 
-Skip it if you have a simple array and nothing to hide. `foreach` already works on arrays.
+## When not to use
 
-## How to implement
-
-1. Decide what one step should return. Here it is a song, even though the playlist stores albums.
-2. Keep the data private and implement `IteratorAggregate` on the collection.
-3. Move the loops into `getIterator()` and `yield` each item. Let each call return a fresh iterator.
-4. Replace the nested loops on every screen with a single `foreach`.
+- You have a simple array. `foreach` already works.
+- You need to jump straight to one item. Use its key or index.
+- You only need to filter or change a small list. Array functions are simpler.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| You can change the storage without editing the loops | Too much for a simple array |
-| Several readers can use the same collection independently | Array functions such as `array_map` don't accept the object |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Iterator** | Gives you the items one by one |
-| [Composite](/design-patterns/structural/composite) | Builds a tree of objects. An iterator can go through it |
-| [Visitor](/design-patterns/behavioral/visitor) | Decides what work to do for each item type. Iterator decides which item comes next |
-| [Factory Method](/design-patterns/creational/factory-method) | Can let each collection subclass choose which iterator to return |
+| --- | --- |
+| Hides how the collection stores its items | Extra code for a simple list |
+| The same loop works with different collections | You usually move step by step, not straight to an item |
+| Can read large data with little memory | Some iterators, such as PHP generators, work only once |
 
 ## Quick recall
 
-<Recall q="What does Iterator do, in one sentence?">
+<Recall q="What is the Iterator pattern?">
 
-It keeps track of the next item so callers can loop over a collection without knowing its layout.
-
-</Recall>
-
-<Recall q="In the example, what does yield do?">
-
-It gives one song to the `foreach` loop, then waits until the loop asks for the next one.
+A behavioral pattern that lets you go through a collection one item at a time without knowing how it stores the items.
 
 </Recall>
 
-<Recall q="Which method does foreach call on Playlist?">
+<Recall q="What is the difference between Iterator and Visitor?">
 
-`getIterator()`. The `IteratorAggregate` interface requires it.
+An iterator decides **which item comes next**. A visitor decides **what to do** with each type of item. They can work together.
 
 </Recall>
 
-<Recall q="The player is on Warm Sand. A search starts a new loop over the playlist. Which song does it see first?">
+<Recall q="What is the difference between Iterator and IteratorAggregate in PHP?">
 
-Blue Sky. Search gets its own generator from `getIterator()`, so the player stays on Warm Sand.
+`Iterator` has the methods that move through the items. `IteratorAggregate` has one method, `getIterator()`, that returns an iterator.
+
+</Recall>
+
+<Recall q="When is a custom iterator unnecessary?">
+
+When you have a simple array. `foreach` already goes through it.
 
 </Recall>
 
 ## Further reading
 
-The same social network can offer separate ways to browse friends and coworkers. Both let the caller ask for the next profile. [Refactoring.Guru’s Iterator example](https://refactoring.guru/design-patterns/iterator)
+- [Iterator on Refactoring.Guru](https://refactoring.guru/design-patterns/iterator)

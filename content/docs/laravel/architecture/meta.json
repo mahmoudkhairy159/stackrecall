@@ -1,6 +1,6 @@
 {
   "title": "Application structure",
-  "description": "Keep enrollment rules in one place and decide when to run emails, reports and other work.",
+  "description": "Organize business logic and data access, react to events and run work in the background.",
   "pages": [
     "service-layer",
     "repositories",

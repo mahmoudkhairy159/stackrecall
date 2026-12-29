@@ -1,6 +1,6 @@
 ---
 title: Reactive forms
-description: Describe a form's fields and rules in the class, then connect them to the inputs in the template.
+description: A reactive form is a form whose fields and validation rules are defined in the component class.
 icon: ClipboardList
 level: intermediate
 related:
@@ -9,35 +9,39 @@ related:
   - /angular/application/testing
 ---
 
-## In one line
+## Definition
 
-A reactive form is an object in your class that holds each field's value, rules and errors. The template only connects inputs to it.
+A **reactive form** is a form whose fields and validation rules are defined in the component class. The template only connects its inputs to them.
 
-## Why it matters
+**Think of it as** a building plan. You decide the rooms and rules on paper first, then build to match.
 
-A form must know what was typed, what is wrong, and which errors to show yet. If you read inputs by hand and check them on submit, the rules end up spread between the template and the class, and are hard to test.
+## Key points
 
-## How it works
+| | Reactive | Template-driven |
+| --- | --- | --- |
+| **Form defined in** | The class | The template |
+| **Connect an input with** | `formControlName` | `[(ngModel)]` |
+| **Import** | `ReactiveFormsModule` | `FormsModule` |
+| **Best for** | Larger or changing forms | Small, simple forms |
 
-- **`FormControl`** is one field.
-- **`FormGroup`** is a set of fields. It is valid when all of them are.
-- **`FormArray`** is a list that can grow, such as phone numbers.
-- **`Validators`** are the rules: `required`, `email`, `minLength` and more.
+| Part | What it is |
+| --- | --- |
+| `FormControl` | One field |
+| `FormGroup` | A set of named fields |
+| `FormArray` | A list of fields that can grow |
+| `Validators` | Rules such as `required` and `email` |
 
-In the template, `[formGroup]` connects the form and `formControlName` connects each input. Import `ReactiveFormsModule` to use them.
-
-Each control also tracks what the user did. `touched` becomes true when the user leaves the field. Check it before showing an error, so the form doesn't complain before they start.
-
-**Signal Forms** are a newer option, stable since Angular 22. They keep the values in a signal you own. Angular suggests them for new apps built on signals. Reactive forms are still supported, and most existing projects use them.
+- **`touched`** becomes true when the user leaves a field. Check it so errors don't appear too early.
+- **Signal Forms** are a newer option, stable since Angular 22. Angular suggests them for new apps built on signals.
 
 ## Example
 
-```ts title="src/app/signup-form.ts"
+```ts title="src/app/login-form.ts"
 import { Component, inject } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 @Component({
-  selector: 'app-signup-form',
+  selector: 'app-login-form',
   imports: [ReactiveFormsModule],
   template: `
     <form [formGroup]="form" (ngSubmit)="submit()">
@@ -45,61 +49,69 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
       @if (form.controls.email.touched && form.controls.email.invalid) {
         <p>Enter a valid email address.</p>
       }
-
       <label>Password <input type="password" formControlName="password" /></label>
-      @if (form.controls.password.touched && form.controls.password.invalid) {
-        <p>Use at least 12 characters.</p>
-      }
-
-      <button type="submit">Create account</button>
+      <button type="submit" [disabled]="form.invalid">Sign in</button>
     </form>
   `,
 })
-export class SignupForm {
+export class LoginForm {
   protected readonly form = inject(NonNullableFormBuilder).group({
     email: ['', [Validators.required, Validators.email]],
-    password: ['', [Validators.required, Validators.minLength(12)]],
+    password: ['', Validators.required],
   });
 
   protected submit(): void {
-    if (this.form.invalid) {
-      this.form.markAllAsTouched();
-      return;
-    }
-
-    const account = this.form.getRawValue();
-    console.log('Ready to send', account.email);
+    console.log('Signing in', this.form.getRawValue().email);
   }
 }
 ```
 
-`markAllAsTouched()` reveals every error when the user submits too early. `NonNullableFormBuilder` makes the values `string` instead of `string | null`, and `reset()` returns them to their starting value.
+The fields and rules are in the class. The template shows the error, and the button stays disabled until the form is valid.
 
-For one search box with no rules, a signal and an `(input)` event are enough.
+## When to use
 
-## Common mistakes
+- The form has many fields or rules.
+- Fields are added or removed while the user works.
+- You want to test the rules without a template.
 
-- **Trusting these checks alone.** Anyone can call your API directly, so the server must validate too.
-- **Forgetting `ReactiveFormsModule`.** The build fails with "Can't bind to 'formGroup' since it isn't a known property of 'form'".
-- **Reading `form.value` with disabled fields.** It leaves them out. `getRawValue()` includes them.
+## When not to use
+
+- The form has one or two simple fields. A template-driven form needs less code.
+- It is one search box with no rules. A signal and an `(input)` event are enough.
+- You start a new app built on signals. Consider Signal Forms.
+
+## Pros and cons
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **Reactive** | Rules in one place, typed values, easy to test | More setup code |
+| **Template-driven** | Quick to write for small forms | Harder to test and to grow |
+
+With both, the server must validate the data again.
 
 ## Quick recall
 
+<Recall q="What is a reactive form?">
+
+A form whose fields and validation rules are defined in the component class.
+
+</Recall>
+
+<Recall q="What is the difference between reactive and template-driven forms?">
+
+Reactive forms are defined in the class and suit larger forms. Template-driven forms are defined in the template with `ngModel` and suit small ones.
+
+</Recall>
+
+<Recall q="What is the difference between FormControl, FormGroup and FormArray?">
+
+`FormControl` is one field, `FormGroup` is a set of named fields, and `FormArray` is a list that can grow.
+
+</Recall>
+
 <Recall q="Why check touched before showing an error?">
 
-An empty required field is invalid from the start. Without the check, the user sees errors before typing anything.
-
-</Recall>
-
-<Recall q="What is the difference between value and getRawValue()?">
-
-`value` leaves out disabled controls. `getRawValue()` includes them.
-
-</Recall>
-
-<Recall q="Where do the values live in a reactive form, and where in a Signal Form?">
-
-In the `FormControl` objects for a reactive form. In a signal that you create for a Signal Form.
+An empty required field is invalid from the start. Without the check, the error appears before the user types.
 
 </Recall>
 

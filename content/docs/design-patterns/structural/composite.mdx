@@ -1,6 +1,6 @@
 ---
 title: Composite
-description: Give individual items and nested groups the same interface, so one call can work on a whole tree.
+description: A structural pattern that arranges objects in a tree and treats one object and a group the same way.
 icon: ListTree
 level: intermediate
 related:
@@ -9,84 +9,28 @@ related:
   - /design-patterns/structural/decorator
 ---
 
-## Intent
+## Definition
 
-Composite is a structural pattern that arranges objects in a tree and lets you **use the same operation on one item or a whole group**.
+**Composite** is a structural pattern. It arranges objects in a **tree** and lets you treat **a single object and a group of objects the same way**.
 
-In a file tree, `size()` works on a single file and on a folder full of other folders. Another name for this pattern is *Object Tree*.
+**Think of it as** folders on your computer. You can ask for the size of one file or of a folder full of files and other folders.
 
-## Problem
+## Key points
 
-You want to show the size of a folder. At first it holds only files, so you add up their sizes. Then a folder can hold other folders:
+| Part | What it is |
+| --- | --- |
+| **Component** | The interface that everything in the tree shares |
+| **Leaf** | A single object with no children |
+| **Composite** | A group that holds leaves and other groups |
 
-```php
-foreach ($folder->items as $item) {
-    if ($item instanceof File) {
-        $total += $item->size;
-    } else {
-        foreach ($item->items as $file) {
-            $total += $file->size;
-        }
-    }
-}
-```
+- **A group passes the call to its children** and combines their answers.
+- **The code that uses the tree doesn't check types.** It calls the same method on a leaf or a group.
 
-This works for one folder inside another. For a third level, you need one more loop inside the loop.
+**Remember:** a group is also an item.
 
-The code has to know what each item is and how deep the folders go.
+## Example
 
-## Solution
-
-Give files and folders the same method, and ask each item for its size:
-
-```php
-$total += $item->size();
-```
-
-- A file returns its own size.
-- A folder asks each item inside it, and adds the answers.
-- An item can be a file or another folder. The code doesn't check which.
-
-The folder is a **composite**. It holds children that share its `Item` interface. A file is a **leaf**. It has no children, so it answers directly.
-
-This is **recursion**. Each folder passes the question down one level. The answers travel back up, and each folder adds its children's sizes.
-
-## Real-world analogy
-
-A director asks a manager how many desks the department needs. The manager asks each team leader and adds the answers. If a team has smaller teams, its leader can do the same.
-
-The manager is a `Folder`, a team with its own final count is a `File`, and the question is `size()`.
-
-**To remember it:** ask the manager, and the manager asks everyone below.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Item {
-    <<interface>>
-    +size() int
-  }
-  class File {
-    +size() int
-  }
-  class Folder {
-    -Item[] items
-    +add(item)
-    +size() int
-  }
-  Item <|.. File
-  Item <|.. Folder
-  Folder o--> "0..*" Item : holds
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Component | `Item` | The interface of files and folders |
-| Leaf | `File` | A single item that knows its own size |
-| Composite | `Folder` | Holds items and adds up their sizes |
-
-## PHP example
+A box can hold products and smaller boxes. Every item can give its price.
 
 ```php title="composite.php"
 <?php
@@ -95,20 +39,20 @@ declare(strict_types=1);
 
 interface Item
 {
-    public function size(): int;
+    public function price(): int;
 }
 
-final class File implements Item
+final readonly class Product implements Item
 {
-    public function __construct(private int $size) {}
+    public function __construct(private int $price) {}
 
-    public function size(): int
+    public function price(): int
     {
-        return $this->size;
+        return $this->price;
     }
 }
 
-final class Folder implements Item
+final class Box implements Item
 {
     /** @var Item[] */
     private array $items = [];
@@ -118,95 +62,82 @@ final class Folder implements Item
         $this->items[] = $item;
     }
 
-    public function size(): int
+    public function price(): int
     {
         $total = 0;
         foreach ($this->items as $item) {
-            $total += $item->size();
+            $total += $item->price();
         }
 
         return $total;
     }
 }
 
-$photos = new Folder();
-$photos->add(new File(300));
-$photos->add(new File(200));
+$smallBox = new Box();
+$smallBox->add(new Product(20));
+$smallBox->add(new Product(30));
 
-$documents = new Folder();
-$documents->add(new File(50));
-$documents->add($photos);
+$bigBox = new Box();
+$bigBox->add(new Product(100));
+$bigBox->add($smallBox);
 
-echo "Photos: {$photos->size()} KB\n";
-echo "Documents: {$documents->size()} KB\n";
+echo "Small box: {$smallBox->price()} euros\n";
+echo "Big box: {$bigBox->price()} euros\n";
 ```
 
 ```text title="Output"
-Photos: 500 KB
-Documents: 550 KB
+Small box: 50 euros
+Big box: 150 euros
 ```
 
-The photos folder returns 300 + 200 = 500 KB. The documents folder adds its own 50 KB file to that total. An empty folder would return 0.
-
-Keep the tree free of loops. If a folder contains one of its own ancestors, the calls to `size()` never finish.
+The big box adds the price of a product and the price of a box in the same loop. It doesn't need to know which is which.
 
 ## When to use
 
-- Your data is a tree, such as folders, menus or categories.
-- A group can contain other groups.
-- You want to ask one item or a whole group the same question.
+- Your data is a tree, such as menus, categories or folders.
+- Groups can contain other groups.
+- You want to run the same operation on one object or on a whole group.
 
-Skip it if there is only one level. A plain array and one loop are enough.
+## When not to use
 
-## How to implement
-
-1. Write an interface with the method that both single items and groups can answer.
-2. Write the class for a single item, which answers from its own data.
-3. Give the group a list of `Item` objects. Keep `add()` on the group because a file can't have children.
-4. In the group's method, call the same method on each item and combine the answers.
+- There is only one level. An array and a loop are enough.
+- Single objects and groups have very different operations. A shared interface would be forced.
+- The tree is a large set of database rows and you need one total. A query may be faster.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| The same call works on one item or a whole tree | Items that are very different don't fit one interface |
-| The tree can have any number of levels | Asking a very large tree can be slow |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Composite** | Groups children in a **tree** and combines their answers |
-| [Decorator](/design-patterns/structural/decorator) | Holds **one** object and adds behaviour to it |
-| [Iterator](/design-patterns/behavioral/iterator) | Visits the items one by one, for example to list the files |
-| [Visitor](/design-patterns/behavioral/visitor) | Defines a separate operation for each kind of item, such as exporting a folder tree |
+| --- | --- |
+| One call works on an item or a whole tree | Hard to limit which items a group may hold |
+| Groups can be nested to any depth | Large trees can be slow to walk |
+| New item types don't change the calling code | A group that contains itself causes endless calls |
 
 ## Quick recall
 
-<Recall q="What does Composite do, in one sentence?">
+<Recall q="What is the Composite pattern?">
 
-It puts objects in a tree and treats one item and a group of items the same way.
-
-</Recall>
-
-<Recall q="How does Folder find its size?">
-
-It calls `size()` on each item inside it and adds the answers. A folder inside it does the same.
+A structural pattern that arranges objects in a tree and lets you treat a single object and a group the same way.
 
 </Recall>
 
-<Recall q="Why doesn't Folder check the type of each item?">
+<Recall q="What is the difference between a leaf and a composite?">
 
-`File` and `Folder` have the same interface, `Item`, so both can answer `size()`.
+A leaf is a single object with no children. A composite holds children, which can be leaves or other composites.
 
 </Recall>
 
-<Recall q="Should add() go on Item so every file and folder has it?">
+<Recall q="What is the difference between Composite and Decorator?">
 
-Keep it on `Folder`. Adding a child makes sense only for a container. Putting it on `Item` would force `File` to offer an operation it can't support.
+Composite holds many children and combines their results. Decorator wraps one object and adds behavior to it.
+
+</Recall>
+
+<Recall q="When should you use Composite?">
+
+When your data is a tree and you want the same operation to work on one item or a whole group.
 
 </Recall>
 
 ## Further reading
 
-A box holds products and smaller boxes. Asking the outer box for its price adds up the whole order. [Refactoring.Guru’s Composite example](https://refactoring.guru/design-patterns/composite)
+- [Composite on Refactoring.Guru](https://refactoring.guru/design-patterns/composite)

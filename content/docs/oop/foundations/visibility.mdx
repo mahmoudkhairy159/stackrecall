@@ -1,6 +1,6 @@
 ---
 title: Visibility
-description: The keywords public, protected and private decide which code may use a property or method.
+description: Visibility controls which code can access a property or method, using public, protected or private.
 icon: Eye
 level: beginner
 related:
@@ -9,103 +9,116 @@ related:
   - /oop/advanced/immutability-and-value-objects
 ---
 
-## In one line
+## Definition
 
-Visibility says who may use a property or method: everyone, the class and its child classes, or only the class itself.
+**Visibility** controls which code can access a property or method of a class. The three levels, also called **access modifiers**, are `public`, `protected` and `private`.
 
-## Why it matters
+**Think of it as** a house. Visitors can use the front door (public), the family shares the kitchen (protected), and your diary is only for you (private).
 
-If everything is public, any code can use any part of your class. You can't rename a property or change how it works without searching the whole project for code that depends on it.
+## Key points
 
-Private parts have no outside users, so you can change them freely.
+| Keyword | Same class | Child class | Outside code |
+| --- | --- | --- | --- |
+| **`public`** | Yes | Yes | Yes |
+| **`protected`** | Yes | Yes | No |
+| **`private`** | Yes | No | No |
 
-## How it works
-
-| Keyword | Who can use it |
-|---|---|
-| `public` | Any code |
-| `protected` | The class and its child classes, which you meet in [inheritance](/oop/principles/inheritance) |
-| `private` | Only the class that declares it |
-
-Start with `private`. Make something `public` when other code needs it.
-
-There is also `readonly` for properties. A `public readonly` property can be read by anyone, but gets its value only once, normally in the constructor.
+- A **child class** is a class that [inherits](/oop/principles/inheritance) from another one.
+- **Start with `private`.** Open it up only when other code needs it.
+- **A method without a keyword is public.**
+- **Visibility is not security.** It guides programmers. For example, `var_dump()` still shows private values.
 
 ## Example
 
-The lock tells you whether a PIN is right, but doesn't let you read the PIN.
-
-```php title="door-lock.php"
+```php title="account.php"
 <?php
 
 declare(strict_types=1);
 
-class DoorLock
+class Account
 {
-    public function __construct(
-        public readonly string $room,
-        private string $pin,
-    ) {}
+    private int $balance = 0;
+    protected string $currency = 'EUR';
 
-    public function opensWith(string $pin): bool
+    public function deposit(int $amount): void
     {
-        return $pin === $this->pin;
+        $this->balance += $amount;
+    }
+
+    public function balance(): int
+    {
+        return $this->balance;
     }
 }
 
-$lock = new DoorLock('Archive', '4821');
-
-echo $lock->room, "\n";
-echo $lock->opensWith('4821') ? 'Open' : 'Locked', "\n";
-
-try {
-    echo $lock->pin;
-} catch (Error $error) {
-    echo $error->getMessage(), "\n";
+class SavingsAccount extends Account
+{
+    public function label(): string
+    {
+        return "Savings in {$this->currency}"; // Protected: allowed here
+    }
 }
 
+$account = new SavingsAccount();
+$account->deposit(50);
+echo $account->label(), ': ', $account->balance(), "\n";
+
 try {
-    $lock->room = 'Kitchen';
+    echo $account->currency;
 } catch (Error $error) {
     echo $error->getMessage(), "\n";
 }
 ```
 
 ```text title="Output"
-Archive
-Open
-Cannot access private property DoorLock::$pin
-Cannot modify readonly property DoorLock::$room
+Savings in EUR: 50
+Cannot access protected property SavingsAccount::$currency
 ```
 
-## Trade-offs
+The child class can use the protected `$currency`, but outside code can't. Other code reaches the private `$balance` only through the public methods of `Account`.
 
-- Fewer public parts means fewer things that other code can break or depend on.
-- Making something public later is easy. Making it private again breaks the code that uses it.
-- `protected` opens a part to every child class. Use it when a child class needs that part, not by default.
+## When to use
 
-## Common mistakes
+- **`public`:** for the methods that other code should call.
+- **`protected`:** for parts that child classes need to use or change.
+- **`private`:** for everything else, such as stored data and helper methods.
 
-- **Leaving the keyword off a method.** It is then public. Always write the keyword.
-- **Making a method public only to test it.** Test it through the public method that uses it.
-- **Treating `private` as security.** It guides programmers. `var_dump($lock)` still prints the PIN.
+## When not to use
+
+- Don't make a property public when its value must follow rules. Change it through a method.
+- Don't make a method public only to test it. Test the public method that uses it.
+- Don't choose `protected` just in case. Use it when a child class really needs the part.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **`public`** | Easy to use from anywhere | Hard to change later, because other code depends on it |
+| **`protected`** | Child classes can reuse it | A change can break child classes |
+| **`private`** | Safer to change, because only one class uses it | Child classes can't use it directly |
 
 ## Quick recall
 
-<Recall q="Which visibility should you pick first, and why?">
+<Recall q="What is visibility in OOP?">
 
-`private`. Nothing outside depends on it, so you can change it freely, and you can still open it up later.
+The rule that says which code can access a property or method. The levels are `public`, `protected` and `private`.
 
 </Recall>
 
 <Recall q="What is the difference between protected and private?">
 
-Child classes can use the protected parts of a class. Private parts are only for the class that declares them.
+Child classes can use protected members. Private members are only for the class that declares them.
 
 </Recall>
 
-<Recall q="Everyone may read a property, but nobody may change it after creation. How do you declare it?">
+<Recall q="Which visibility should you choose first, and why?">
 
-As `public readonly`, and set it in the constructor.
+`private`. No outside code depends on it, so it is easy to change, and you can open it up later.
+
+</Recall>
+
+<Recall q="What is the main drawback of making everything public?">
+
+Any code can depend on it, so later changes can break other code. Public properties can also be changed from anywhere.
 
 </Recall>

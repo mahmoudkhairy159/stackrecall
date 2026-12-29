@@ -1,6 +1,6 @@
 ---
 title: Testing
-description: Render a component in a test, use it as a person would, and check what appears.
+description: A unit test is code that checks one small part of your app automatically.
 icon: FlaskConical
 level: intermediate
 related:
@@ -9,115 +9,108 @@ related:
   - /angular/cli/generating-code
 ---
 
-## In one line
+## Definition
 
-`ng test` runs your `.spec.ts` files with Vitest, and Angular's `TestBed` creates the component you want to check.
+A **unit test** is code that checks one small part of your app automatically. In Angular, a component test creates a component, uses it and checks what appears.
 
-## Why it matters
+**Think of it as** testing a smoke alarm. You press the button and check that it makes a sound, before you really need it.
 
-A component is a class and a template together. The class can be correct while a button calls the wrong method. Clicking through the app finds that today, but nobody does it again after every change.
+## Key points
 
-## How it works
+| Tool | What it does |
+| --- | --- |
+| **Vitest** | Runs the tests. New projects use it by default |
+| **jsdom** | Imitates a browser page, so no real browser opens |
+| **`TestBed`** | Creates components and services for a test |
+| **Fixture** | Holds the created component and its HTML element |
 
-New projects come with **Vitest**, the test runner, and **jsdom**, which imitates a browser page inside Node. No real browser opens.
+- **Follow three steps:** arrange (create), act (click or set an input), assert (check the result).
+- **Wait before checking the page.** Use `await fixture.whenStable()`, because Angular updates the page a moment later.
+- **Replace real services with fakes.** Add `{ provide: RealService, useValue: fake }` to the test's `providers`.
 
-A component test has three steps:
-
-1. **Create** it with `TestBed.createComponent()`. You get a **fixture**, which holds the component and its element.
-2. **Act**: set an input or click a button.
-3. **Check** the text on the page, after `await fixture.whenStable()`. That waits until Angular has updated it.
-
-To replace a service, provide a fake with `TestBed.configureTestingModule()`. The component gets it through `inject()` and notices nothing.
-
-Useful commands:
-
-- `ng test` runs the tests again when you save.
-- `ng test --watch=false` runs once.
-- `ng test --coverage` shows which lines were run.
+`ng test` runs the `.spec.ts` files again when you save. `ng test --watch=false` runs them once.
 
 ## Example
 
-```ts title="src/app/coupon-box.ts"
-import { Component, Service, inject, input, signal } from '@angular/core';
-
-@Service()
-export class Coupons {
-  discountFor(code: string): number {
-    return code === 'WELCOME' ? 10 : 0;
-  }
-}
+```ts title="src/app/counter.ts"
+import { Component, signal } from '@angular/core';
 
 @Component({
-  selector: 'app-coupon-box',
-  template: `
-    <button type="button" (click)="apply()">Apply {{ code() }}</button>
-    <p>Discount: {{ discount() }}%</p>
-  `,
+  selector: 'app-counter',
+  template: `<button type="button" (click)="add()">Count: {{ count() }}</button>`,
 })
-export class CouponBox {
-  private readonly coupons = inject(Coupons);
+export class Counter {
+  protected readonly count = signal(0);
 
-  readonly code = input.required<string>();
-  protected readonly discount = signal(0);
-
-  protected apply(): void {
-    this.discount.set(this.coupons.discountFor(this.code()));
+  protected add(): void {
+    this.count.update((count) => count + 1);
   }
 }
 ```
 
-```ts title="src/app/coupon-box.spec.ts"
+```ts title="src/app/counter.spec.ts"
 import { TestBed } from '@angular/core/testing';
-import { CouponBox, Coupons } from './coupon-box';
+import { Counter } from './counter';
 
-describe('CouponBox', () => {
-  it('shows the discount after the button is clicked', async () => {
-    TestBed.configureTestingModule({
-      providers: [{ provide: Coupons, useValue: { discountFor: () => 25 } }],
-    });
-
-    const fixture = TestBed.createComponent(CouponBox);
-    fixture.componentRef.setInput('code', 'SPRING');
+describe('Counter', () => {
+  it('adds one after a click', async () => {
+    const fixture = TestBed.createComponent(Counter);
     await fixture.whenStable();
 
-    const page: HTMLElement = fixture.nativeElement;
-    expect(page.textContent).toContain('Discount: 0%');
-
-    page.querySelector('button')!.click();
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button');
+    button.click();
     await fixture.whenStable();
 
-    expect(page.textContent).toContain('Discount: 25%');
+    expect(button.textContent).toContain('Count: 1');
   });
 });
 ```
 
-The test never reads `discount` directly. You can rename or rewrite the inside of the class, and it still passes if the page is right.
+The test clicks the button and checks the text, as a user would. It doesn't read the `count` field, so you can change the inside of the class freely.
 
-A pipe or plain function needs no `TestBed`. Call it and check the result.
+## When to use
 
-## Common mistakes
+- The logic matters, such as prices, permissions or validation.
+- You fix a bug and don't want it to return.
+- You plan to change code and want to know if something breaks.
 
-- **Checking the page too early.** After a click, the text is updated a moment later. Wait for `whenStable()`.
-- **Calling the real API.** The test becomes slow and fails when the server is down. Use `provideHttpClientTesting()`.
-- **Testing private details.** Such tests break when you tidy the code, though nothing is wrong.
+## When not to use
+
+- Don't test Angular itself, such as whether `@if` works.
+- Don't use `TestBed` for a plain function. Call it and check the result.
+- Don't use unit tests for a full journey across pages. An end-to-end tool such as Playwright fits better.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Finds broken code early | Tests take time to write and maintain |
+| Makes changes safer | Tests tied to private details break often |
+| Runs fast, without a real browser | jsdom doesn't show real layout or browser differences |
 
 ## Quick recall
 
-<Recall q="Why check the text on the page instead of the component's fields?">
+<Recall q="What is a unit test?">
 
-It tests what the user sees, including the template, and survives changes inside the class.
-
-</Recall>
-
-<Recall q="Why does the test wait for whenStable() after a click?">
-
-Angular updates the page shortly after the signal changes, not in the same instant.
+Code that checks one small part of your app automatically.
 
 </Recall>
 
-<Recall q="How does the component receive a fake service?">
+<Recall q="What is TestBed?">
 
-The test provides the fake for that class through `TestBed`, and `inject()` returns it.
+Angular's testing tool. It creates components and services for a test and lets you replace real services with fakes.
+
+</Recall>
+
+<Recall q="Why do you wait for whenStable()?">
+
+Angular updates the page a moment after the data changes. Without waiting, you may check the old page.
+
+</Recall>
+
+<Recall q="Why check the page instead of private fields?">
+
+It tests what the user sees, and the test still passes when you only change the inside of the class.
 
 </Recall>
 
@@ -125,4 +118,3 @@ The test provides the fake for that class through `TestBed`, and `inject()` retu
 
 - [Unit testing](https://angular.dev/guide/testing)
 - [Basics of testing components](https://angular.dev/guide/testing/components-basics)
-- [Testing HTTP requests](https://angular.dev/guide/http/testing)

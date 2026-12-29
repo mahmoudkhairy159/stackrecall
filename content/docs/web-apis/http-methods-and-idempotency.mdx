@@ -1,6 +1,6 @@
 ---
 title: HTTP Methods and Idempotency
-description: What each HTTP method promises, and how to make a request safe to send twice.
+description: HTTP methods say what a request wants to do, and an idempotent request has the same intended effect whether it is sent once or many times.
 icon: Repeat
 level: intermediate
 related:
@@ -9,220 +9,114 @@ related:
   - /design-patterns/structural/proxy
 ---
 
-## In one line
+## Definition
 
-An HTTP method tells everyone what a request is meant to do, and an idempotent request has the same intended effect on the server whether it arrives once or five times.
+An **HTTP method** says what a request wants to do. A method is **idempotent** when sending the same request many times has the same intended effect on the server as sending it once.
 
-## Why it matters
+**Think of it as** a lift button. Pressing it five times calls the lift once.
 
-A customer books a meeting room from a train. The app sends the booking, the server saves it, and the connection drops before the response arrives. The app sees only a timeout. Was the room booked?
+## Key points
 
-If it doesn't retry, the customer may have no room. If it does, there may be two bookings and two invoices. The client can't tell the two cases apart, because a lost request and a lost response look the same.
+| Method | Used to | Safe | Idempotent |
+| --- | --- | --- | --- |
+| **GET** | Read data | Yes | Yes |
+| **HEAD** | Read only the headers | Yes | Yes |
+| **OPTIONS** | Ask what is allowed | Yes | Yes |
+| **POST** | Create something or start an action | No | No |
+| **PUT** | Create or replace the whole resource | No | Yes |
+| **PATCH** | Change part of a resource | No | Not guaranteed |
+| **DELETE** | Remove a resource | No | Yes |
 
-Methods exist partly to answer this question. Browsers, proxies and client libraries decide from the method whether they may repeat a request, prefetch it or cache the response. They don't read your documentation. If a `GET` deletes something, a crawler that follows links will delete it.
-
-## How it works
-
-RFC 9110 defines the methods and two properties that matter here:
-
-- **Safe:** the client doesn't ask for any change. The request is essentially read-only. Logging or counting visits is still allowed.
-- **Idempotent:** several identical requests have the same intended effect on the server as one. Every safe method is also idempotent.
-
-| Method | Meaning | Safe | Idempotent |
-|---|---|---|---|
-| `GET` | Fetch the resource | Yes | Yes |
-| `HEAD` | Like `GET`, but without the response content | Yes | Yes |
-| `OPTIONS` | Ask what the resource supports | Yes | Yes |
-| `PUT` | Create or replace the resource at this URL | No | Yes |
-| `DELETE` | Remove the resource at this URL | No | Yes |
-| `POST` | Let the resource process the content, often creating something | No | No |
-| `PATCH` | Apply a partial change (RFC 5789) | No | No |
-
-Idempotence is about the effect, not the response. The first `DELETE` may return 204 and the second 404. The booking is gone in both cases, so the method is still idempotent.
-
-"No" means the method doesn't promise it. A certain `PATCH` can still be idempotent. Setting the title to "Budget" twice gives the same result. Adding one to a counter twice doesn't.
-
-`PUT` and `POST` differ in what the URL stands for. With `PUT /rooms/12`, the client names the resource and sends its full new state. With `POST /bookings`, the client hands over data and the server decides what to do with it, including which URL a new booking gets.
-
-### Making POST safe to retry
-
-An **idempotency key** closes the gap. The client creates a unique value for each operation, not for each attempt, and sends the same value with every retry. It is usually sent in an `Idempotency-Key` header. That header is a widely used convention, not part of RFC 9110, so both sides have to agree on it.
-
-```mermaid
-sequenceDiagram
-  participant Client
-  participant Server
-  participant Store as Key store
-  Client->>Server: POST /bookings, key k1
-  Server->>Store: claim k1
-  Store-->>Server: new
-  Server->>Server: create booking 1
-  Server->>Store: save response for k1
-  Server--xClient: 201 is lost
-  Client->>Server: POST /bookings, key k1
-  Server->>Store: claim k1
-  Store-->>Server: already done
-  Server-->>Client: saved 201, booking 1
-```
-
-The server needs answers for three cases:
-
-- **Key seen, same request:** return the saved response and do nothing else.
-- **Key seen, different content:** reject it, for instance with 422. The client has a bug.
-- **Key seen, first request still running:** reject it, for instance with 409, and let the client try again later.
-
-The claim must be atomic. If the server first checks for the key and then inserts it, two retries at the same moment can both find nothing. A unique index on the key solves that. Save the key and the booking in one database transaction, so a crash can't leave one without the other.
+- **Safe** means read-only. All safe methods are idempotent.
+- **Idempotent is about the effect, not the response.** A second `DELETE` may return 404, but the resource is still gone.
+- **An idempotency key makes POST safe to retry.** The client sends the same unique key with each retry, and the server does the work once.
 
 ## Example
 
-A small in-memory API with `PUT`, `DELETE` and a `POST` that supports keys. `PUT` only replaces existing bookings. One process handles one request at a time here, so the "still running" case can't occur.
+A payment API saves the response for each key, so the same key never charges twice.
 
-```php title="booking-api.php"
+```php title="payments.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Response
+final class PaymentApi
 {
-    public function __construct(
-        public int $status,
-        public string $body = '',
-    ) {}
-}
+    /** @var array<string, string> */
+    private array $responses = [];
 
-final class BookingApi
-{
-    /** @var array<int, string> */
-    private array $bookings = [];
+    private int $payments = 0;
 
-    /** @var array<string, array{fingerprint: string, response: Response}> */
-    private array $handled = [];
-
-    private int $lastId = 0;
-
-    public function post(string $room, ?string $key = null): Response
+    public function post(int $amount, string $key): string
     {
-        $fingerprint = hash('sha256', $room);
-        $previous = $key === null ? null : $this->handled[$key] ?? null;
-        if ($previous !== null) {
-            return $previous['fingerprint'] === $fingerprint
-                ? $previous['response']
-                : new Response(422, 'key was used for another request');
-        }
-
-        $id = ++$this->lastId;
-        $this->bookings[$id] = $room;
-        $response = new Response(201, "/bookings/{$id}");
-        if ($key !== null) {
-            $this->handled[$key] = ['fingerprint' => $fingerprint, 'response' => $response];
-        }
-
-        return $response;
+        return $this->responses[$key] ??= $this->charge($amount);
     }
 
-    public function put(int $id, string $room): Response
+    private function charge(int $amount): string
     {
-        if (!isset($this->bookings[$id])) {
-            return new Response(404);
-        }
-        $this->bookings[$id] = $room;
+        $this->payments++;
 
-        return new Response(204);
-    }
-
-    public function delete(int $id): Response
-    {
-        if (!isset($this->bookings[$id])) {
-            return new Response(404);
-        }
-        unset($this->bookings[$id]);
-
-        return new Response(204);
-    }
-
-    public function count(): int
-    {
-        return count($this->bookings);
+        return "Payment {$this->payments}: {$amount} USD";
     }
 }
 
-$api = new BookingApi();
-$show = function (string $request, Response $response) use ($api): void {
-    echo rtrim("{$request}: {$response->status} {$response->body}"), ", bookings: {$api->count()}\n";
-};
+$api = new PaymentApi();
 
-$show('POST without key', $api->post('Oak'));
-$show('Retry without key', $api->post('Oak'));
-
-$show('POST with key', $api->post('Elm', 'k1'));
-$show('Retry with key', $api->post('Elm', 'k1'));
-$show('Same key, other room', $api->post('Ash', 'k1'));
-
-$show('PUT', $api->put(1, 'Pine'));
-$show('PUT again', $api->put(1, 'Pine'));
-
-$show('DELETE', $api->delete(2));
-$show('DELETE again', $api->delete(2));
+echo $api->post(50, 'key-a'), "\n";
+echo $api->post(50, 'key-a'), " (retry)\n";
+echo $api->post(50, 'key-b'), " (new payment)\n";
 ```
 
 ```text title="Output"
-POST without key: 201 /bookings/1, bookings: 1
-Retry without key: 201 /bookings/2, bookings: 2
-POST with key: 201 /bookings/3, bookings: 3
-Retry with key: 201 /bookings/3, bookings: 3
-Same key, other room: 422 key was used for another request, bookings: 3
-PUT: 204, bookings: 3
-PUT again: 204, bookings: 3
-DELETE: 204, bookings: 2
-DELETE again: 404, bookings: 2
+Payment 1: 50 USD
+Payment 1: 50 USD (retry)
+Payment 2: 50 USD (new payment)
 ```
 
-The retry without a key made a second booking. The retry with a key got the first answer again. `PUT` and `DELETE` needed no key.
+Only a new key makes a new payment. A real API saves the keys in a database with a unique index.
 
-## Trade-offs
+## When to use
 
-- **Keys cost storage and code.** You keep a response per key, and have to decide how long. Keep it longer than any client keeps retrying. A day is a common choice.
-- **`PUT` with an ID chosen by the client** is a simple alternative for creating things. A UUID in the URL makes creation idempotent without a key store, but clients must then generate good IDs.
-- **`PUT` sends everything, `PATCH` only the change.** `PUT` is easier to retry, but it overwrites changes someone else made in between. `If-Match` with an `ETag` prevents that: the server answers 412 if the resource has changed.
-- **A natural key may be enough.** If a room can only be booked once per time slot, a unique constraint already stops duplicates. The retry gets an error, though, not the original response.
+- **GET** to read, and **POST** to create when the server chooses the ID.
+- **PUT** to replace a whole resource, and **PATCH** to change some fields.
+- **An idempotency key** for a POST that must not happen twice, such as a payment.
 
-## Common mistakes
+## When not to use
 
-- **Changing data in a `GET`.** Crawlers, prefetching browsers and caches all assume it is safe.
-- **Thinking idempotent means the same response.** It is about the effect on the server. Status codes may differ.
-- **Creating a new key for every attempt.** The server then sees each retry as a new operation. Create the key once, and store it before the first attempt.
-- **Retrying every failure.** Retry timeouts, 502, 503 and 504, with growing pauses and some randomness. A 400 or 422 will fail again.
-- **Forgetting side effects.** If a repeated `PUT` sends another email each time, the row in the database is fine but the customer isn't.
-- **Treating `PUT` as a partial update.** `PUT` replaces the resource. Fields the client leaves out are meant to be gone, so use `PATCH` for partial changes.
+- Don't use **GET** to change data. Browsers and search engines may open links by themselves.
+- Don't use **PUT** to send only some fields. It replaces the whole resource.
+- Don't add a key to a **PUT** or **DELETE**. They are already idempotent.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Idempotent methods** | Safe to retry after a lost connection | Don't fit every action |
+| **POST** | Fits almost any action | A retry can do the work twice |
+| **POST with a key** | Safe to retry | The server must store keys and responses |
 
 ## Quick recall
 
+<Recall q="What does idempotent mean?">
+
+Sending the same request many times has the same intended effect as sending it once.
+
+</Recall>
+
 <Recall q="What is the difference between safe and idempotent?">
 
-Safe means the client asks for no change at all. Idempotent means repeating the request has the same intended effect as sending it once. Every safe method is idempotent, but `PUT` and `DELETE` are idempotent without being safe.
+A safe request only reads. An idempotent request may change data, but repeating it changes nothing more.
 
 </Recall>
 
-<Recall q="The second DELETE returns 404. Is DELETE still idempotent?">
+<Recall q="What is the difference between PUT and PATCH?">
 
-Yes. The resource is gone after one request and after two. Idempotence describes the effect on the server, not the response.
-
-</Recall>
-
-<Recall q="Why can a client not simply retry a POST after a timeout?">
-
-It doesn't know if the request or the response was lost. If the server already handled it, a retry can do the work twice.
+PUT replaces the whole resource. PATCH changes only a part of it.
 
 </Recall>
 
-<Recall q="How does an idempotency key work?">
+<Recall q="How can you make a POST request safe to retry?">
 
-The client sends the same unique value with every attempt of one operation. The server does the work once, saves the response under that key and returns it for repeats.
-
-</Recall>
-
-<Recall q="Is PATCH idempotent?">
-
-It doesn't promise to be. Setting a field to a value is idempotent in practice, adding to a counter is not.
+Send the same idempotency key with each retry. The server does the work once and returns the saved response.
 
 </Recall>

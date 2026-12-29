@@ -1,6 +1,6 @@
 ---
 title: Open/Closed
-description: A class should be open for extension but closed for modification.
+description: Software entities should be open for extension, but closed for modification.
 icon: Puzzle
 level: intermediate
 related:
@@ -9,161 +9,123 @@ related:
   - /oop/principles/polymorphism
 ---
 
-## In one line
+## Definition
 
-A class should be **open for extension** but **closed for modification**.
+The **Open/Closed Principle** (OCP) says: "Software entities should be open for extension, but closed for modification." Software entities are classes, modules and functions.
 
-This means you can add new behavior without editing the class.
+In plain words, you should be able to add new behavior by adding new code, without editing code that already works.
 
-## Why it matters
+**Think of it as** a power socket. You can plug in a new device without opening the wall.
 
-A sign-up form checks passwords in one method:
+## Key points
 
-```php title="Every new rule edits this method"
-public function errors(string $password): array
-{
-    $errors = [];
-    if (mb_strlen($password) < 12) {
-        $errors[] = 'Use at least 12 characters.';
-    }
-    if (!preg_match('/\d/', $password)) {
-        $errors[] = 'Add a digit.';
-    }
-    // The next rule goes here, and the next one...
+- **The usual tool is an interface.** Each case is a class that implements it.
+- **A warning sign** is a `match`, `switch` or `if` list of types that grows with every new feature.
+- **Bug fixes are still allowed.** Closed doesn't mean frozen.
+- **One place may still change:** the code that chooses which class to create.
 
-    return $errors;
-}
-```
-
-Each new rule means opening this method again, and each edit can break a rule that worked. The method also keeps growing.
-
-## How it works
-
-Think of a game console. To play a new game, you put in a new game. You don't open the console and change its parts. The slot makes that possible, because every game fits it.
-
-The two words in the name describe the same class from two sides:
-
-| Word | Meaning | The console |
-| --- | --- | --- |
-| **Open** for extension | You can add behavior | You can play new games |
-| **Closed** for modification | You don't edit the existing code to do it | Nobody opens the case |
-
-In code, the slot is usually an interface:
-
-1. **Find what keeps changing.** Here it is the rules.
-2. **Put an interface in front of it.** This is the slot.
-3. **Let the rest of the code use only the interface.**
-
-One place still changes: the list that says which rules are active. That is fine. Someone has to choose the game.
-
-### When to use it
-
-| Situation | What to do |
-| --- | --- |
-| New cases of the same kind keep arriving | Add an interface, with one class for each case |
-| There is one case and no sign of a second | Keep the simple `if` |
-| The set of cases is fixed, such as the cases of an enum | Keep a short `match` |
-| The existing code has a bug | Edit it. The principle is about new behavior |
-
-These patterns are ready-made ways to do it: [Strategy](/design-patterns/behavioral/strategy) swaps one algorithm for another, [Decorator](/design-patterns/structural/decorator) wraps an object to add behavior, and [Observer](/design-patterns/behavioral/observer) lets new code react to an event.
-
-**To remember it:** new game, same console.
+**Remember:** add a class, don't edit one.
 
 ## Example
 
-`PasswordRule` is the slot, each rule is a game and `PasswordChecker` is the console.
+```php title="Before: edited for every new shape"
+function area(object $shape): float
+{
+    return match (true) {
+        $shape instanceof Circle => pi() * $shape->radius ** 2,
+        $shape instanceof Rectangle => $shape->width * $shape->height,
+    };
+}
+```
 
-```php title="password-rules.php"
+```php title="After: shapes.php"
 <?php
 
 declare(strict_types=1);
 
-interface PasswordRule
+interface Shape
 {
-    /** Returns an error message, or null when the password passes. */
-    public function check(string $password): ?string;
+    public function area(): float;
 }
 
-final readonly class MinimumLength implements PasswordRule
+final readonly class Circle implements Shape
 {
-    public function __construct(private int $length) {}
+    public function __construct(private float $radius) {}
 
-    public function check(string $password): ?string
+    public function area(): float
     {
-        return mb_strlen($password) < $this->length ? "Use at least {$this->length} characters." : null;
+        return pi() * $this->radius ** 2;
     }
 }
 
-final class ContainsDigit implements PasswordRule
+final readonly class Rectangle implements Shape
 {
-    public function check(string $password): ?string
+    public function __construct(private float $width, private float $height) {}
+
+    public function area(): float
     {
-        return preg_match('/\d/', $password) ? null : 'Add a digit.';
+        return $this->width * $this->height;
     }
 }
 
-final readonly class PasswordChecker
+function printArea(Shape $shape): void
 {
-    /** @param list<PasswordRule> $rules */
-    public function __construct(private array $rules) {}
-
-    /** @return list<string> */
-    public function errors(string $password): array
-    {
-        $errors = array_map(fn (PasswordRule $rule) => $rule->check($password), $this->rules);
-
-        return array_values(array_filter($errors));
-    }
+    printf("%s: %.2f\n", $shape::class, $shape->area());
 }
 
-$checker = new PasswordChecker([new MinimumLength(12), new ContainsDigit()]);
-
-foreach (['sunflower', 'sunflower-field-7'] as $password) {
-    echo $password, ': ', implode(' ', $checker->errors($password)) ?: 'OK', "\n";
-}
+printArea(new Circle(1));
+printArea(new Rectangle(2, 3));
 ```
 
 ```text title="Output"
-sunflower: Use at least 12 characters. Add a digit.
-sunflower-field-7: OK
+Circle: 3.14
+Rectangle: 6.00
 ```
 
-To ban common passwords, you write a `NotCommon` class and add it to the list. `PasswordChecker` and the other rules stay as they are.
+To support a triangle, you add a `Triangle` class. `printArea()` doesn't change.
 
-## Trade-offs
+## When to use
 
-- Adding a case is safe, and you can test each case alone.
-- The logic is spread over more files, and the interface is one more thing to understand.
-- You can't be open to every change. If a rule also needs the user's name, the interface changes, and so does every rule.
+- New cases of the same kind keep arriving, such as payment methods or export formats.
+- The same `match` or `switch` on a type appears in several places.
+- Other people must add behavior to code they can't edit, such as a package.
 
-## Common mistakes
+## When not to use
 
-- **Adding the interface too early.** Before the second case arrives, you are guessing what will change.
-- **Never editing a class again.** Fixing bugs and cleaning up code are still normal work.
-- **Checking the type inside the closed class.** If `PasswordChecker` asks `if ($rule instanceof MinimumLength)`, you have to edit it for new rules again.
+- There are only two or three cases, and they rarely change. A `match` is easier to read.
+- You are guessing about the future. Wait until a real new case appears.
+- You often add new operations, not new types. Every class would need a new method.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| A new case is less likely to break the old ones | More interfaces and classes |
+| Each case can be tested alone | The logic is spread over several files |
+| Teams can add cases side by side | A wrong guess about what will change adds useless code |
 
 ## Quick recall
 
-<Recall q="What do open and closed each mean?">
+<Recall q="What does the Open/Closed Principle say?">
 
-Open for extension: you can add new behavior. Closed for modification: you don't edit the class to do it.
-
-</Recall>
-
-<Recall q="You add a rule class and also edit the list of active rules. Did you break the principle?">
-
-No. The code that uses the rules stayed the same. Some place has to choose which rules are active.
+Software entities should be open for extension but closed for modification. You add new code instead of editing working code.
 
 </Recall>
 
-<Recall q="When is a plain if or match better than an interface?">
+<Recall q="How do you usually apply it?">
 
-When there is only one case so far, or when the set of cases is fixed.
+Define an interface and write one class per case. The main code uses only the interface.
 
 </Recall>
 
-<Recall q="Why is a class never closed against every change?">
+<Recall q="What is a common sign that code breaks it?">
 
-An interface allows one kind of change. A different kind, such as a rule that needs more input, still means editing it.
+A list of type checks in a `match`, `switch` or `if` that you must edit for every new case.
+
+</Recall>
+
+<Recall q="When should you not apply it?">
+
+When there are only a few stable cases, or when you are only guessing that more will come. A simple `match` is clearer.
 
 </Recall>

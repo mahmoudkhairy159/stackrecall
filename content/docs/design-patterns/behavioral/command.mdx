@@ -1,6 +1,6 @@
 ---
 title: Command
-description: Package a request as an object so a button, queue or timer can run it without knowing how it works.
+description: A behavioral pattern that turns a request into an object, so it can be stored, passed around, run later or undone.
 icon: SquareTerminal
 level: intermediate
 related:
@@ -9,233 +9,129 @@ related:
   - /design-patterns/behavioral/strategy
 ---
 
-## Intent
+## Definition
 
-Command is a behavioral pattern that **turns a request into an object**. The object carries the details needed to run the action now or later.
+**Command** is a behavioral pattern that turns a request into an object. You can then store the request, pass it around, run it later or undo it.
 
-The remote says `execute()`. The command knows which lamp to use and whether to switch it on or off.
+**Think of it as** an order slip in a restaurant. The waiter writes down what you want, and the cook prepares it later. The waiter doesn't need to know how to cook.
 
-## Problem
+## Key points
 
-You write a remote control for a lamp. It has two buttons, on and off:
+| Part | Job |
+| --- | --- |
+| **Command** | Holds the request, usually with an `execute()` method |
+| **Receiver** | The object that does the real work |
+| **Invoker** | Runs the command without knowing what it does |
 
-```php
-public function press(string $button): void
-{
-    if ($button === 'on') {
-        $this->lamp->turn('on');
-    } elseif ($button === 'off') {
-        $this->lamp->turn('off');
-    }
-}
-```
+- **The object carries what it needs**, such as the receiver and the data.
+- **Undo is optional.** A command can support it with an `undo()` method.
 
-Then users want an undo button. The remote keeps no record of its calls, so it doesn't know what to undo. Adding buttons for a fan and a TV would also force the remote to learn how each device works.
+In Laravel: a queued job works like a command. It holds its data and has a `handle()` method that a worker can run later.
 
-## Solution
+## Example
 
-Make each action a small object. The remote receives the object and runs it:
+A text editor keeps each command so that it can undo it.
 
-```php
-$remote->press(new SetLamp($lamp, 'on'));
-```
-
-- **What to do.** `SetLamp` stores both the lamp and the requested setting. The command has everything it needs, so `execute()` takes no arguments.
-- **When to do it.** The remote runs the command as soon as you press the button. A timer could run the same kind of command at sunset.
-- **What to remember.** Each press creates a fresh command. It records the previous setting before it changes the lamp. The remote keeps the completed commands in order.
-
-Undo is optional. A command that sends an email can run later, even though it can't take back a delivered message.
-
-## Real-world analogy
-
-A tenant writes a repair request on a form. The office keeps the form and gives it to a plumber. Because the request is on paper, it can wait, and people can find it later.
-
-The form is the command, the office is the remote and the plumber is the lamp.
-
-**To remember it:** a command is an action written on paper.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Command {
-    <<interface>>
-    +execute()
-    +undo()
-  }
-  class Remote {
-    -Command[] history
-    +press(command)
-    +undo()
-  }
-  class Lamp {
-    +state() string
-    +turn(state)
-  }
-  class SetLamp {
-    -string previous
-    +execute()
-    +undo()
-  }
-  Remote o--> Command
-  Command <|.. SetLamp
-  SetLamp --> Lamp
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Command | `Command` | The interface of every action |
-| Concrete command | `SetLamp` | Applies the requested setting and remembers the old one |
-| Invoker (sender) | `Remote` | Runs the commands and remembers them |
-| Receiver | `Lamp` | Does the real work |
-| Client | The code at the end | Pairs each action with its lamp and passes it to the remote |
-
-## PHP example
-
-```php title="remote.php"
+```php title="editor.php"
 <?php
 
 declare(strict_types=1);
 
-final class Lamp
+final class Document
 {
-    private string $state = 'off';
-
-    public function state(): string
-    {
-        return $this->state;
-    }
-
-    public function turn(string $state): void
-    {
-        $this->state = $state;
-        echo "The lamp is $state.\n";
-    }
+    public string $text = '';
 }
 
 interface Command
 {
     public function execute(): void;
-
     public function undo(): void;
 }
 
-final class SetLamp implements Command
+final class AddText implements Command
 {
-    private string $previous;
+    private string $before = '';
 
-    public function __construct(private Lamp $lamp, private string $setting) {}
+    public function __construct(private Document $doc, private string $text) {}
 
     public function execute(): void
     {
-        $this->previous = $this->lamp->state();
-        $this->lamp->turn($this->setting);
+        $this->before = $this->doc->text;
+        $this->doc->text .= $this->text;
     }
 
     public function undo(): void
     {
-        $this->lamp->turn($this->previous);
+        $this->doc->text = $this->before;
     }
 }
 
-final class Remote
-{
-    private array $history = [];
+$doc = new Document();
+$history = [];
 
-    public function press(Command $command): void
-    {
-        $command->execute();
-        $this->history[] = $command;
-    }
-
-    public function undo(): void
-    {
-        array_pop($this->history)?->undo();
-    }
+foreach (['Hello', ' world'] as $text) {
+    $command = new AddText($doc, $text);
+    $command->execute();
+    $history[] = $command;
 }
+echo $doc->text, "\n";
 
-$lamp = new Lamp();
-$remote = new Remote();
-$remote->press(new SetLamp($lamp, 'on'));
-$remote->press(new SetLamp($lamp, 'off'));
-$remote->undo();
-$remote->undo();
+array_pop($history)->undo();
+echo $doc->text, "\n";
 ```
 
 ```text title="Output"
-The lamp is on.
-The lamp is off.
-The lamp is on.
-The lamp is off.
+Hello world
+Hello
 ```
 
-The first undo restores the lamp to **on**. The second restores its original setting, **off**. This **last in, first out** order makes the history a stack. When it's empty, `?->` makes `undo()` do nothing.
-
-The lamp needs only one saved value per press. For an editor with text, a cursor and a selection, a [Memento](/design-patterns/behavioral/memento) can keep those values together.
+Each change is an object, so the editor can keep a history. To undo, it takes the last command and calls `undo()`.
 
 ## When to use
 
-- You need undo, or a list of what was done.
-- An action must run later, for example in a queue.
-- The same action starts from several places, such as a button and a shortcut.
+- You need to queue, schedule, log or retry actions.
+- You need undo and redo.
+- Several places, such as a button and a shortcut, must run the same action.
 
-Skip it if the action runs at once and nobody needs to store or undo it. A normal method call is simpler.
+## When not to use
 
-## How to implement
-
-1. Write an interface with `execute()`, and add `undo()` only if you need it.
-2. Give each command the receiver and any arguments it needs. A dimmer command might take a lamp and a brightness of 40%.
-3. Give the sender a command and let it call `execute()`.
-4. For undo, save what each action needs to restore and keep a history of successful commands.
+- The action runs right away and you don't need to store it. Call the method.
+- You only want to swap how something is calculated. Strategy fits better.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| You can queue commands or keep them for undo | A long history of saved states can use a lot of memory |
-| You add an action without editing the remote | One more step between the button and the lamp |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Command** | An object that says **what** to do |
-| [Strategy](/design-patterns/behavioral/strategy) | An object that says **how** to do one job |
-| [Memento](/design-patterns/behavioral/memento) | Captures **how things were** before a command ran |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | Lets a series of handlers decide who deals with the request |
+| --- | --- |
+| The sender doesn't depend on the code that does the work | Usually one more class for each action |
+| Actions can be stored, queued or logged | One more layer to follow when reading code |
+| Makes undo and redo possible | Some actions can't be undone, such as sending an email |
 
 ## Quick recall
 
-<Recall q="What does Command do, in one sentence?">
+<Recall q="What is the Command pattern?">
 
-It turns an action into an object, so you can store it, run it later or undo it.
-
-</Recall>
-
-<Recall q="In the example, what does Remote know about the lamp?">
-
-Nothing. It only knows the `Command` interface, and calls `execute()` and `undo()`.
-
-</Recall>
-
-<Recall q="How does the remote undo the last action?">
-
-It takes the last command from its list and calls `undo()` on it.
+A behavioral pattern that turns a request into an object, so you can store it, pass it around, run it later or undo it.
 
 </Recall>
 
 <Recall q="What is the difference between Command and Strategy?">
 
-A command says what to do. A strategy says how to do one job.
+A command describes **what** to do and can be stored for later. A strategy describes **how** to do one job, and you can swap it for another way.
 
 </Recall>
 
-<Recall q="The lamp is already on. You press On, then Undo. What happens?">
+<Recall q="What are the command, the receiver and the invoker?">
 
-It stays on. `execute()` recorded `'on'` as the previous setting, so `undo()` restores `'on'`. Simply reversing the requested action would switch it off by mistake.
+The command holds the request, the receiver does the work, and the invoker runs the command.
+
+</Recall>
+
+<Recall q="What is the main drawback of Command?">
+
+Each action usually needs its own class, which is too much for simple calls.
 
 </Recall>
 
 ## Further reading
 
-A menu item and a keyboard shortcut can trigger the same edit. The editor can keep the commands that changed the document for undo. [Refactoring.Guru’s Command example](https://refactoring.guru/design-patterns/command)
+- [Command on Refactoring.Guru](https://refactoring.guru/design-patterns/command)

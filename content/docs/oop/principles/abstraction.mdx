@@ -1,6 +1,6 @@
 ---
 title: Abstraction
-description: Offer a few simple operations, so callers can use an object without knowing how it does the work.
+description: Showing only what an object does and hiding the details of how it does it.
 icon: Layers
 level: beginner
 related:
@@ -9,107 +9,120 @@ related:
   - /design-patterns/structural/facade
 ---
 
-## In one line
+## Definition
 
-Show what an object can do, and leave out how it does it.
+**Abstraction** means showing only the essential features of an object and hiding the details of how they work.
 
-## Why it matters
+**Think of it as** driving a car. You use the pedals and the wheel. You don't need to know how the engine works.
 
-Suppose your app makes short links. If each page creates the code and stores the link itself, every page must know all the steps. When a step changes, you edit every page.
+## Key points
 
-With an abstraction, a page asks for a short link and gets one. That is all it needs to know.
-
-## How it works
-
-Start from the caller, the code that uses your object. Ask what it wants to achieve, and make that the method: `shorten($url)`. Everything the caller doesn't need to know stays inside.
-
-You use abstractions all the time. `sort($names)` sorts an array, and you never need to know which algorithm it uses.
-
-Abstraction and encapsulation are easy to mix up:
+- **Abstraction is about what, not how.** Callers know what a method does, not its steps.
+- **PHP tools:** [interfaces](/oop/building-blocks/interfaces), [abstract classes](/oop/building-blocks/abstract-classes) and simple public methods.
+- **Good names hide details.** `save()` is better than `saveToMysql()`.
 
 | | Abstraction | Encapsulation |
-|---|---|---|
-| Question | What does the caller need to know? | How may the data change? |
-| Goal | Simple to use | Always valid |
-| How | Choose a few clear operations | Make data private and check changes |
+| --- | --- | --- |
+| **Hides** | Complexity | Data |
+| **Goal** | Simple to use | Always valid |
+| **Question** | What should the caller see? | Who may change the data, and how? |
+| **Main tools** | Interfaces, abstract classes | `private` and methods with checks |
 
-Most good classes do both.
+The two work together. Most good classes use both.
 
 ## Example
 
-Callers see two operations. The counter, the code format and the storage are details.
-
-```php title="short-links.php"
+```php title="payments.php"
 <?php
 
 declare(strict_types=1);
 
-class ShortLinks
+interface PaymentMethod
 {
-    private int $nextId = 1000;
-    private array $urls = [];
+    public function pay(int $amount): string;
+}
 
-    public function shorten(string $url): string
+class CardPayment implements PaymentMethod
+{
+    public function pay(int $amount): string
     {
-        $code = $this->makeCode();
-        $this->urls[$code] = $url;
+        $this->checkCard();
 
-        return $code;
+        return "Paid $amount by card";
     }
 
-    public function find(string $code): ?string
+    private function checkCard(): void
     {
-        return $this->urls[$code] ?? null;
-    }
-
-    // Writes the number with digits and letters, which makes it shorter.
-    private function makeCode(): string
-    {
-        return base_convert((string) $this->nextId++, 10, 36);
+        // Details that the caller never sees.
     }
 }
 
-$links = new ShortLinks();
-$code = $links->shorten('https://example.com/a-very-long-address');
+class CashPayment implements PaymentMethod
+{
+    public function pay(int $amount): string
+    {
+        return "Paid $amount in cash";
+    }
+}
 
-echo $code, "\n";
-echo $links->find($code), "\n";
+function checkout(PaymentMethod $method, int $total): void
+{
+    echo $method->pay($total), "\n";
+}
+
+checkout(new CardPayment(), 50);
+checkout(new CashPayment(), 20);
 ```
 
 ```text title="Output"
-rs
-https://example.com/a-very-long-address
+Paid 50 by card
+Paid 20 in cash
 ```
 
-You could switch to random codes, and the code that calls `shorten()` and `find()` would stay the same.
+`checkout()` only knows that it can call `pay()`. How a card is checked can change without touching `checkout()`.
 
-## Trade-offs
+## When to use
 
-- Callers get simpler, and you can change the inside without touching them.
-- Each layer is one more place to look when you search for a bug.
-- Don't add a layer that hides nothing. A method that only calls another method with the same arguments makes nothing simpler.
+- The work has many steps, but the caller only wants the result.
+- There are several ways to do the same job, such as payment methods.
+- You use an outside service that you may replace later.
 
-## Common mistakes
+## When not to use
 
-- **Leaking details in names.** `saveToMysql()` tells callers how it works. `save()` tells them what it does.
-- **Making callers follow steps.** If they must call `connect()`, `prepare()` and `send()` in that order, offer one method that does all three.
+- The code is already simple. A method that only calls another method often hides nothing.
+- There is one way to do the job and no sign of a second. Start with a normal class.
+- You don't yet know what the cases have in common. A wrong abstraction can be harder to fix than some repeated code.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Callers stay simple | One more layer to read when you look for a bug |
+| Details can change without changing callers | A bad abstraction is hard to remove |
+| Easy to add another version | Extra interfaces and classes |
 
 ## Quick recall
 
-<Recall q="How do abstraction and encapsulation differ?">
+<Recall q="What is abstraction?">
 
-Abstraction decides what callers see, to keep the object simple to use. Encapsulation controls how data changes, to keep the object valid.
-
-</Recall>
-
-<Recall q="How can you tell that a method name leaks details?">
-
-It would have to change if you changed how the method works. `saveToMysql()` is wrong once you move to another database.
+Showing only the essential features of an object and hiding the details of how they work.
 
 </Recall>
 
-<Recall q="When does an extra layer not help?">
+<Recall q="How is abstraction different from encapsulation?">
 
-When it hides nothing. The caller still needs to know the same things, and there is one more place to look.
+Abstraction hides complexity to keep things simple to use. Encapsulation protects data to keep the object valid.
+
+</Recall>
+
+<Recall q="Which PHP features help you create an abstraction?">
+
+Interfaces, abstract classes and simple public methods that hide their steps.
+
+</Recall>
+
+<Recall q="When should you avoid adding an abstraction?">
+
+When the code is already simple, or when there is only one way to do the job and no sign of another.
 
 </Recall>

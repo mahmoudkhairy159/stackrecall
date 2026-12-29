@@ -1,6 +1,6 @@
 ---
 title: Single Responsibility
-description: A class should do one thing, so it has only one reason to change.
+description: A class should have only one reason to change.
 icon: Target
 level: beginner
 related:
@@ -9,166 +9,113 @@ related:
   - /design-patterns/structural/facade
 ---
 
-## In one line
+## Definition
 
-A class should do **one thing**, so it has only **one reason to change**.
+The **Single Responsibility Principle** (SRP) says: "A class should have only one reason to change."
 
-## Why it matters
+In plain words, a class should do one job. A reason to change is a person or team who asks for changes to that job.
 
-A company handles expense claims in one class:
+**Think of it as** an employee with one boss. With three bosses, following one order can ruin the work for another.
 
-```php title="One class, three groups"
-final class ExpenseClaim
-{
-    public function isAllowed(): bool { /* ... */ }      // Finance sets the limits.
-    public function ledgerLine(): string { /* ... */ }   // Accountants own the file format.
-    public function noticeText(): string { /* ... */ }   // HR owns the wording.
+## Key points
 
-    private function formatAmount(): string { /* ... */ } // Used by the last two.
-}
-```
+- **One job doesn't mean one method.** A job can need many methods.
+- **Keep together** what changes for the same reason. **Separate** what changes for different reasons.
+- **To check a class, ask:** who could ask me to change it? Two unrelated answers mean two jobs.
+- **A warning sign** is a description with "and", such as "calculates the total **and** saves it **and** prints it".
 
-The accountants want amounts in cents, so a developer edits `formatAmount()`. The next day, employees read that their claim of 4550 was approved. It was 45.50.
-
-HR never asked for a change. Their message broke because it shared a class, and a method, with the accountants' file.
-
-## How it works
-
-Think of an employee with three bosses. Each boss gives orders without knowing about the others, and following one order can ruin the work for another. An employee with one boss doesn't have that problem.
-
-The two halves of the rule fit together:
-
-- **One thing** is one job, such as "check the limit" or "write the file". It doesn't mean one method.
-- **One reason to change** is one boss: the team that asks for changes to that job.
-
-| People often think it means | What it means |
-| --- | --- |
-| One thing means one method | One thing means one job, and a job can need many methods |
-| A reason to change is any edit | It is a team that asks for a change. Fixing a bug doesn't count |
-| Always split | Split what changes for different reasons, and **keep together** what changes for the same reason |
-
-So ask who would request a change to each part, and give each group its own class:
-
-```mermaid
-flowchart LR
-  finance["Finance"] -->|sets limits| policy["ExpensePolicy"]
-  accountants["Accountants"] -->|define the file| export["LedgerExport"]
-  hr["HR"] -->|words the message| notice["ApprovalNotice"]
-```
-
-### When to split a class
-
-Ask one question: **what would make me change this class?** Two unrelated answers mean two jobs. These are the signs:
-
-- **Two groups ask for changes to it.** This is the clearest sign.
-- **You need "and" to describe it, and each half has a different boss.** "Checks the limits for finance **and** writes the file for the accountants" is two classes.
-- **Its methods form separate groups.** Some use one set of properties, and the rest use another.
-
-If you don't see any of these yet, leave the class as it is. You can split it when the second reason appears.
-
-**To remember it:** one class, one boss.
+**Remember:** one class, one boss.
 
 ## Example
 
-The claim is now only data. Each of the other classes has one boss, named in its comment.
+```php title="Before: three jobs in one class"
+class Invoice
+{
+    public function total(): int { /* Pricing rules */ }
+    public function toHtml(): string { /* Page design */ }
+    public function save(): void { /* Database */ }
+}
+```
 
-```php title="expense-claim.php"
+After the split, each class has one job. Saving would move to its own class in the same way.
+
+```php title="After: invoice.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class ExpenseClaim
+final readonly class Invoice
 {
-    public function __construct(
-        public string $employee,
-        public int $cents,
-    ) {}
-}
+    /** @param list<int> $prices */
+    public function __construct(public string $customer, private array $prices) {}
 
-// Boss: finance.
-final readonly class ExpensePolicy
-{
-    public function __construct(private int $limitInCents) {}
-
-    public function allows(ExpenseClaim $claim): bool
+    public function total(): int
     {
-        return $claim->cents <= $this->limitInCents;
+        return array_sum($this->prices);
     }
 }
 
-// Boss: the accountants.
-final class LedgerExport
+final class InvoicePrinter
 {
-    public function line(ExpenseClaim $claim): string
+    public function toHtml(Invoice $invoice): string
     {
-        return "$claim->employee;$claim->cents";
+        return "<p>{$invoice->customer}: {$invoice->total()} EUR</p>";
     }
 }
 
-// Boss: HR.
-final class ApprovalNotice
-{
-    public function text(ExpenseClaim $claim): string
-    {
-        $amount = number_format($claim->cents / 100, 2);
+$invoice = new Invoice('Sara', [20, 30]);
 
-        return "Hi $claim->employee, your claim of $amount was approved.";
-    }
-}
-
-$claim = new ExpenseClaim('Noor', 4550);
-$policy = new ExpensePolicy(limitInCents: 20000);
-
-if ($policy->allows($claim)) {
-    echo (new LedgerExport())->line($claim), "\n";
-    echo (new ApprovalNotice())->text($claim), "\n";
-}
+echo (new InvoicePrinter())->toHtml($invoice), "\n";
 ```
 
 ```text title="Output"
-Noor;4550
-Hi Noor, your claim of 45.50 was approved.
+<p>Sara: 50 EUR</p>
 ```
 
-The accountants can now change their format, and only `LedgerExport` changes. The message to employees is safe.
+A new page design changes only `InvoicePrinter`. The pricing rules stay untouched.
 
-Something still has to call the classes in order. Here it is the `if` at the end. In an app it is often a small service, and running the steps in order is its one responsibility.
+## When to use
 
-## Trade-offs
+- Different people ask for changes to the same class.
+- A change to one feature often breaks another one in the same class.
+- A class is hard to name, or its rules are hard to test without a database.
 
-- A change for one group is much less likely to break another, and you can test each part alone. The classes still share `ExpenseClaim`, so change that one with care.
-- You get more classes, so following one feature means opening more files.
-- Similar code may appear twice. That is fine when different groups decide on each copy.
+## When not to use
 
-## Common mistakes
+- The parts always change together. Splitting them only spreads one job over many files.
+- The class is small and has only one reason to change so far. Split it when a second one appears.
+- You would end up with classes that only pass calls to each other.
 
-- **Making every class tiny.** If five classes always change together, they were one responsibility. You have spread it out.
-- **Merging code because it looks the same.** Share a method only if every group that uses it would always want the same change.
-- **Choosing vague names.** `ExpenseManager` and `ExpenseHelper` don't say whom they serve, so any code seems to fit there.
-- **Letting the service that calls the steps grow rules.** Once it holds limits and wording, the old class is back under a new name.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| A change affects less code | More classes and files |
+| Small classes are easier to test and name | You must open several files to follow one feature |
+| Fewer conflicts between teams | "One job" is a judgement, and people may disagree |
 
 ## Quick recall
 
-<Recall q="What does one reason to change mean?">
+<Recall q="What does the Single Responsibility Principle say?">
 
-One group of people who ask for changes. If finance and HR can both ask for a change to a class, it has two responsibilities.
-
-</Recall>
-
-<Recall q="Does a class with ten methods break the principle?">
-
-Not by itself. If all ten change for the same reason, they belong together.
+A class should have only one reason to change. In other words, it should do one job.
 
 </Recall>
 
-<Recall q="Two classes contain the same formatting code. When should you leave it?">
+<Recall q="What counts as a reason to change?">
 
-When different groups decide on each format. A shared method would let a change for one group break the other.
+A person or team who asks for changes to one job of the class, such as finance for the pricing rules.
 
 </Recall>
 
-<Recall q="How can a service that calls three classes have one responsibility?">
+<Recall q="Does single responsibility mean one method per class?">
 
-Its responsibility is the order of the steps. It changes when the process changes, not when a rule inside a step does.
+No. It means one job, and a job can need many methods.
+
+</Recall>
+
+<Recall q="What is the risk of applying it too much?">
+
+Many tiny classes that always change together. The code becomes harder to follow, and nothing is gained.
 
 </Recall>

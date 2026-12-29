@@ -1,6 +1,6 @@
 ---
 title: Traits
-description: A set of methods and properties that you can add to several classes that aren't related.
+description: A trait is a set of methods and properties that you can reuse in several classes without inheritance.
 icon: Puzzle
 level: intermediate
 related:
@@ -9,24 +9,23 @@ related:
   - /oop/relationships/composition-over-inheritance
 ---
 
-## In one line
+## Definition
 
-A trait is a reusable piece of a class, which you add to other classes with `use`.
+A **trait** is a set of methods and properties that you can reuse in several classes without inheritance.
 
-## Why it matters
+**Think of it as** a sheet of identical stickers. You can put the same sticker on a laptop, a bottle and a notebook, even though they aren't related.
 
-An invoice and a user profile both keep a list of what happened to them. They aren't the same kind of thing, so a common parent makes no sense. Copying the code into both means fixing every bug twice.
+## Key points
 
-A trait lets both classes share the code without being related.
+- **Add a trait with `use` inside the class.** It works much as if you had written the code there.
+- **A class can use many traits**, but it can extend only one parent class.
+- **You can't create a trait with `new`**, and it isn't a type for parameters.
+- **If names clash**, the class's own method wins over the trait's method. The trait's method wins over an inherited one.
 
-## How it works
-
-- `trait KeepsHistory` looks like a class, but you can't create it with `new`.
-- `use KeepsHistory;` inside a class adds the trait's methods and properties, as if you had written them there.
-- `$this` in the trait is the object of the class that uses it.
-- If the class declares a method with the same name, the class's version wins. A trait's method wins over an inherited one.
-
-A trait isn't a type. A parameter written as `KeepsHistory $item` never accepts your objects. If other code needs a type, add an [interface](/oop/building-blocks/interfaces) as well.
+| | Trait | Abstract class | Interface |
+| --- | --- | --- | --- |
+| **Gives you** | Code to reuse | Code and a common parent | A contract only |
+| **For related classes only?** | No | Yes | No |
 
 ## Example
 
@@ -35,91 +34,91 @@ A trait isn't a type. A parameter written as `KeepsHistory $item` never accepts 
 
 declare(strict_types=1);
 
-trait KeepsHistory
+trait HasHistory
 {
     private array $history = [];
+
+    public function record(string $event): void
+    {
+        $this->history[] = $event;
+    }
 
     public function history(): string
     {
         return implode(', ', $this->history);
     }
-
-    private function record(string $event): void
-    {
-        $this->history[] = $event;
-    }
 }
 
-class Invoice
+class Order
 {
-    use KeepsHistory;
-
-    public function send(): void
-    {
-        $this->record('sent');
-    }
-
-    public function pay(): void
-    {
-        $this->record('paid');
-    }
+    use HasHistory;
 }
 
-class UserProfile
+class User
 {
-    use KeepsHistory;
-
-    public function rename(string $name): void
-    {
-        $this->record("renamed to {$name}");
-    }
+    use HasHistory;
 }
 
-$invoice = new Invoice();
-$invoice->send();
-$invoice->pay();
+$order = new Order();
+$order->record('paid');
+$order->record('shipped');
 
-$profile = new UserProfile();
-$profile->rename('Lina');
+$user = new User();
+$user->record('registered');
 
-echo 'Invoice: ', $invoice->history(), "\n";
-echo 'Profile: ', $profile->history(), "\n";
+echo 'Order: ', $order->history(), "\n";
+echo 'User: ', $user->history(), "\n";
 ```
 
 ```text title="Output"
-Invoice: sent, paid
-Profile: renamed to Lina
+Order: paid, shipped
+User: registered
 ```
 
-Each object has its own history. The classes share only the code.
+`Order` and `User` aren't related, but they share the same code. Each object still has its own history.
 
-## Trade-offs
+## When to use
 
-- Traits remove duplicate code between unrelated classes.
-- They hide where a method comes from. With five traits, a reader has to open six files.
-- You can't swap a trait for another at run time or in a test. If the shared code is a job of its own, such as sending email, put it in a separate class and pass in an object.
+- Unrelated classes need the same small piece of code.
+- The class already has a parent, so it can't extend another one.
+- The shared code needs direct access to the object through `$this`.
 
-## Common mistakes
+## When not to use
 
-- **Splitting a big class into traits.** The class is still as big. The code is only spread over more files.
-- **Relying on things the trait doesn't declare.** If a trait calls `$this->email()`, it breaks in a class without that method. Declare `email()` as an abstract method in the trait, and PHP will demand it.
+- Other code needs a type to ask for. Use an [interface](/oop/building-blocks/interfaces), alone or together with the trait.
+- The shared code is a job of its own, such as sending email. Put it in a separate class and pass in an object.
+- You only want to split a big class into files. The class is still too big.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Removes duplicate code | Hides where a method comes from |
+| Works for unrelated classes | Can't be swapped at run time |
+| A class can use many traits | Two traits with the same method name conflict, and you must resolve it |
 
 ## Quick recall
 
-<Recall q="When is a trait a better fit than a parent class?">
+<Recall q="What is a trait?">
 
-When unrelated classes need the same code. A parent says that the child is a kind of the parent, and a trait doesn't.
-
-</Recall>
-
-<Recall q="A function should accept every object that keeps a history. Can the trait be the parameter type?">
-
-No, a trait isn't a type. Write an interface, and let the classes implement it.
+A set of methods and properties that you can reuse in several classes without inheritance.
 
 </Recall>
 
-<Recall q="A class and its trait both define history(). Which one runs?">
+<Recall q="What is the difference between a trait and an interface?">
 
-The one in the class.
+A trait gives a class working code, but it isn't a type. An interface is a type, but it gives no method code.
+
+</Recall>
+
+<Recall q="When is a trait better than an abstract class?">
+
+When the classes aren't related, or when they already have another parent.
+
+</Recall>
+
+<Recall q="A class and its trait have the same method. Which one runs?">
+
+The one written in the class.
 
 </Recall>

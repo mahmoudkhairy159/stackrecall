@@ -1,6 +1,6 @@
 ---
 title: Dependency Injection
-description: Pass an object the things it needs from outside, so it doesn't create or look them up itself.
+description: Giving an object the things it needs from outside, instead of letting it create them itself.
 icon: Syringe
 level: beginner
 related:
@@ -9,167 +9,126 @@ related:
   - /laravel/core/service-container
 ---
 
-## In one line
+## Definition
 
-Don't create what you need inside the class. Ask for it in the constructor.
+**Dependency injection (DI)** means giving an object the things it needs from outside, instead of letting it create them itself. A **dependency** is any object that a class needs to do its job.
 
-## Why it matters
+**Think of it as** a lamp with a plug. The lamp doesn't make its own power. You plug it into any socket that fits.
 
-A **dependency** is an object that a class needs to do its job. This `SignUp` class needs a mailer, and creates it itself:
+## Key points
 
-```php title="Without injection"
-final class SignUp
+- **Constructor injection** passes the dependency to the constructor. It is the usual choice.
+- **Method injection** passes it to the one method that needs it.
+
+| Name | What it is | In short |
+| --- | --- | --- |
+| **Dependency injection** | A technique | Pass the object in |
+| **Service container** | A tool | Creates objects and injects them for you |
+| **Dependency inversion** | A [SOLID principle](/solid/dependency-inversion) | Depend on abstractions, not on details |
+
+**Remember:** DI works without a container. A container, such as [the one in Laravel](/laravel/core/service-container), only does the injecting for you.
+
+## Example
+
+```php title="Before: the class creates its dependency"
+class SignUp
 {
     public function register(string $email): void
     {
-        $mailer = new SmtpMailer(); // Always this mailer.
-        $mailer->send($email, 'Welcome!');
+        (new SmtpMailer())->send($email); // Always this mailer.
     }
 }
 ```
 
-That causes three problems:
-
-- **You can't test it safely.** Every test sends a real email.
-- **You can't swap it.** To use another mailer, you must edit `SignUp`.
-- **It is hidden.** From outside, nothing shows that `SignUp` sends email.
-
-## How it works
-
-Think of a lamp with a plug. The lamp needs power but doesn't contain a power station. It has a plug, and you choose the socket.
-
-The constructor is the plug:
-
-```php title="With injection"
-final readonly class SignUp
-{
-    public function __construct(private Mailer $mailer) {}
-}
-```
-
-Whoever creates `SignUp` now chooses the mailer. That is all dependency injection is: **passing the object in**.
-
-There are two common ways to do it:
-
-- **Constructor injection:** the whole class needs the object. This is the default.
-- **Method injection:** only one method needs it, so you pass it to that method.
-
-### When to use it
-
-| The class needs... | What to do | Why |
-| --- | --- | --- |
-| A mailer, database, payment service or clock | Inject it | It reaches outside your code, and a test needs to replace it |
-| Another service with its own logic | Inject it | You may want to swap it or test it separately |
-| A simple value, such as a date or an order line | Create it with `new`, or pass it as a normal argument | It is only data, so a test needs no fake version |
-
-### Three names that sound alike
-
-| Name | What it is | In short |
-| --- | --- | --- |
-| Dependency **injection** | A technique | Pass the object in |
-| [Dependency **inversion**](/solid/dependency-inversion) | A principle | Depend on an interface that fits your needs, not on a technical detail |
-| IoC **container** | A tool | Creates the objects and passes them in for you |
-
-You can use injection without the other two. In Laravel, the tool is the [service container](/laravel/core/service-container).
-
-**To remember it:** if you see `new` for a service inside a class, ask whether it should come through the constructor.
-
-## Example
-
-The live app would pass in an `SmtpMailer`. A test passes in a fake one that only remembers what it was asked to send.
-
-```php title="sign-up.php"
+```php title="After: the dependency is injected"
 <?php
 
 declare(strict_types=1);
 
 interface Mailer
 {
-    public function send(string $to, string $message): void;
+    public function send(string $to): void;
 }
 
-// For the live app. A real one would contact a mail server.
-final class SmtpMailer implements Mailer
+class SmtpMailer implements Mailer
 {
-    public function send(string $to, string $message): void
+    public function send(string $to): void
     {
-        echo "Sending to $to: $message\n";
+        echo "Real email to $to\n";
     }
 }
 
-// For tests. It sends nothing.
-final class FakeMailer implements Mailer
+class FakeMailer implements Mailer
 {
-    /** @var list<string> */
-    public array $sentTo = [];
-
-    public function send(string $to, string $message): void
+    public function send(string $to): void
     {
-        $this->sentTo[] = $to;
+        echo "Fake email to $to\n";
     }
 }
 
-final readonly class SignUp
+class SignUp
 {
     public function __construct(private Mailer $mailer) {}
 
     public function register(string $email): void
     {
-        $this->mailer->send($email, 'Welcome!');
+        $this->mailer->send($email);
     }
 }
 
-// Live app
-$signUp = new SignUp(new SmtpMailer());
-$signUp->register('mina@example.com');
-
-// Test
-$fake = new FakeMailer();
-$signUp = new SignUp($fake);
-$signUp->register('test@example.com');
-echo 'Fake mailer remembers: ', implode(', ', $fake->sentTo), "\n";
+(new SignUp(new SmtpMailer()))->register('mona@example.com');
+(new SignUp(new FakeMailer()))->register('test@example.com');
 ```
 
 ```text title="Output"
-Sending to mina@example.com: Welcome!
-Fake mailer remembers: test@example.com
+Real email to mona@example.com
+Fake email to test@example.com
 ```
 
-`SignUp` is the same in both cases. Only the object passed to it changed.
+`SignUp` is the same in both cases. The code that creates it chooses the mailer, so a test sends no real email.
 
-## Trade-offs
+## When to use
 
-- You can see what a class needs by reading its constructor, and replace any of it in a test.
-- Whoever creates the object must supply everything. Do that in one place, near the start of the program, or let a container do it.
+- The class uses something outside your code, such as a database, mailer or payment service.
+- You want to replace the dependency in a test.
+- There may be more than one version of the dependency.
 
-## Common mistakes
+## When not to use
 
-- **Injecting the container itself.** The class can then fetch anything, so its real needs are hidden again. This is called a service locator.
-- **Adding an interface for every class.** You can inject a concrete class too. Add an interface when you need a second version, such as a fake, or want to hide a technical detail.
-- **Ignoring a long constructor.** Eight dependencies usually mean that the class does too much.
+- The object is only data, such as a date or an order line. Create it with `new`.
+- It is a small helper that belongs to the class and never needs replacing.
+- Don't inject the whole container. That hides what the class really needs.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Easy to test with a fake object | Someone must create and pass every object |
+| Easy to swap one version for another | More code to set up |
+| The constructor shows what the class needs | With a container, it can be harder to see where an object comes from |
 
 ## Quick recall
 
-<Recall q="What is dependency injection, in a few words?">
+<Recall q="What is dependency injection?">
 
-Passing an object what it needs, instead of letting it create that itself.
-
-</Recall>
-
-<Recall q="Which three problems does new SmtpMailer() inside SignUp cause?">
-
-Tests send real email, you can't swap the mailer without editing the class, and nothing outside shows that the class sends email.
+Giving an object the things it needs from outside, instead of letting it create them itself.
 
 </Recall>
 
-<Recall q="How do injection, inversion and a container differ?">
+<Recall q="What is the difference between dependency injection and a service container?">
 
-Injection is a technique: pass the object in. Inversion is a principle: depend on an interface that fits your needs. A container is a tool that creates and passes in the objects for you.
+Dependency injection is a technique: pass the object in. A service container is a tool that creates the objects and passes them in for you.
 
 </Recall>
 
-<Recall q="Should you inject a date or an order line?">
+<Recall q="Why does dependency injection make testing easier?">
 
-Usually not. They are simple values with nothing to swap, so create them with `new`. The clock that tells you the current time is different: inject that, so a test can choose the time.
+A test can pass in a fake object instead of the real database, mailer or payment service.
+
+</Recall>
+
+<Recall q="When is dependency injection unnecessary?">
+
+For simple data objects and small helpers that never need to be replaced.
 
 </Recall>

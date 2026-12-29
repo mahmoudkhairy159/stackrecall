@@ -1,6 +1,6 @@
 {
   "title": "Components",
-  "description": "The parts that make up a page.",
+  "description": "The building blocks of a page: components, templates, signals, directives and pipes.",
   "pages": [
     "components",
     "templates-and-control-flow",

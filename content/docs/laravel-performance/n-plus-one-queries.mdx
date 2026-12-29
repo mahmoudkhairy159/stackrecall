@@ -1,6 +1,6 @@
 ---
 title: N+1 queries
-description: Spot a query that repeats once per course and load all the instructors in one extra query.
+description: The N+1 problem is one query for a list, then one more query for every item in it.
 icon: Repeat
 level: beginner
 related:
@@ -9,123 +9,97 @@ related:
   - /databases/performance/query-optimization
 ---
 
-## In one line
+## Definition
 
-**N+1** means one query gets a list of N items, then a loop runs another query for each item.
+The **N+1 query problem** happens when the app runs one query to get a list, then one more query for each of the N items in it. **Eager loading** fixes it by loading the related data for all items together.
 
-## Why it matters
+**Think of it as** driving to the shop 20 times for 20 items, instead of taking one list.
 
-Lina opens a catalog of 20 courses. Each card needs the name of the instructor. The page loads quickly with two test courses, but the number of database calls grows with every card.
+## Key points
 
-```php title="Lazy loading"
-$courses = Course::where('status', 'published')->orderBy('id')->limit(20)->get();
-
-foreach ($courses as $course) {
-    echo $course->instructor->name;
-}
-```
-
-Assume each course has an instructor, the relation hasn't been loaded and automatic eager loading is off. The first read of `$course->instructor` runs a query **on that course object**. Two courses taught by Maya can each look her up separately.
-
-## How it works
-
-### Count the trips
-
-| Courses shown | Lazy loading | Eager loading |
+| Posts shown | Lazy loading | Eager loading |
 | --- | --- | --- |
-| 2 | 1 + 2 = 3 | 1 + 1 = 2 |
-| 20 | 1 + 20 = 21 | 1 + 1 = 2 |
-| 100 | 1 + 100 = 101 | 1 + 1 = 2 |
+| 20 | 1 + 20 = 21 queries | 2 queries |
+| 100 | 1 + 100 = 101 queries | 2 queries |
 
-With **eager loading**, `with('instructor')` tells Eloquent to collect the instructor IDs from the courses, fetch all those users together and match them back to their courses.
+- **Lazy loading** gets a relationship when you first read it. It's Eloquent's default.
+- **`with()`** loads a relationship together with the list.
+- **`loadMissing()`** loads it later, for models you already have.
+- **`withCount()`** gets only the number of related rows.
 
-For three courses taught by users 7, 7 and 9, the two queries look like this.
-
-```sql
-SELECT * FROM courses WHERE status = 'published' ORDER BY id LIMIT 3;
-SELECT * FROM users WHERE id IN (7, 9);
-```
-
-### Choose the right method
-
-- **Before fetching courses**, request the relation with `with('instructor')`.
-- **After fetching courses**, call `$courses->loadMissing('instructor')` on the collection to fill the gaps.
-- **When you only need a number**, use `withCount('lessons')`. It adds a count to each course without loading every lesson.
+**Remember:** a query inside a loop is the warning sign.
 
 ## Example
 
-The catalog now needs a course title, an instructor name and a lesson count. The `instructor()` [relationship](/laravel/eloquent/relationships) belongs to a user through `instructor_id`.
+A blog page shows 20 posts with their authors.
 
-```php title="app/Http/Controllers/CourseCatalogController.php"
-<?php
+```php title="Bad: 21 queries"
+$posts = Post::latest()->limit(20)->get();
 
-namespace App\Http\Controllers;
-
-use App\Models\Course;
-use Illuminate\View\View;
-
-class CourseCatalogController extends Controller
-{
-    public function index(): View
-    {
-        $courses = Course::query()
-            ->where('status', 'published')
-            ->with('instructor')
-            ->withCount('lessons')
-            ->orderBy('id')
-            ->paginate(20);
-
-        return view('courses.index', ['courses' => $courses]);
-    }
+foreach ($posts as $post) {
+    echo $post->user->name; // One query per post
 }
 ```
 
-```blade title="resources/views/courses/index.blade.php"
-@foreach ($courses as $course)
-    <p>{{ $course->title }} · {{ $course->instructor->name }} · {{ $course->lessons_count }} lessons</p>
-@endforeach
+```php title="Good: 2 queries"
+$posts = Post::with('user')->latest()->limit(20)->get();
 
-{{ $courses->links() }}
+foreach ($posts as $post) {
+    echo $post->user->name; // Already loaded
+}
 ```
 
-For a populated page, expect **three queries** in this example. One counts all matching courses for pagination, one fetches this page with lesson counts, and one loads its instructors. The loop needs no further queries. A card might read **SQL Basics · Maya · 3 lessons**.
+To catch the problem early, make Laravel throw an exception outside production.
 
-If a page actually displays every lesson, add `with('lessons')`. A separate relationship usually adds another query. For a nested path such as `with('lessons.course')`, budget for each level.
-
-## Common mistakes
-
-- **Counting inside the loop.** `$course->lessons()->count()` runs a fresh query. Read `$course->lessons_count` after `withCount`, or use `$course->lessons->count()` when the collection is already loaded.
-- **Checking only the controller.** Views, accessors and [API resources](/laravel/eloquent/api-resources) can trigger lazy loads too.
-- **Loading every relation just in case.** Inspect the fields the page displays. Unused relations still take memory.
-
-To catch accidental lazy loads during development, add this line in `AppServiceProvider::boot()`. It helps expose missing eager loads on lists. Explicit method calls that run new queries still need review.
-
-```php
-\Illuminate\Database\Eloquent\Model::preventLazyLoading(! $this->app->isProduction());
+```php title="AppServiceProvider"
+// Inside boot()
+Model::preventLazyLoading(! $this->app->isProduction());
 ```
+
+Only `with('user')` changed in the query. The page shows the same names with 19 fewer queries.
+
+## When to use
+
+Use eager loading when:
+
+- You show a list and read a relationship of each item.
+- An API returns items with their related data.
+
+## When not to use
+
+- You have one model and may not need the relationship. Lazy loading is fine.
+- The page never shows the related data. Loading it wastes memory.
+- You only need a number. `withCount()` is lighter than loading every related row.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Eager loading** | Few queries, even for long lists | Wastes memory if you don't use the data |
+| **Lazy loading** | Loads only what you read | Causes N+1 queries in loops |
 
 ## Quick recall
 
-<Recall q="Twenty courses have the same instructor. Can the lazy loop still run 21 queries?">
+<Recall q="What is the N+1 query problem?">
 
-Yes. Each course object can load its own instructor. Eager loading collects the repeated ID and fetches Maya once.
-
-</Recall>
-
-<Recall q="Why did the worked example make three queries when the table says two?">
-
-The table counts the list and its instructors. `paginate` adds a query for the total number of matching courses.
+One query gets a list, then one more query runs for each item in it.
 
 </Recall>
 
-<Recall q="The view displays only a lesson count. Which data should you request?">
+<Recall q="How do you fix N+1 queries in Laravel?">
 
-Use `withCount('lessons')` and read `lessons_count`. The course query includes the count.
+Eager load the relationship with `with()`. Use `withCount()` if you only need the number of related rows.
 
 </Recall>
 
-<Recall q="You eager loaded lessons, but the loop still queries them. What do you check first?">
+<Recall q="What is the difference between lazy and eager loading?">
 
-Look for `lessons()` followed by a query operation. The property `lessons` reads the collection you already loaded.
+Lazy loading gets a relationship when you first read it. Eager loading gets it for all models together, before you use it.
+
+</Recall>
+
+<Recall q="How can Laravel help you find N+1 queries?">
+
+`Model::preventLazyLoading()` throws an exception when a relationship is lazy loaded on models from a list.
 
 </Recall>

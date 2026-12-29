@@ -1,6 +1,6 @@
 ---
 title: Covariance and Contravariance
-description: When you override a method, its return type may become more specific and its parameter types may become more general.
+description: Covariance lets a child method return a more specific type, and contravariance lets it accept a more general parameter type.
 icon: ArrowUpDown
 level: advanced
 related:
@@ -9,69 +9,32 @@ related:
   - /oop/building-blocks/interfaces
 ---
 
-## In one line
+## Definition
 
-When a child overrides a method, it may **return** something more specific and **accept** something more general.
+**Covariance** lets a child class's method return a **more specific** type than the parent's method.
 
-## Why it matters
+**Contravariance** lets a child class's method accept a **more general** parameter type than the parent's method.
 
-A `Shelter` takes in any animal. You write a `CatShelter` that takes in only cats:
+**Think of it as** a new vet who replaces the old one. The old vet treated cats. The new one may treat all animals, but may not refuse cats.
 
-```php title="PHP refuses this"
-interface Shelter
-{
-    public function admit(Animal $animal): void;
-}
-
-class CatShelter implements Shelter
-{
-    public function admit(Cat $animal): void {} // Fatal error
-}
-```
-
-PHP stops with this error:
-
-`Declaration of CatShelter::admit(Cat $animal): void must be compatible with Shelter::admit(Animal $animal): void`
-
-Why so strict? Other code only knows that it has a `Shelter`, so it may bring a dog. The interface promised that any animal is welcome, and `CatShelter` would break that promise.
-
-## How it works
-
-The long names describe two simple rules. Think of a new vet who replaces the old one:
-
-- **Accept the same or more.** The old vet treated cats. The new one treats all animals. Cat owners are still happy.
-- **Give back the same or better.** You were promised "an animal" to adopt. You get a cat, which is an animal. You are still happy.
-
-The other way round, someone is disappointed: a vet who now treats only kittens, or a shelter that hands you "something" that may not be an animal.
+## Key points
 
 | | Covariance | Contravariance |
 | --- | --- | --- |
 | Applies to | Return types | Parameter types |
-| A child may be | More **specific** | More **general** |
-| The parent has | `: Animal` | `Cat $patient` |
-| Allowed in the child | `: Cat` | `Animal $patient` |
-| Not allowed | `: object` | `Kitten $patient` |
+| The child may be | More specific | More general |
+| Parent | `: Animal` | `Cat $patient` |
+| Child, allowed | `: Cat` | `Animal $patient` |
+| Child, fatal error | `: object` | `Kitten $patient` |
 
-The names tell you the direction. A child class is more specific than its parent.
+- **Why these rules exist:** code that works with the parent must also work with the child.
+- **`null` follows them too.** A child may change the return type `?Cat` to `Cat`, or the parameter `Cat` to `?Cat`.
 
-- **Co** means "together". The return type moves the same way as the class, to more specific.
-- **Contra** means "against". The parameter type moves the opposite way, to more general.
-
-`null` follows the same rules. A child may change the return type `?Cat` to `Cat`, because it gives a stronger promise. It may change the parameter `Cat` to `?Cat`, because it accepts more.
-
-### When to use each
-
-- **Covariant return type:** the child always returns one specific class, and callers want to use that class's methods. This is the one you will use most.
-- **Contravariant parameter:** the child can handle more than the parent asks for. This is rare.
-- **Neither:** the types are the same in parent and child. That is the normal case.
-
-**To remember it:** accept more, return better.
+**Remember:** accept more, return better.
 
 ## Example
 
-`CatShelter` returns something more specific than its interface asks for. `GeneralVet` accepts something more general. PHP allows both.
-
-```php title="shelter.php"
+```php title="variance.php"
 <?php
 
 declare(strict_types=1);
@@ -81,13 +44,7 @@ class Animal
     public function __construct(public readonly string $name) {}
 }
 
-final class Cat extends Animal
-{
-    public function purr(): string
-    {
-        return "{$this->name} purrs";
-    }
-}
+final class Cat extends Animal {}
 
 interface Shelter
 {
@@ -96,7 +53,7 @@ interface Shelter
 
 final class CatShelter implements Shelter
 {
-    // Covariant: Cat is more specific than Animal.
+    // Covariance: Cat is more specific than Animal.
     public function adopt(string $name): Cat
     {
         return new Cat($name);
@@ -110,7 +67,7 @@ interface CatVet
 
 final class GeneralVet implements CatVet
 {
-    // Contravariant: Animal is more general than Cat.
+    // Contravariance: Animal is more general than Cat.
     public function treat(Animal $patient): string
     {
         return "{$patient->name} is treated";
@@ -118,50 +75,57 @@ final class GeneralVet implements CatVet
 }
 
 $cat = (new CatShelter())->adopt('Misha');
-
-echo $cat->purr(), "\n";
+echo $cat::class, "\n";
 echo (new GeneralVet())->treat($cat), "\n";
 ```
 
 ```text title="Output"
-Misha purrs
+Cat
 Misha is treated
 ```
 
-`CatShelter::adopt()` promises a `Cat`, so you can call `purr()` without checking the type first.
+PHP accepts both classes, because each one still does everything its interface promises.
 
-## Trade-offs
+## When to use
 
-- A specific return type saves type checks and gives editors better information.
-- It helps only code that knows the concrete class. Code that holds a `Shelter` still sees an `Animal`.
+- **Covariance:** the child always returns one specific class, and callers want that class's methods. This is the common case.
+- **Contravariance:** the child can really handle more than the parent asks for. This is rare.
 
-## Common mistakes
+## When not to use
 
-- **Making a parameter more specific in a child.** If only cats make sense, the interface is too broad. Write a separate one, such as `CatVet`.
-- **Hiding the problem with `instanceof`.** If the child accepts `Animal` but throws for anything except a `Cat`, PHP is satisfied, but callers still break. See [Liskov Substitution](/solid/liskov-substitution).
+- The parent and child work with the same types. Keep the types equal.
+- You want a more specific parameter. PHP refuses it, so write a separate interface.
+- You would accept a wider type and then throw for most of it. Callers would still break.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Covariance** | Fewer type checks and better editor help | Helps only code that knows the child class |
+| **Contravariance** | The child works in more situations | Rarely needed, and harder to understand |
 
 ## Quick recall
 
-<Recall q="Which short phrase sums up both rules?">
+<Recall q="What is covariance?">
 
-Accept more, return better. Parameter types may become more general, and return types may become more specific.
-
-</Recall>
-
-<Recall q="Which one is covariance, and which is contravariance?">
-
-Covariance is about return types: they move the same way as the class, to more specific. Contravariance is about parameter types: they move the opposite way, to more general.
+A child class's method may return a more specific type than the parent's method.
 
 </Recall>
 
-<Recall q="Why may a child not make a parameter more specific?">
+<Recall q="What is contravariance?">
 
-A caller that only knows the parent may pass anything the parent accepts. The child would then get a value it can't handle.
+A child class's method may accept a more general parameter type than the parent's method.
 
 </Recall>
 
-<Recall q="A parent method returns ?User. May the child return User?">
+<Recall q="Why can't a child make a parameter type more specific?">
 
-Yes. Never returning `null` is a stronger promise, and code that handles `null` still works.
+Code that knows only the parent may pass anything the parent accepts. The child would then get a value it can't handle.
+
+</Recall>
+
+<Recall q="May a child change a return type from ?User to User?">
+
+Yes. Never returning `null` is a more specific promise, and callers that handle `null` still work.
 
 </Recall>

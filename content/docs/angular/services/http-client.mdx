@@ -1,6 +1,6 @@
 ---
 title: HTTP client
-description: Load data with httpResource, and send changes to the server with HttpClient.
+description: HttpClient is Angular's built-in service for sending HTTP requests to a server.
 icon: Globe
 level: intermediate
 related:
@@ -9,34 +9,29 @@ related:
   - /angular/components/signals
 ---
 
-## In one line
+## Definition
 
-Use `httpResource` to read data into signals, and `HttpClient` to create, update or delete it.
+**`HttpClient`** is Angular's built-in service for sending HTTP requests to a server. **`httpResource`** is built on it and loads data into signals.
 
-## Why it matters
+**Think of it as** a waiter. It carries your order to the kitchen and comes back with the food, or tells you there is a problem.
 
-A request is more than its result. You need to show that it is loading, handle an error, and drop an old response that arrives after a newer one. With plain `fetch` you write that in every component, and the page breaks where you forget.
+## Key points
 
-## How it works
+| Tool | Returns | Best for |
+| --- | --- | --- |
+| `httpResource` | Signals for the value, loading state and error | Reading data to show on a page |
+| `HttpClient` | An **Observable**, a stream you subscribe to | Creating, updating and deleting data |
 
-**`httpResource`** takes a function that returns a URL. It sends the request at once, and again whenever a signal read in that function changes. A request still in progress is cancelled. You get:
-
-- `value()`: the parsed JSON.
-- `isLoading()` and `error()`: the state of the request.
-- `hasValue()`: whether `value()` is safe to read.
-- `reload()`: send the same request again.
-
-**`HttpClient`** has `get`, `post`, `put`, `patch` and `delete`. Each returns an **Observable**, which sends nothing until you subscribe to it. Use it for changes, because `httpResource` may cancel a request, and you don't want half your saves cancelled.
-
-Both work without setup. Add `provideHttpClient()` to `app.config.ts` only to configure something, such as [interceptors](/angular/services/interceptors).
-
-The type in `httpResource<Note[]>` is a promise from you to TypeScript. Angular does not check that the server's response matches.
+- **An `HttpClient` request waits for you.** Nothing is sent until something subscribes.
+- **`httpResource` sends its request by itself.** It loads again when a signal in its URL changes, and cancels the old request.
+- **Check `hasValue()` before `value()`.** Reading the value after a failed request throws an error.
+- **Types are not checked at runtime.** `httpResource<Note[]>` doesn't check the server's answer.
 
 ## Example
 
 ```ts title="src/app/note-list.ts"
 import { HttpClient, httpResource } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject } from '@angular/core';
 
 interface Note {
   id: number;
@@ -46,68 +41,75 @@ interface Note {
 @Component({
   selector: 'app-note-list',
   template: `
-    <button type="button" (click)="archived.set(!archived())">Switch list</button>
-    <button type="button" (click)="add()">New note</button>
-
     @if (notes.hasValue()) {
-      <ul>
-        @for (note of notes.value(); track note.id) {
-          <li>{{ note.title }}</li>
-        }
-      </ul>
+      @for (note of notes.value(); track note.id) {
+        <p>{{ note.title }}</p>
+      }
     } @else if (notes.error()) {
       <p>Could not load the notes.</p>
     } @else {
       <p>Loading...</p>
     }
-
-    @if (saveFailed()) {
-      <p>Could not save the note.</p>
-    }
+    <button type="button" (click)="add()">New note</button>
   `,
 })
 export class NoteList {
   private readonly http = inject(HttpClient);
-
-  protected readonly archived = signal(false);
-  protected readonly saveFailed = signal(false);
-  protected readonly notes = httpResource<Note[]>(() => `/api/notes?archived=${this.archived()}`);
+  protected readonly notes = httpResource<Note[]>(() => '/api/notes');
 
   protected add(): void {
-    this.saveFailed.set(false);
     this.http.post<Note>('/api/notes', { title: 'Untitled' }).subscribe({
       next: () => this.notes.reload(),
-      error: () => this.saveFailed.set(true),
+      error: () => alert('Could not save the note.'),
     });
   }
 }
 ```
 
-Changing `archived` loads the other list. No code asks for it.
+`httpResource` reads the list and tracks its state. `HttpClient` saves a new note, then the list is loaded again.
 
-## Common mistakes
+## When to use
 
-- **Not subscribing to a `post`.** No request is sent and there is no error.
-- **Reading `value()` after a failure.** It throws. Check `hasValue()` first.
-- **Subscribing twice to the same Observable.** Each subscription sends its own request, so a `post` runs twice.
+- **`httpResource`:** a page shows data from the server.
+- **`HttpClient`:** you send a change, such as saving a form.
+- **`HttpClient` with [RxJS](/angular/services/rxjs):** you need to retry, delay or combine requests.
+
+## When not to use
+
+- Don't save data with `httpResource`. It may cancel a request in progress.
+- Don't use either for constant live updates. A WebSocket fits better.
+- Don't request values that never change. Put them in a constant.
+
+## Pros and cons
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| `httpResource` | Loading and error states included, reloads by itself | Only for reading |
+| `HttpClient` | Works for every kind of request, full control | You track loading and errors yourself |
 
 ## Quick recall
 
-<Recall q="You call http.delete(url) and the network tab shows nothing. Why?">
+<Recall q="What is HttpClient?">
 
-An `HttpClient` Observable only sends the request when something subscribes to it.
-
-</Recall>
-
-<Recall q="What makes an httpResource load again?">
-
-A change in a signal that its URL function reads, or a call to `reload()`.
+Angular's built-in service for sending HTTP requests to a server.
 
 </Recall>
 
-<Recall q="Why not save data with httpResource?">
+<Recall q="What is the difference between httpResource and HttpClient?">
 
-It cancels a request in progress when its inputs change, which could interrupt a save. It is meant for reading.
+`httpResource` reads data into signals and sends the request by itself. `HttpClient` returns an Observable and suits changes such as saving or deleting.
+
+</Recall>
+
+<Recall q="Why does an HttpClient request sometimes never get sent?">
+
+Nothing subscribed to it. The Observable sends the request only when something subscribes.
+
+</Recall>
+
+<Recall q="Why shouldn't you save data with httpResource?">
+
+It cancels a request in progress when its signals change, which could interrupt a save.
 
 </Recall>
 

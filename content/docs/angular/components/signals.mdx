@@ -1,6 +1,6 @@
 ---
 title: Signals
-description: A signal holds a value and tells Angular when it changes, so the page stays in step with your data.
+description: A signal is a wrapper around a value that tells Angular when the value changes.
 icon: Zap
 level: beginner
 related:
@@ -9,89 +9,99 @@ related:
   - /angular/services/rxjs
 ---
 
-## In one line
+## Definition
 
-A signal is a value in a wrapper. You read it by calling it, and whatever read it is updated when it changes.
+A **signal** is a wrapper around a value that notifies the code using it when the value changes. You read it by calling it, as in `count()`.
 
-## Why it matters
+**Think of it as** a cell in a spreadsheet. When you change one cell, every formula that uses it updates.
 
-Say a cart shows a subtotal, a delivery fee and a total. With plain fields, each change to the cart must recalculate all three. Forget one and the page shows a wrong price.
+## Key points
 
-With signals you describe how the total is derived, and Angular works out when to recalculate it.
+| Tool | What it does | In a spreadsheet |
+| --- | --- | --- |
+| **`signal()`** | Holds a value you can change | A cell you type in |
+| **`computed()`** | Calculates a read-only value from other signals | A formula |
+| **`effect()`** | Runs code when the signals it reads change | An alert that reacts to a change |
 
-## How it works
+- **To change a signal**, use `set()` for a new value or `update()` to work from the current one.
+- **`computed` remembers its result.** It calculates again only after a signal it read has changed.
+- **`effect` is for work outside your data**, such as saving to `localStorage`. It always runs at least once.
+- **Arrays and objects need a new copy.** Changing the old one in place is not noticed.
 
-- **`signal(value)`** creates a value you can change. Use `set()` to replace it and `update()` to work from the current one.
-- **`computed(() => ...)`** derives a read-only value from other signals. It remembers the result and recalculates only when a signal it read has changed.
-- **`effect(() => ...)`** runs code when the signals it reads change. Use it to reach outside Angular, for example to save to `localStorage`.
-
-Angular tracks reads for you. Any signal called inside a `computed`, an `effect` or a template becomes a dependency.
-
-A signal compares the old and new value with `Object.is`. For arrays and objects, this means you must pass a **new** one. Changing the existing one in place is not noticed.
+**Remember:** signal = store, computed = calculate, effect = act.
 
 ## Example
 
-Prices are in cents.
-
-```ts title="src/app/cart-summary.ts"
-import { Component, computed, signal } from '@angular/core';
-
-interface Line {
-  name: string;
-  price: number;
-}
+```ts title="src/app/counter.ts"
+import { Component, computed, effect, signal } from '@angular/core';
 
 @Component({
-  selector: 'app-cart-summary',
+  selector: 'app-counter',
   template: `
-    <button type="button" (click)="addMug()">Add mug</button>
-    <p>Items: {{ lines().length }}</p>
-    <p>Delivery: {{ delivery() }}</p>
-    <p>Total: {{ total() }}</p>
+    <p>Count: {{ count() }}</p>
+    <p>Double: {{ double() }}</p>
+    <button type="button" (click)="add()">Add</button>
   `,
 })
-export class CartSummary {
-  protected readonly lines = signal<Line[]>([]);
+export class Counter {
+  protected readonly count = signal(0);
+  protected readonly double = computed(() => this.count() * 2);
 
-  protected readonly subtotal = computed(() =>
-    this.lines().reduce((sum, line) => sum + line.price, 0),
-  );
-  protected readonly delivery = computed(() => (this.subtotal() >= 5000 ? 0 : 499));
-  protected readonly total = computed(() => this.subtotal() + this.delivery());
+  constructor() {
+    effect(() => console.log('Count is', this.count()));
+  }
 
-  protected addMug(): void {
-    this.lines.update((lines) => [...lines, { name: 'Mug', price: 1200 }]);
+  protected add(): void {
+    this.count.update((value) => value + 1);
   }
 }
 ```
 
-`addMug` only changes the list. The subtotal, delivery and total follow.
+`add()` changes only `count`. The template and `double` update, and the effect prints the new count.
 
-Signals hold a current value. For events over time, such as waiting for a pause in typing, [RxJS](/angular/services/rxjs) often fits better.
+## When to use
 
-## Common mistakes
+- **`signal`:** for data that changes and appears on the page.
+- **`computed`:** for any value you can calculate from other signals, such as a total.
+- **`effect`:** to send changes outside, such as to browser storage or a chart library.
 
-- **Changing an array in place.** `this.lines().push(line)` keeps the same array, so nothing updates. Use `update()` and return a new array.
-- **Forgetting the parentheses.** `if (this.loading)` is always true, because the signal itself is a function. Write `this.loading()`.
-- **Using `effect` to copy one signal into another.** Use `computed`. It is never out of date and can't cause a loop.
+## When not to use
+
+- The value never changes. A normal property is enough.
+- You work with events over time, such as waiting for a pause in typing. [RxJS](/angular/services/rxjs) often fits better.
+- **Don't use `effect` to copy one signal into another.** Use `computed`.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Angular knows which values changed | Forgetting the `()` gives you the signal, not its value |
+| Calculated values stay correct by themselves | Arrays and objects must be replaced, not edited |
+| Simpler than RxJS for current values | Fewer tools than RxJS for events over time |
 
 ## Quick recall
 
-<Recall q="How does a computed know when to recalculate?">
+<Recall q="What is a signal?">
 
-Angular records which signals it read last time. When one of them changes, the stored result is no longer valid, and the next read recalculates it.
-
-</Recall>
-
-<Recall q="You push an item into the array inside a signal and the page does not change. Why?">
-
-The array is the same object as before, so the signal sees no change. Return a new array from `update()`.
+A wrapper around a value that tells Angular when the value changes. You read it by calling it like a function.
 
 </Recall>
 
-<Recall q="When should you choose effect over computed?">
+<Recall q="What is the difference between signal, computed and effect?">
 
-When you need to act on something outside the signals, such as storage or a chart library. To derive a value, use `computed`.
+`signal` holds a value you can change. `computed` calculates a read-only value from other signals. `effect` runs code when signals change and doesn't produce a value.
+
+</Recall>
+
+<Recall q="When should you use effect instead of computed?">
+
+When you must do something outside your data, such as saving to storage. To calculate a value, use `computed`.
+
+</Recall>
+
+<Recall q="Why does pushing into an array inside a signal not update the page?">
+
+It is still the same array, so the signal sees no change. Set a new array instead.
 
 </Recall>
 

@@ -1,6 +1,6 @@
 ---
 title: Components
-description: A component is a class with a template that controls one part of the page.
+description: A component is a TypeScript class with an HTML template that controls one part of the page.
 icon: Component
 level: beginner
 related:
@@ -9,97 +9,108 @@ related:
   - /angular/components/signals
 ---
 
-## In one line
+## Definition
 
-A component joins a TypeScript class, an HTML template and its styles into one tag you can place on a page.
+A **component** is the basic building block of an Angular app. It joins a TypeScript class, an HTML template and CSS styles to control one part of the page.
 
-## Why it matters
+**Think of it as** a LEGO brick. Each brick is complete on its own, and you join many of them to build the whole page.
 
-A page written as one large template is hard to read, test or reuse. If the same card appears in three places, you copy the markup three times and fix each bug three times.
+## Key points
 
-Components let you build the page from small parts, each with one job.
+| Part | What it does |
+| --- | --- |
+| **`selector`** | The tag name you write in HTML, such as `app-user-card` |
+| **`template`** or **`templateUrl`** | The HTML it shows |
+| **`styles`** or **`styleUrl`** | The CSS, which applies only to this template by default |
+| **`imports`** | The components, directives and pipes its template uses |
 
-## How it works
+- **Components are standalone by default.** Each one imports what it needs. Older projects use `NgModule` for this.
+- **Component vs directive:** a component has its own template. A [directive](/angular/components/directives) has no template and adds behavior to an existing element.
 
-The `@Component` decorator tells Angular how to use the class:
-
-- **`selector`** is the tag name, such as `app-stock-badge`. The prefix avoids clashes with HTML tags and other libraries.
-- **`template`** or **`templateUrl`** is the HTML.
-- **`styles`** or **`styleUrl`** is the CSS. By default it only affects this component's template.
-- **`imports`** lists the components, directives and pipes that the template uses.
-
-Components are **standalone** by default. Each one imports what it needs, with no `NgModule` in between. You will still see modules in older projects.
-
-Angular creates the instance when its tag is rendered and destroys it when the tag is removed. To run cleanup at that point, inject `DestroyRef` and call `onDestroy()`.
+**Remember:** component = class + template + styles.
 
 ## Example
 
-A small component, and a parent that uses it twice:
+A small card, and a page that uses it twice.
 
-```ts title="src/app/stock-badge.ts"
+```ts title="src/app/user-card.ts"
 import { Component, input } from '@angular/core';
 
 @Component({
-  selector: 'app-stock-badge',
-  template: `<span class="badge">{{ quantity() }} in stock</span>`,
-  styles: `
-    .badge {
-      font-weight: 600;
-    }
-  `,
+  selector: 'app-user-card',
+  template: `<p class="name">{{ name() }}</p>`,
+  styles: `.name { font-weight: 600; }`,
 })
-export class StockBadge {
-  readonly quantity = input.required<number>();
+export class UserCard {
+  readonly name = input.required<string>();
 }
 ```
 
-```ts title="src/app/product-page.ts"
+```ts title="src/app/team-page.ts"
 import { Component } from '@angular/core';
-import { StockBadge } from './stock-badge';
+import { UserCard } from './user-card';
 
 @Component({
-  selector: 'app-product-page',
-  imports: [StockBadge],
+  selector: 'app-team-page',
+  imports: [UserCard],
   template: `
-    <h1>Desk lamp</h1>
-    <p>Black <app-stock-badge [quantity]="4" /></p>
-    <p>White <app-stock-badge [quantity]="11" /></p>
+    <h1>Our team</h1>
+    <app-user-card name="Sara" />
+    <app-user-card name="Omar" />
   `,
 })
-export class ProductPage {}
+export class TeamPage {}
 ```
 
-The `.badge` rule does not leak: another component can use the same class name with different styles.
+The page lists `UserCard` in `imports`, then uses its tag like normal HTML. Each tag creates a separate instance with its own data.
 
-Split a component when a part has its own state or appears in several places. Don't split every `<div>`. A short template in one file is easier to follow than five tiny components.
+## When to use
 
-## Common mistakes
+- A part of the page has its own data or behavior, such as a search box.
+- The same piece appears in several places.
+- You need a page to show at a URL.
 
-- **Forgetting `imports`.** The build fails with "'app-stock-badge' is not a known element". Add the component's class to the parent's `imports`.
-- **Putting HTTP calls and business rules in the class.** Move them to a service. The component should deal with what is on screen.
-- **Styling a child from its parent.** The parent's CSS does not reach into the child's template. Give the child an input instead.
+## When not to use
+
+- You only want to add behavior to an existing element. Use a directive.
+- You only want to format a value. Use a [pipe](/angular/components/pipes).
+- The code has nothing to show, such as API calls or business rules. Use a [service](/angular/services/dependency-injection).
+- The piece is a few simple tags used once. Leave them in the parent.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Reusable in many places | Too many tiny components are hard to follow |
+| Its styles don't affect other components by default | Sharing styles between components takes extra work |
+| Easy to test and change alone | Data must be passed between parent and child |
 
 ## Quick recall
 
-<Recall q="A parent template uses a component's tag and the build says it is not a known element. Why?">
+<Recall q="What is an Angular component?">
 
-The parent does not list that component in its `imports`.
-
-</Recall>
-
-<Recall q="Two components both define a .badge style. What happens?">
-
-Each style applies only to its own template, because Angular scopes component styles by default.
+A class with an HTML template and styles that controls one part of the page. It is the basic building block of an Angular app.
 
 </Recall>
 
-<Recall q="When is it worth extracting a new component?">
+<Recall q="What is the difference between a component and a directive?">
 
-When a part of the page has its own state or behaviour, or is used in more than one place.
+A component has its own template and creates a part of the page. A directive has no template and adds behavior to an existing element.
+
+</Recall>
+
+<Recall q="What is a standalone component?">
+
+A component that lists what it needs in its own `imports`, without an `NgModule`. This is the default.
+
+</Recall>
+
+<Recall q="When should you create a new component?">
+
+When a part of the page has its own data or behavior, or when it appears in several places.
 
 </Recall>
 
 ## Further reading
 
 - [Anatomy of a component](https://angular.dev/guide/components)
-- [Styling components](https://angular.dev/guide/components/styling)

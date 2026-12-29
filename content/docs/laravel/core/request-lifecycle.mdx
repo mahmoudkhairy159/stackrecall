@@ -1,6 +1,6 @@
 ---
 title: Request lifecycle
-description: Follow Lina's request from the web server to her course list and find the step that can stop it.
+description: The steps Laravel follows to turn an incoming HTTP request into a response.
 icon: ArrowRightLeft
 level: beginner
 related:
@@ -10,105 +10,90 @@ related:
   - /laravel/core/service-container
 ---
 
-## In one line
+## Definition
 
-The **request lifecycle** is the sequence of steps Laravel takes to turn an incoming HTTP request into a response.
+The **request lifecycle** is the series of steps Laravel follows to turn an incoming HTTP request into a response.
 
-## Why it matters
+**Think of it as** airport security. You pass the checks in order before you reach the gate, and any check can stop you.
 
-Lina opens **My courses**. Yesterday she saw SQL Basics. Today the browser sends her to the login page, and the code that loads her courses never runs.
+## Key points
 
-Where would you look first? Laravel can answer a request **before the controller action runs**. Here, the `auth` middleware noticed that Lina's session had expired.
+| Step | What happens |
+| --- | --- |
+| 1. **Entry point** | `public/index.php` receives the request and loads the app from `bootstrap/app.php` |
+| 2. **Startup** | Laravel loads configuration, then registers and boots the [service providers](/laravel/core/service-providers) |
+| 3. **Global middleware** | Checks that run for every request, such as maintenance mode |
+| 4. **Router** | Finds the route that matches the method and URL |
+| 5. **Route middleware** | Checks for that route, such as `auth` |
+| 6. **Controller** | Your code runs and returns a response |
+| 7. **Response** | It goes back through the middleware and out to the client |
 
-## How it works
+- **Middleware can answer early.** Then the controller never runs.
+- **The HTTP kernel** is the part of Laravel that runs this process.
 
-### Follow the request in
-
-```mermaid
-flowchart TD
-  entry["Start Laravel"] --> globalChecks["Global middleware"]
-  globalChecks --> match["Match a route"]
-  match --> checks["Route middleware"]
-  checks -->|Signed in| action["Load courses"]
-  checks -->|Guest| login["Redirect to login"]
-  action --> out["Return the response"]
-  login --> out
-```
-
-1. **Start Laravel.** For a typical PHP-FPM request, `public/index.php` loads Composer's autoloader and gets the application from `bootstrap/app.php`.
-2. **Prepare the application.** The HTTP kernel loads configuration. Laravel registers the startup [service providers](/laravel/core/service-providers), then calls their `boot()` methods.
-3. **Run global middleware.** A maintenance check can stop the request before Laravel looks for a route.
-4. **Match a [route](/laravel/core/routing).** Laravel uses the HTTP method and path. Here it finds `GET /my-courses`.
-5. **Run route middleware.** The `web` group starts the session. The `auth` check uses it to identify Lina.
-6. **Run the action.** If the checks pass, the route's function or controller method loads the courses.
-
-### Follow the response out
-
-The response passes back through the middleware that let the request through, in reverse order. A layer can now add a header or save the session. Laravel then sends the response to the client.
-
-**Memory tip.** A request goes in through the checks. The response comes back through them.
+**Remember:** index, providers, middleware, route, controller, response.
 
 ## Example
 
-Suppose the app has a named `login` route and a `courses()` [relationship](/laravel/eloquent/relationships) on the user. Lina is enrolled in SQL Basics. The [published scope](/laravel/eloquent/scopes-and-casts) keeps drafts off her list.
+This route shows a user their own orders.
 
 ```php title="routes/web.php"
-<?php
-
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
-
-Route::get('/my-courses', function (Request $request) {
-    $titles = $request->user()->courses()->published()->pluck('courses.title');
-
-    return response()->json(['courses' => $titles]);
+Route::get('/orders', function (Request $request) {
+    return $request->user()->orders()->latest()->get();
 })->middleware('auth');
 ```
 
-Try the same address in three situations. Assume the route matches and the app uses its default authentication responses.
+| Visitor | What happens |
+| --- | --- |
+| Signed in | Passes `auth`, the function runs and the orders are returned |
+| Guest in a browser | `auth` redirects to the login page and the function never runs |
 
-| Request | Result | Course query? |
-| --- | --- | --- |
-| Lina is signed in | 200 with her courses | Yes |
-| Guest browser asking for HTML | 302 to login | No |
-| Guest asking for JSON | 401 | No |
+The same URL gives different results because a step before the function can end the request.
 
-Lina's successful response contains just the course titles.
+## When to use
 
-```json title="Response"
-{"courses":["SQL Basics"]}
-```
+Knowing the lifecycle helps when:
 
-The last two requests reached the right route. Both stopped at the same middleware. The requested response format explains the different status codes.
+- Your controller doesn't run and you need to find what stopped the request.
+- You must decide where code belongs: provider, middleware or controller.
+- A page is slow and you want to know which step takes the time.
 
-## Common mistakes
+## When not to use
 
-- **Debugging the query first.** Check whether the action ran. A redirect to login gives you a reason to inspect the session.
-- **Putting a site-wide check on one route.** Route middleware runs only after a match. A request for an unknown path can still reach global middleware.
-- **Assuming startup repeats for every request.** With [Octane](/laravel-performance/octane), a worker keeps the application in memory and serves multiple requests.
+- **Don't change the entry point** (`public/index.php`) to add a feature. Use middleware or a provider.
+- **Don't look here first for a wrong query result.** If the controller ran, check the query.
+- **Don't expect the same steps for Artisan commands.** They have no route or HTTP middleware.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Every request follows the same clear order | Several steps run before your code |
+| Shared checks live in one place | A problem can hide in a step you don't see |
+| Many steps can be customized | Heavy work in a provider or global middleware slows many requests |
 
 ## Quick recall
 
-<Recall q="A guest gets a redirect from My courses. Did the function that reads the titles run?">
+<Recall q="What is the request lifecycle?">
 
-No. The `auth` middleware stopped the request before the route function ran.
-
-</Recall>
-
-<Recall q="An unknown path returns 404. Which middleware could have seen it?">
-
-Global middleware runs before route matching. The middleware on My courses needs a matching route.
+The series of steps Laravel follows to turn an HTTP request into a response.
 
 </Recall>
 
-<Recall q="Two middleware layers let the request through, first A and then B. Which gets the response first?">
+<Recall q="What are the main steps, in order?">
 
-B gets it first. Its response goes back to A, reversing the order of entry.
+Entry point, service providers, global middleware, router, route middleware, controller, then the response goes back out.
 
 </Recall>
 
-<Recall q="Why can a provider use another provider's binding during boot?">
+<Recall q="Can a request end before it reaches the controller?">
 
-Laravel registers the startup providers before it begins booting them, so their bindings are available.
+Yes. Middleware can return a response early, or the router can find no matching route and return 404.
+
+</Recall>
+
+<Recall q="What is the difference between global and route middleware?">
+
+Global middleware runs for every request, before a route is matched. Route middleware runs only for the matched route.
 
 </Recall>

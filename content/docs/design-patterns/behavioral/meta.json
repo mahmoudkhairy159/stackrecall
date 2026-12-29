@@ -1,4 +1,4 @@
 {
   "title": "Behavioral patterns",
-  "description": "Ways to divide work between objects and let them talk to each other."
+  "description": "Patterns for how objects share work and communicate with each other."
 }

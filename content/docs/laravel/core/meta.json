@@ -1,6 +1,6 @@
 {
   "title": "Core concepts",
-  "description": "Trace a request, see how Laravel builds a controller and check what a student submits.",
+  "description": "Learn how Laravel handles a request, creates objects and checks incoming data.",
   "pages": [
     "request-lifecycle",
     "service-container",

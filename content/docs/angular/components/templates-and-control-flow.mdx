@@ -1,6 +1,6 @@
 ---
 title: Templates and control flow
-description: Show data, react to events, and use @if, @for and @switch to decide what appears.
+description: A template is the HTML of a component, and control flow blocks decide which parts of it appear.
 icon: Braces
 level: beginner
 related:
@@ -9,44 +9,39 @@ related:
   - /angular/components/pipes
 ---
 
-## In one line
+## Definition
 
-A template is HTML plus bindings, which connect it to the class, and blocks such as `@if` and `@for`, which decide what is rendered.
+A **template** is the HTML of a component, with extra syntax that connects it to the class. **Control flow** blocks, such as `@if` and `@for`, decide what appears on the page.
 
-## Why it matters
+**Think of it as** a form letter. The text is fixed, the blanks are filled with your data, and some paragraphs are printed only for some people.
 
-Without a template language you would find elements and update them by hand every time data changes, and sooner or later miss one. In Angular you describe the page for any given state, and the framework updates it.
+## Key points
 
-## How it works
+**Bindings** connect the template to the class:
 
-There are three bindings to know:
+| Syntax | What it does |
+| --- | --- |
+| `{{ name() }}` | Shows a value as text |
+| `[disabled]="saving()"` | Sets a property of the element |
+| `(click)="save()"` | Runs code when an event happens |
 
-| Syntax | Meaning |
-|---|---|
-| `{{ name() }}` | Print a value as text |
-| `[disabled]="saving()"` | Set a property from a value |
-| `(click)="save()"` | Run code on an event |
+**Blocks** control what appears:
 
-Blocks control the structure:
+| Block | What it does |
+| --- | --- |
+| `@if` / `@else` | Shows one branch or the other |
+| `@for` | Repeats content for each item. `@empty` shows when there are none |
+| `@switch` | Picks one `@case` from several |
 
-- `@if`, `@else if` and `@else` render one branch. The others are not in the page at all.
-- `@for` repeats its content for each item. `@empty` shows when there are none.
-- `@switch` picks between several `@case` blocks.
+- **`@for` needs `track`.** It tells Angular which item is which, so it can reuse elements when the list changes. Use a unique ID.
+- **Older projects use `*ngIf` and `*ngFor`.** Use the blocks in new code.
 
-Every `@for` needs `track`, an expression that identifies each item. When the list changes, Angular uses it to match items to existing elements, so it can move an element instead of creating it again.
-
-Angular escapes text you print with `{{ }}`, so a user's `<script>` shows as plain text and does not run.
+**Remember:** square brackets send data in, round brackets send events out.
 
 ## Example
 
 ```ts title="src/app/task-list.ts"
 import { Component, signal } from '@angular/core';
-
-interface Task {
-  id: number;
-  title: string;
-  done: boolean;
-}
 
 @Component({
   selector: 'app-task-list',
@@ -54,60 +49,71 @@ interface Task {
     <ul>
       @for (task of tasks(); track task.id) {
         <li>
-          {{ $index + 1 }}. {{ task.title }}
+          {{ task.title }}
           @if (task.done) {
             <strong>Done</strong>
-          } @else {
-            <button type="button" (click)="finish(task.id)">Finish</button>
           }
         </li>
       } @empty {
         <li>Nothing to do.</li>
       }
     </ul>
+    <button type="button" (click)="tasks.set([])">Clear</button>
   `,
 })
 export class TaskList {
-  protected readonly tasks = signal<Task[]>([
-    { id: 1, title: 'Write the outline', done: true },
-    { id: 2, title: 'Record the demo', done: false },
+  protected readonly tasks = signal([
+    { id: 1, title: 'Write the report', done: true },
+    { id: 2, title: 'Send the email', done: false },
   ]);
-
-  protected finish(id: number): void {
-    this.tasks.update((tasks) =>
-      tasks.map((task) => (task.id === id ? { ...task, done: true } : task)),
-    );
-  }
 }
 ```
 
-`$index` is available in every `@for`, along with `$first`, `$last` and `$count`.
+The button empties the list, and the `@empty` message appears. You describe the page for each state, and Angular updates it.
 
-Older projects use `*ngIf` and `*ngFor` instead. Read them as `@if` and `@for`, and use the blocks in new code.
+## When to use
 
-## Common mistakes
+- **`@if`:** content depends on a condition, such as a loading or error message.
+- **`@for`:** you show a list.
+- **`@switch`:** one value has several possible results, such as an order status.
 
-- **`track $index` on a list that changes.** Remove the first row and every other row looks changed. Text typed into an input can end up beside the wrong item. Track a unique id.
-- **Heavy work in the template.** `{{ total(items()) }}` runs each time the template is checked. Put it in a `computed`.
-- **Hiding instead of removing.** Content in a false `@if` does not exist, so its state is lost. Use `[hidden]` when you need to keep it.
+## When not to use
+
+- **Don't use `@if`** when hidden content must keep its state. Use `[hidden]`, which only hides the element.
+- **Don't use `track $index`** when items can move, or be added or removed. Track a unique ID.
+- **Don't put heavy calculations in a template.** Use a `computed` [signal](/angular/components/signals).
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Angular updates the page for you | It is extra syntax to learn beyond HTML |
+| Text shown with `{{ }}` is escaped, so user HTML does not run | Too much logic makes a template hard to read and test |
+| Blocks need no import | `@if` destroys the state inside it when it becomes false |
 
 ## Quick recall
 
-<Recall q="What does track do in a @for block?">
+<Recall q="What is an Angular template?">
 
-It tells Angular which item is which, so it can reuse and move existing elements when the list changes.
-
-</Recall>
-
-<Recall q="What is the difference between a false @if and an element with [hidden] set to true?">
-
-The `@if` content is removed from the page and its state is gone. The hidden element is still there, only not visible.
+The HTML of a component, with bindings that connect it to the class and blocks that decide what appears.
 
 </Recall>
 
-<Recall q="When is it fine to track by $index?">
+<Recall q="What is the difference between square and round brackets in a template?">
 
-When the list never changes order and nothing is added or removed.
+Square brackets set a property from a value. Round brackets listen to an event.
+
+</Recall>
+
+<Recall q="Why does @for need track?">
+
+So Angular knows which item is which. It can then reuse and move elements instead of creating them again.
+
+</Recall>
+
+<Recall q="What is the difference between @if and [hidden]?">
+
+A false `@if` removes the content and its state from the page. `[hidden]` keeps the element but makes it invisible.
 
 </Recall>
 

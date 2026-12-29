@@ -1,6 +1,6 @@
 ---
 title: Selecting less data
-description: Build a course card with just the rows, columns and totals it displays, and keep the keys Eloquent needs.
+description: Selecting less data means asking the database only for the rows, columns and totals you need.
 icon: Scissors
 level: beginner
 related:
@@ -9,106 +9,88 @@ related:
   - /laravel/eloquent/collections
 ---
 
-## In one line
+## Definition
 
-Use **filters** to choose rows, **select** to choose columns and **aggregates** to calculate answers in the database.
+**Selecting less data** means asking the database only for the rows, columns and totals you need. Asking for more than you need is called **over-fetching**.
 
-## Why it matters
+**Think of it as** packing for a weekend. You take what you will use, not your whole wardrobe.
 
-Lina's catalog shows 20 course cards. Each displays a title, instructor and lesson count. Imagine each course has 50 lessons.
+## Key points
 
-```php
-$courses = Course::with(['instructor', 'lessons'])->limit(20)->get();
-```
-
-Eager loading prevents a query per course, but PHP now has **1,000 lesson objects** just to print 20 numbers. A page can use few queries and still run out of memory.
-
-## How it works
-
-### Decide what the screen needs
-
-| What the user sees | What to ask for |
+| You need | Use |
 | --- | --- |
-| Published courses | Filter on `status` before fetching rows. |
-| A title and a link | Select `title` and `id`. |
-| An instructor's name | Keep `instructor_id` and fetch the user's ID and name. |
-| Number of lessons | Use `withCount('lessons')`. |
-| Total teaching time | Use `withSum('lessons', 'minutes')`. |
-| Whether one course has lessons | Ask its relation with `exists()`. |
+| Some rows | `where()` before `get()` |
+| One page of rows | `paginate()` or `simplePaginate()` |
+| Some columns | `select()` |
+| One list of values | `pluck()` |
+| The number of related rows | `withCount()` |
+| A yes or no answer | `exists()` |
 
-The database may still examine many lesson rows. The saving is in what travels to PHP and becomes an object.
-
-### Choose how to move between pages
-
-- **Numbered pages** need a total. `paginate(20)` normally runs a count query.
-- **Previous and Next** can use `simplePaginate(20)`. It requests an extra row to tell whether another page exists.
-- **Long feeds** can use `cursorPaginate(20)` with a unique, stable ordering such as `id`. The cursor remembers a position in that order. See [pagination](/databases/performance/pagination).
+- **Filter in the database, not in PHP.** `Post::all()->where(...)` loads every post first.
+- **Keep the key columns.** Eloquent needs `id` and the foreign key to match related models.
+- **Call `select()` before `withCount()`.** Otherwise it removes the count.
 
 ## Example
 
-Keep the same course cards as in [N+1 queries](/laravel-performance/n-plus-one-queries). This time the design only calls for Previous and Next.
+A blog page shows each post's title, author and number of comments.
 
-```php title="Course catalog query"
-use App\Models\Course;
+```php title="Bad: loads everything"
+$posts = Post::with(['user', 'comments'])->get();
+```
 
-$courses = Course::query()
-    ->where('status', 'published')
-    ->select(['id', 'title', 'instructor_id'])
-    ->with('instructor:id,name')
-    ->withCount('lessons')
-    ->orderBy('id')
+```php title="Good: loads what the page shows"
+$posts = Post::query()
+    ->select(['id', 'title', 'user_id'])
+    ->with('user:id,name')
+    ->withCount('comments')
+    ->latest('id')
     ->simplePaginate(20);
 ```
 
-A course with three lessons gives the view these values.
+The second version loads one page of posts, no comment models and no long article text. Read the count with `$post->comments_count`.
 
-```text title="One course card"
-id                 10
-title              SQL Basics
-instructor_id      7
-instructor.name    Maya
-lessons_count      3
-```
+## When to use
 
-Eloquent matches **course instructor 7** to **user 7**. The view can print `$course->lessons_count` without creating any lesson models. For a populated page with instructors, this example uses two queries.
+- The page shows a list.
+- The table has large columns, such as article text or JSON.
+- You only need a count, a sum or a yes or no answer.
 
-If the editor only wants to know whether a course is empty, ask that question directly for the selected course.
+## When not to use
 
-```php
-$hasLessons = $course->lessons()->exists();
-```
+- You load one small model. Choosing columns saves almost nothing.
+- Other code needs the full model. Missing columns cause bugs.
+- The query is slow because it searches too many rows. Look at its [index](/databases/performance/indexes) first.
 
-For a list, use `withExists('lessons')` on the course query and read `lessons_exists` on each result. Running `exists()` in a loop brings back the extra queries.
+## Pros and cons
 
-## Common mistakes
-
-- **Dropping the linking columns.** Keep both `instructor_id` on each course and `id` on each instructor. For a list of lessons, keep the lesson's `course_id` too.
-- **Calling `select` after `withCount`.** It replaces the selected expressions, including your count. Choose the columns first.
-- **Relying on missing fields.** A property that wasn't selected may read as `null`. Turn on `Model::preventAccessingMissingAttributes()` in development to catch unexpected reads.
-- **Filtering after `get()`.** A [collection](/laravel/eloquent/collections) can remove drafts from the result, but PHP has already loaded them.
+| Pros | Cons |
+| --- | --- |
+| Less memory in PHP | A model with missing columns can surprise other code |
+| Less data sent from the database | You must update the column list when the page changes |
+| Large columns are not loaded for nothing | Forgetting a key column breaks relationships |
 
 ## Quick recall
 
-<Recall q="Twenty courses have 50 lessons each. How many lesson objects does withCount create?">
+<Recall q="What is over-fetching?">
 
-Zero. The database returns 20 counts alongside the 20 course rows.
-
-</Recall>
-
-<Recall q="Instructor names disappear after adding select. Which two keys do you check?">
-
-The course's `instructor_id` and the instructor's `id`. Eloquent matches those values.
+Asking the database for more rows or columns than you need.
 
 </Recall>
 
-<Recall q="Why might simplePaginate ask for 21 rows when the page displays 20?">
+<Recall q="What is the difference between filtering before and after get()?">
 
-The extra row tells Laravel whether there is a next page without counting every result.
+Before `get()`, the database returns only matching rows. After `get()`, PHP has already loaded all the rows and filters them in memory.
 
 </Recall>
 
-<Recall q="Every card needs a badge if lessons exist. How do you avoid an extra query per card?">
+<Recall q="Which columns must you keep when you use select() with a relationship?">
 
-Use `withExists('lessons')` on the list query. Read `lessons_exists` to decide whether to display the badge.
+The keys that connect the models, such as `id` and `user_id`.
+
+</Recall>
+
+<Recall q="When should you use exists() or withCount()?">
+
+Use `exists()` for a yes or no answer and `withCount()` for the number of related rows. Neither one loads the related models.
 
 </Recall>

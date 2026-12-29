@@ -1,6 +1,6 @@
 ---
 title: Queues and jobs
-description: Follow a confirmation email from dispatch to delivery and see what the worker does when the mail server fails.
+description: A job is one task, and a queue holds jobs until a worker can run them in the background.
 icon: ListOrdered
 level: intermediate
 related:
@@ -9,137 +9,100 @@ related:
   - /laravel/architecture/task-scheduling
 ---
 
-## In one line
+## Definition
 
-A **job** describes one task, a **queue** holds it until it can run, and a **worker** picks it up and calls `handle()`.
+A **job** is a class that performs one task. A **queue** is a waiting line of jobs that run in the background, so the user doesn't have to wait.
 
-## Why it matters
+**Think of it as** a coffee shop. You order and step aside. Your cup waits in line, and a barista (the worker) makes the drink.
 
-Lina has a seat in SQL Basics. The mail server is down. Her enrollment can still succeed, and a worker can try to send her confirmation again later.
+## Key points
 
-The distinction is **what must be true before the page answers**. The seat must be saved. The message can wait.
-
-## How it works
-
-### Follow one job
-
-1. The [enrollment listener](/laravel/architecture/events-and-listeners) calls `SendEnrollmentConfirmation::dispatch(1, 10)` after the enrollment commits.
-2. With an asynchronous queue connection, Laravel stores the job and its arguments. The request can finish.
-3. A worker reserves the job and runs `handle()`. If it succeeds, the worker removes the job from the queue.
-4. If an exception escapes, the worker can retry according to the job's settings. When attempts run out, Laravel marks the job failed and calls its `failed()` method if present.
-
-### Know where the code runs
-
-| Setup | When does the email run? |
+| Part | Its role |
 | --- | --- |
-| `sync` connection | In the process that dispatched it |
-| Database queue with a worker | When the worker picks up the job |
-| Database queue with no worker | It waits in the queue |
+| **Job** | The task, with its code in `handle()` |
+| **Queue** | Holds jobs until they run |
+| **Connection** | Where jobs are stored, such as a database or Redis |
+| **Worker** | A process that takes jobs and runs them |
 
-A **connection** selects the queue backend, such as a database or Redis. A **queue name** selects a list on that connection, such as `default` or `exports`.
+- **`ShouldQueue` sends the job to the queue.** Without it, the job runs immediately.
+- **You need a running worker:** `php artisan queue:work`.
+- **The `sync` connection has no background.** The job runs during the request.
+- **A job can run more than once.** Write it so that a repeat does no harm.
+
+**Job or event?** A job is a command: "send this invoice". An [event](/laravel/architecture/events-and-listeners) is news: "an order was placed".
 
 ## Example
 
-The job receives IDs and checks that the enrollment still exists before sending a message. If Lina dropped the course while the job waited, there is nothing to send.
+Creating a PDF invoice is slow, so it runs in the background.
 
-```php title="app/Jobs/SendEnrollmentConfirmation.php"
-<?php
-
-namespace App\Jobs;
-
-use App\Models\Course;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Mail\Message;
-use Illuminate\Queue\Attributes\Backoff;
-use Illuminate\Queue\Attributes\Tries;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
-use Throwable;
-
-#[Tries(3)]
-#[Backoff([10, 60])]
-class SendEnrollmentConfirmation implements ShouldQueue
+```php title="app/Jobs/SendInvoice.php"
+class SendInvoice implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(
-        public int $studentId,
-        public int $courseId,
-    ) {}
+    public int $tries = 3;
 
-    public function handle(): void
+    public int $backoff = 60;
+
+    public function __construct(public Order $order) {}
+
+    public function handle(InvoiceService $invoices): void
     {
-        $course = Course::find($this->courseId);
-        $student = $course?->students()->find($this->studentId);
+        $pdf = $invoices->createPdf($this->order);
 
-        if (! $student) {
-            return;
-        }
-
-        Mail::raw(
-            "You are enrolled in {$course->title}.",
-            fn (Message $mail) => $mail->to($student->email)
-                ->subject('Enrollment confirmed'),
-        );
-    }
-
-    public function failed(?Throwable $error): void
-    {
-        Log::error('Enrollment email failed', [
-            'student_id' => $this->studentId,
-            'course_id' => $this->courseId,
-            'error' => $error?->getMessage(),
-        ]);
+        Mail::to($this->order->user)->send(new InvoiceMail($pdf));
     }
 }
 ```
 
-With `QUEUE_CONNECTION=database` and the queue tables migrated, run a worker in a separate terminal.
-
-```bash title="Worker"
-php artisan queue:work database --queue=default
+```php title="In the controller"
+SendInvoice::dispatch($order)->afterCommit();
 ```
 
-Suppose the mail server rejects two attempts and then recovers. **The first attempt counts as one of the three tries.**
+The user doesn't wait for the PDF. If the job throws an error, it is tried again after at least 60 seconds, up to three attempts in total. `afterCommit()` waits until any open transaction is saved.
 
-| Attempt | Result | Next step |
-| --- | --- | --- |
-| 1 | Mail throws | Wait at least 10 seconds |
-| 2 | Mail throws | Wait at least 60 seconds |
-| 3 | Mail succeeds | Remove the job |
+## When to use
 
-If attempt 3 also throws, inspect `php artisan queue:failed` when failed jobs are stored in the database.
+- The work is slow: emails, PDFs, image processing or imports.
+- You call an external API that can fail and needs retries.
+- The user doesn't need the result in this response.
 
-## Common mistakes
+## When not to use
 
-- **Catching and logging every exception.** If `handle()` simply returns, the worker treats the job as complete. Let retryable exceptions escape.
-- **Reading data before commit.** If dispatching directly inside a transaction, chain `->afterCommit()` so the worker can see the saved data.
-- **Assuming one job means exactly one email.** A worker can stop after sending but before acknowledging the job. Use one job per recipient to limit repeats. When available, pass a stable delivery key to a mail provider that rejects duplicates.
-- **Leaving old workers running after deployment.** Use `php artisan queue:restart` and a process manager to start new workers with the updated code.
+- **The user needs the result now**, such as a price or a login check.
+- **The work is very fast.** A queue adds more complexity than it saves.
+- **You can't run a worker.** Jobs would wait forever.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Faster responses | Workers must be run and monitored |
+| Failed work can be retried | The user doesn't see errors right away |
+| More workers can handle more jobs | The result comes later |
 
 ## Quick recall
 
-<Recall q="The job implements ShouldQueue. Why does the request still wait for the email?">
+<Recall q="What is the difference between a job, a queue and a worker?">
 
-Check the queue connection. The `sync` driver runs the job inline.
-
-</Recall>
-
-<Recall q="How many retries are possible with three tries?">
-
-Two retries after the first attempt. A successful attempt ends the sequence.
+A job is the task. A queue holds jobs that are waiting. A worker takes jobs from the queue and runs them.
 
 </Recall>
 
-<Recall q="Why check the enrollment again inside handle()?">
+<Recall q="When should you use a queue?">
 
-Lina may have left the course since dispatch. The job checks the current rows before sending.
+When work is slow or can fail, and the user doesn't need the result in the current response.
 
 </Recall>
 
-<Recall q="Is it safe to assume a successful send can never happen twice?">
+<Recall q="Why might a dispatched job never run?">
 
-No. The worker could lose its connection after the mail provider accepts the message. A repeated delivery needs its own duplicate protection.
+Often because no worker is running, or the worker is listening to a different queue.
+
+</Recall>
+
+<Recall q="Why should a job be safe to run twice?">
+
+A worker can stop after doing the work but before marking the job as done. The queue can then give the job out again.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Directives
-description: A directive adds behaviour to an existing element, without a template of its own.
+description: A directive is a class that adds behavior to an existing element in a template.
 icon: MousePointerClick
 level: intermediate
 related:
@@ -9,102 +9,106 @@ related:
   - /angular/components/inputs-and-outputs
 ---
 
-## In one line
+## Definition
 
-A directive is a class that attaches to an element through its selector and adds behaviour to it.
+A **directive** is a class that adds behavior to an existing element in a template. A component is a special kind of directive that also has its own template.
 
-## Why it matters
+**Think of it as** a phone case with a card holder. The phone stays the same, but it can now do something extra.
 
-Suppose every delete button must ask "Are you sure?". You could repeat the check in each component, and one day someone forgets it. You could build a button component, but then you must pass through every normal button attribute.
+## Key points
 
-A directive adds the check to the button you already have.
+| Type | What it does | Example |
+| --- | --- | --- |
+| **Attribute directive** | Changes how an element looks or behaves | `<p appHighlight>` |
+| **Structural directive** | Adds or removes elements on the page | `<p *ngIf="open">` in older code |
 
-## How it works
+- **The `*` is the sign of a structural directive.** It is a short way to wrap the element in an `<ng-template>`.
+- **`@if` and `@for` are not directives.** They are built-in blocks that replace `*ngIf` and `*ngFor` in new code.
+- **Component vs directive:** a component is a special directive that has its own template.
+- **The `host` option** connects the directive to its element's events, classes and styles.
 
-`@Directive` takes a `selector`, usually an attribute in square brackets such as `[appConfirm]`. Angular creates an instance for each matching element. That element is called the **host**.
-
-The `host` option connects the directive to its element:
-
-- `'(click)': 'onClick()'` listens to an event.
-- `'[class.active]': 'active()'` sets a class.
-- `'[attr.aria-busy]': 'busy()'` sets an attribute.
-
-A directive can have inputs and outputs, like a component. An input with the same name as the selector lets you apply the directive and pass a value in one step. A component is in fact a directive with a template.
-
-Before you write one, check the template syntax. For a single element, `[class.active]="isActive()"` is enough.
+**Remember:** attribute = change the element, structural = add or remove it.
 
 ## Example
 
-```ts title="src/app/confirm.ts"
-import { Directive, input, output } from '@angular/core';
+A popular attribute directive highlights an element when the mouse is over it.
+
+```ts title="src/app/highlight.ts"
+import { Directive, signal } from '@angular/core';
 
 @Directive({
-  selector: 'button[appConfirm]',
-  host: { '(click)': 'ask()' },
+  selector: '[appHighlight]',
+  host: {
+    '(mouseenter)': 'active.set(true)',
+    '(mouseleave)': 'active.set(false)',
+    '[style.background-color]': "active() ? 'yellow' : null",
+  },
 })
-export class Confirm {
-  readonly appConfirm = input.required<string>();
-  readonly confirmed = output<void>();
-
-  protected ask(): void {
-    if (window.confirm(this.appConfirm())) {
-      this.confirmed.emit();
-    }
-  }
+export class Highlight {
+  protected readonly active = signal(false);
 }
 ```
 
-```ts title="src/app/note-actions.ts"
-import { Component, signal } from '@angular/core';
-import { Confirm } from './confirm';
+```ts title="src/app/article.ts"
+import { Component } from '@angular/core';
+import { Highlight } from './highlight';
 
 @Component({
-  selector: 'app-note-actions',
-  imports: [Confirm],
-  template: `
-    @if (deleted()) {
-      <p>Note deleted.</p>
-    } @else {
-      <button type="button" appConfirm="Delete this note?" (confirmed)="deleted.set(true)">
-        Delete
-      </button>
-    }
-  `,
+  selector: 'app-article',
+  imports: [Highlight],
+  template: `<p appHighlight>Move the mouse over me.</p>`,
 })
-export class NoteActions {
-  protected readonly deleted = signal(false);
-}
+export class Article {}
 ```
 
-The parent listens to `(confirmed)`, not `(click)`, so it only hears about approved clicks.
+Any element can now get this behavior with one attribute. Don't forget the import: without it, a plain attribute like this does nothing and may give no error.
 
-## Common mistakes
+## When to use
 
-- **Not importing the directive.** With a plain attribute there may be no error. Angular treats it as ordinary HTML and nothing happens.
-- **Changing the element by hand.** Setting `nativeElement.style` works, but bindings in `host` are clearer and also work during server rendering.
-- **Using a directive when you need markup.** If it has to add its own HTML, write a component.
+- Several elements need the same behavior, such as autofocus, a tooltip or a permission check.
+- You want to add to a normal button or input without wrapping it in a component.
+
+## When not to use
+
+- You need your own HTML. Write a [component](/angular/components/components).
+- Only one element needs a class or style. Use `[class.active]="isActive()"`.
+- You only want to show, hide or repeat content. Use `@if` or `@for`.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| One behavior, many elements | The behavior is easy to miss when reading a template |
+| Keeps the normal HTML element | Can't have its own template |
+| Several can be used on one element | Two directives may change the same thing and conflict |
 
 ## Quick recall
 
+<Recall q="What is a directive?">
+
+A class that adds behavior to an existing element in a template. It has no template of its own.
+
+</Recall>
+
 <Recall q="What is the difference between a component and a directive?">
 
-A component has a template and creates its own part of the page. A directive has none and adds behaviour to an existing element.
+A component has its own template and creates a part of the page. A directive has none and works on an element that is already there.
 
 </Recall>
 
-<Recall q="What does the host option do?">
+<Recall q="What is the difference between an attribute and a structural directive?">
 
-It binds events, classes and attributes of the element the directive sits on to members of the directive's class.
+An attribute directive changes how an element looks or behaves. A structural directive adds or removes elements, and is usually written with `*`.
 
 </Recall>
 
-<Recall q="You need one element to turn red when a value is negative. Do you need a directive?">
+<Recall q="When don't you need a directive?">
 
-No. A class or style binding in the template is enough. Write a directive when several elements share the behaviour.
+When one class or style binding is enough, or when `@if` or `@for` already does the job.
 
 </Recall>
 
 ## Further reading
 
-- [Directives](https://angular.dev/guide/directives)
 - [Attribute directives](https://angular.dev/guide/directives/attribute-directives)
+- [Structural directives](https://angular.dev/guide/directives/structural-directives)

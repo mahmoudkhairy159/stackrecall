@@ -1,6 +1,6 @@
 ---
 title: API resources
-description: Shape one course or a whole page of results into predictable JSON and include related data only when it is available.
+description: Classes that turn a model into the exact JSON your API should return.
 icon: Braces
 level: intermediate
 related:
@@ -9,121 +9,100 @@ related:
   - /laravel/core/routing
 ---
 
-## In one line
+## Definition
 
-An **API resource** turns a model into the fields and names a client should receive as JSON.
+An **API resource** is a class that turns a model into the JSON your API returns. It sits between the model and the response, so you choose every field.
 
-## Why it matters
+**Think of it as** a restaurant menu. Customers see the names and prices you chose, not everything in the kitchen.
 
-Lina's course catalog needs a title, an instructor's name and a lesson count. Maya also keeps private notes on each course. If the API returns a model directly, a new visible column or loaded relationship can change the response.
+## Key points
 
-A resource lets the team choose the public fields explicitly. Maya's notes stay out, and a future database rename can leave the client-facing name unchanged.
-
-## How it works
-
-### Separate the query from the response
-
-| Decision | Where it belongs |
-| --- | --- |
-| Which courses can Lina see? | Authorization and the query |
-| Should we fetch instructors or count lessons? | The query |
-| Which keys and values appear in JSON? | The resource's `toArray()` method |
-
-Create the class with `php artisan make:resource CourseResource`. Inside it, `$this->title` reads the title from the wrapped course.
-
-### Choose the shape
-
-- **One course.** Return `new CourseResource($course)`.
-- **A list.** Return `CourseResource::collection($courses)`.
-- **A page.** Pass a paginator to `collection()`. Laravel includes the results under `data` and adds navigation `links` and pagination `meta`.
+- **`toArray()` lists the fields.** A new database column doesn't appear until you add it.
+- **One model:** `new PostResource($post)`.
+- **A list or a page:** `PostResource::collection($posts)`. With a paginator, Laravel also adds `links` and `meta`.
+- **The JSON is placed under a `data` key** by default.
+- **`whenLoaded()`** adds a relationship only if it has already been loaded.
 
 ## Example
 
-The catalog needs the instructor's name but doesn't need their email address. The resource also includes a lesson count when the query has supplied one.
-
-```php title="app/Http/Resources/CourseResource.php"
-<?php
-
-namespace App\Http\Resources;
-
-use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\JsonResource;
-
-class CourseResource extends JsonResource
+```php title="app/Http/Resources/PostResource.php"
+class PostResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
         return [
             'id' => $this->id,
             'title' => $this->title,
-            'instructor' => $this->whenLoaded('instructor', fn () => [
-                'name' => $this->instructor->name,
-            ]),
-            'lesson_count' => $this->whenCounted('lessons'),
+            'author' => $this->whenLoaded('user', fn () => $this->user->name),
         ];
     }
 }
 ```
 
-Use the [published scope](/laravel/eloquent/scopes-and-casts) and the course's [relationships](/laravel/eloquent/relationships) to prepare the data.
-
-```php title="Showing course 10"
-use App\Http\Resources\CourseResource;
-use App\Models\Course;
-
-$course = Course::published()
-    ->with('instructor:id,name')
-    ->withCount('lessons')
-    ->findOrFail(10);
-
-return new CourseResource($course);
+```php title="Controller"
+class PostController extends Controller
+{
+    public function show(Post $post): PostResource
+    {
+        return new PostResource($post->load('user'));
+    }
+}
 ```
-
-Suppose Maya teaches SQL Basics and it has three lessons. With the default resource wrapper, the client receives this response.
 
 ```json title="Response"
 {
   "data": {
-    "id": 10,
-    "title": "SQL Basics",
-    "instructor": { "name": "Maya" },
-    "lesson_count": 3
+    "id": 5,
+    "title": "Hello Laravel",
+    "author": "Sara"
   }
 }
 ```
 
-Remove `with('instructor:id,name')` and leave the relationship unloaded. Now `whenLoaded()` omits the instructor key. The lesson count remains because `withCount()` supplied it independently.
+The response has only the three chosen fields. Private data, such as the author's email, stays out.
 
-**Remember the difference.** A count of zero means we checked and found no lessons. A missing count means the response supplied no count.
+## When to use
 
-## Common mistakes
+- A mobile app, a JavaScript front end or another company uses your API.
+- Some model fields must stay private.
+- Several endpoints return the same kind of record.
 
-- **Reading a relationship before checking it.** Use a closure with `whenLoaded()` so Laravel can skip reading the related model. A direct lookup in every list item can cause [N+1 queries](/laravel-performance/n-plus-one-queries).
-- **Fetching full models just to count them.** Use `withCount('lessons')` when the API only needs a number.
-- **Treating a resource as permission to view a record.** [Authorize access](/laravel/security/authorization) and limit the query before preparing the JSON.
+## When not to use
+
+- **Blade pages.** Pass the models to the view.
+- **Very small responses**, such as `['status' => 'ok']`. Return an array.
+- **To decide who may see a record.** That is the job of [authorization](/laravel/security/authorization).
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| New columns aren't exposed by accident | One more class to write for each type |
+| You can rename a column without changing the API | Every new field must be added by hand |
+| The same format in every endpoint | Reading an unloaded relationship can cause [N+1 queries](/laravel-performance/n-plus-one-queries) |
 
 ## Quick recall
 
-<Recall q="Maya adds an internal_notes column. What happens to the JSON above?">
+<Recall q="What is an API resource?">
 
-It stays the same. The resource only returns the listed fields.
-
-</Recall>
-
-<Recall q="Why can a response include lesson_count but omit instructor?">
-
-The query counted lessons without loading the instructor. The resource checks each independently.
+A class that turns a model into JSON and lets you choose the fields and their names.
 
 </Recall>
 
-<Recall q="If you omit withCount, should the resource report zero lessons?">
+<Recall q="Why not return the model directly from an API?">
 
-No. `whenCounted('lessons')` omits the field when the count is absent. A measured zero would be meaningful data.
+The JSON would follow the database. A new column could be exposed by accident, and renaming a column could break clients.
 
 </Recall>
 
-<Recall q="How do you return twenty courses per page using this resource?">
+<Recall q="What does whenLoaded() do?">
 
-Pass the result of `paginate(20)` to `CourseResource::collection()`. Laravel adds the pagination details to the response.
+It includes a relationship only if it has already been loaded, which helps to avoid extra queries.
+
+</Recall>
+
+<Recall q="How do you return a list of models with a resource?">
+
+Call the static `collection()` method on the resource class. It accepts a collection or a paginator.
 
 </Recall>

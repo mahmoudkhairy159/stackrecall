@@ -1,6 +1,6 @@
 ---
 title: Hash Tables
-description: Turn a key into an array position, so you can find, add or remove a value without searching for it.
+description: A hash table stores key and value pairs, and uses the key to work out where each value is.
 icon: Hash
 level: beginner
 related:
@@ -9,208 +9,104 @@ related:
   - /design-patterns/structural/flyweight
 ---
 
-## In one line
+## Definition
 
-A hash table computes from the key itself where a value is stored, so a lookup takes about the same time for ten entries as for ten million.
+A **hash table** is a data structure that stores key and value pairs. A **hash function** turns each key into a position, so a value can be found without searching the whole table.
 
-## Why it matters
+**Think of it as** a coat check. Your ticket number tells the staff which hook to go to.
 
-A warehouse scans boxes, and the software adds each scan to the stock of that product code. With the products in a plain list, every scan walks the list to find the right code. For 50,000 products and 50,000 scans, that is over a billion comparisons.
+## Key points
 
-A hash table goes almost straight to the entry. The same job takes about 50,000 lookups. You use this all the time: PHP arrays with string keys, Python's `dict` and Java's `HashMap` are hash tables. Sets, caches and many database joins are built on them too.
-
-## How it works
-
-The table keeps an array of slots, called buckets. To store a key:
-
-1. A **hash function** turns the key into a number. The same key always gives the same number.
-2. The table reduces that number to a bucket index, for example with the remainder of a division by the number of buckets.
-3. It stores the key and the value in that bucket.
-
-A lookup repeats steps 1 and 2 and compares the key it finds there.
-
-```mermaid
-flowchart LR
-  key["Key: MUG-01"] --> hash["Hash function"]
-  hash --> number["1245281108"]
-  number --> index["Remainder of division by 8: 4"]
-  index --> b4["Bucket 4"]
-  b4 --> first["PEN-07: 40"]
-  first --> second["MUG-01: 12"]
-```
-
-### Collisions
-
-There are more possible keys than buckets, so two keys can land in the same one. That is a **collision**, and it is normal. There are two main ways to deal with it:
-
-- **Chaining:** each bucket holds a small list of entries, and a lookup walks that list. The diagram shows this.
-- **Open addressing:** each bucket holds one entry. If it is taken, the table tries other buckets in a fixed order.
-
-Either way the table must store the key next to the value. The hash alone can't tell two colliding keys apart.
-
-### Load factor and resizing
-
-The **load factor** is the number of entries divided by the number of buckets. As it rises, chains get longer and lookups slow down. When it passes a limit, the table creates a larger array, often twice the size, and places every entry again. The bucket index depends on the number of buckets, so entries move.
-
-One insert that triggers a resize is slow. Doubling makes resizes rare enough that the average cost per insert stays constant. This is called amortised O(1).
-
-### Cost
+- **Bucket:** a place in the table where entries are stored.
+- **Collision:** two keys get the same bucket. This is normal. The table compares the keys to find the right entry.
+- **Resizing:** when the table gets too full, it grows and places its entries again.
+- **In PHP**, arrays with string keys are hash tables. Unlike many hash tables, they also keep the insertion order.
 
 | Operation | Average | Worst case |
-|---|---|---|
-| Find | O(1) | O(n) |
-| Insert | O(1) amortised | O(n) |
-| Delete | O(1) | O(n) |
-| Find the smallest key | O(n) | O(n) |
+| --- | --- | --- |
+| Find, add or remove by key | O(1) | O(n) |
+| Find by value | O(n) | O(n) |
 
-The worst case happens when many keys end up in one bucket. Attackers can cause that on purpose by sending keys that collide. Many languages mix a random seed into the hash to prevent it. PHP doesn't, and limits the number of input variables per request instead.
+**O(1)** means the time stays about the same as the table grows. **O(n)** means it grows with the number of entries. The worst case happens when many keys share one bucket.
 
 ## Example
 
-This table uses chaining and doubles its buckets when it is more than 75% full. In real PHP code you would use an array. This one shows what an array does for you.
+Counting words is a classic use of a hash table. The word is the key, and the count is the value.
 
-```php title="stock-table.php"
+```php title="word-count.php"
 <?php
 
 declare(strict_types=1);
 
-final class StockTable
+/** @return array<string, int> */
+function countWords(string $text): array
 {
-    private const float MAX_LOAD = 0.75;
+    $counts = [];
 
-    /** @var list<list<array{string, int}>> */
-    private array $buckets;
-
-    private int $size = 0;
-
-    public function __construct(int $capacity = 4)
-    {
-        $this->buckets = array_fill(0, $capacity, []);
+    foreach (explode(' ', strtolower($text)) as $word) {
+        $counts[$word] = ($counts[$word] ?? 0) + 1;
     }
 
-    public function add(string $code, int $quantity): void
-    {
-        $bucket = $this->bucketFor($code);
-        foreach ($this->buckets[$bucket] as $position => [$existing, $stock]) {
-            if ($existing === $code) {
-                $this->buckets[$bucket][$position][1] = $stock + $quantity;
-
-                return;
-            }
-        }
-
-        $this->buckets[$bucket][] = [$code, $quantity];
-        $this->size++;
-        if ($this->size / count($this->buckets) > self::MAX_LOAD) {
-            $this->grow();
-        }
-    }
-
-    public function stock(string $code): ?int
-    {
-        foreach ($this->buckets[$this->bucketFor($code)] as [$existing, $stock]) {
-            if ($existing === $code) {
-                return $stock;
-            }
-        }
-
-        return null;
-    }
-
-    public function describe(): string
-    {
-        return sprintf(
-            '%d products, %d buckets, longest chain %d',
-            $this->size,
-            count($this->buckets),
-            max(array_map(count(...), $this->buckets)),
-        );
-    }
-
-    private function bucketFor(string $code): int
-    {
-        return crc32($code) % count($this->buckets);
-    }
-
-    private function grow(): void
-    {
-        $entries = array_merge(...$this->buckets);
-        $this->buckets = array_fill(0, count($this->buckets) * 2, []);
-        foreach ($entries as $entry) {
-            $this->buckets[$this->bucketFor($entry[0])][] = $entry;
-        }
-    }
+    return $counts;
 }
 
-$table = new StockTable();
-foreach (['MUG-01', 'PEN-07', 'MUG-01', 'BAG-12'] as $scan) {
-    $table->add($scan, 1);
-}
-echo $table->describe(), "\n";
-echo 'MUG-01: ', $table->stock('MUG-01'), "\n";
-echo 'HAT-99: ', $table->stock('HAT-99') ?? 'unknown', "\n";
+$counts = countWords('The cat saw the dog and the bird');
 
-for ($number = 1; $number <= 1000; $number++) {
-    $table->add("BOX-{$number}", 1);
-}
-echo $table->describe(), "\n";
-echo 'MUG-01 after growing: ', $table->stock('MUG-01'), "\n";
+echo 'the: ', $counts['the'], "\n";
+echo 'cat: ', $counts['cat'], "\n";
+echo 'fish: ', isset($counts['fish']) ? 'found' : 'not found', "\n";
 ```
 
 ```text title="Output"
-3 products, 4 buckets, longest chain 3
-MUG-01: 2
-HAT-99: unknown
-1003 products, 2048 buckets, longest chain 3
-MUG-01 after growing: 2
+the: 3
+cat: 1
+fish: not found
 ```
 
-The first three codes all share one bucket, and the table still finds the right one by comparing keys. With about a thousand products, the longest chain is no longer than that. A lookup compares a few keys at most, not a thousand.
+The code reads the text once. For each word it goes to the key directly, so it never searches through the counts.
 
-## Trade-offs
+## When to use
 
-- **Fast lookups, no sort order.** You can't ask for all keys between two values, or for the smallest one, without reading everything. A sorted structure, such as the B-tree behind most [database indexes](/databases/performance/indexes), can.
-- **Memory for speed.** The table keeps empty buckets and stores the keys, so it uses more memory than a plain list.
-- **Good averages, uneven moments.** A resize makes one insert slow. That matters when each operation has a deadline.
-- **Not worth it for a few items.** For a handful of entries, scanning a list is about as fast and simpler.
+- You often look up values by a unique key, such as a user by email.
+- You need to count, group or remove duplicates.
+- You need to know quickly if you have seen a value before.
 
-## Common mistakes
+## When not to use
 
-- **Using a key that changes.** If the fields behind a hash change after the insert, the lookup goes to another bucket and the entry can't be found.
-- **Equality and hash that disagree.** In languages where you write both, equal objects must have equal hashes. Otherwise a lookup misses an entry that is there.
-- **Relying on order.** Most hash tables promise none. PHP arrays do keep insertion order, but that is an extra feature of PHP.
-- **Forgetting how PHP converts keys.** The key `"8"` becomes the integer 8, while `"08"` stays a string.
-- **Searching values instead of keys.** `in_array()` walks the whole array. For repeated checks, store the values as keys and use `isset()`.
-- **Using a fast table hash for security.** Functions like CRC32 are easy to collide on purpose. Passwords and signatures need functions made for them.
+- You need sorted data or a range, such as prices from 10 to 20. Use a sorted structure, such as a balanced tree.
+- You search by value, not by key.
+- You have only a few items. A simple list is enough.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Very fast find, add and remove by key | Uses more memory than a plain list |
+| Speed stays about the same as data grows | No sorted order |
+| Built into most languages | Many collisions make it slow |
 
 ## Quick recall
 
-<Recall q="How does a hash table find a value without searching?">
+<Recall q="What is a hash table?">
 
-It hashes the key to a number, reduces that to a bucket index and looks only in that bucket.
-
-</Recall>
-
-<Recall q="Why must the table store the key as well as the value?">
-
-Different keys can land in the same bucket. Comparing the stored key shows which entry is the right one.
+A data structure that stores key and value pairs, and uses a hash function to find where each value is.
 
 </Recall>
 
-<Recall q="What is the load factor, and what happens when it gets too high?">
+<Recall q="What is a collision?">
 
-Entries divided by buckets. When it passes a limit, the table creates more buckets and places every entry again.
-
-</Recall>
-
-<Recall q="When is a lookup O(n) instead of O(1)?">
-
-When many keys collide into one bucket, because of a poor hash function or an attack. The lookup then walks a long chain.
+Two different keys get the same bucket. The table compares the stored keys to find the right entry.
 
 </Recall>
 
-<Recall q="Which kind of query is a hash table bad at?">
+<Recall q="How fast is a lookup in a hash table?">
 
-Anything that needs order: ranges, the smallest or largest key, or sorted output.
+O(1) on average. In the worst case it is O(n), when many keys share one bucket.
+
+</Recall>
+
+<Recall q="When is a hash table a bad choice?">
+
+When you need sorted data, a range of values, or a search by value instead of by key.
 
 </Recall>

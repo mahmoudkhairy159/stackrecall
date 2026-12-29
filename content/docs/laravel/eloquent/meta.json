@@ -1,6 +1,6 @@
 {
   "title": "Eloquent and data",
-  "description": "Connect users, courses and lessons, then choose what the student sees in the response.",
+  "description": "Read and save data with models, connect related records and shape the JSON you return.",
   "pages": [
     "models",
     "relationships",

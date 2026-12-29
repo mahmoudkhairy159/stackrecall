@@ -1,6 +1,6 @@
 ---
 title: Immutability and Value Objects
-description: A value object represents a value such as money or a date range, checks itself on creation and never changes afterwards.
+description: An immutable object never changes after creation, and a value object is a small immutable object defined by its data, not by an ID.
 icon: Snowflake
 level: intermediate
 related:
@@ -9,64 +9,26 @@ related:
   - /oop/foundations/constructors-and-destructors
 ---
 
-## In one line
+## Definition
 
-Immutable means "can't change after creation". A value object is a small immutable object that stands for a value, such as 10 euros.
+An **immutable object** can't change after it is created.
 
-## Why it matters
+A **value object** is a small immutable object that is defined by its data, not by an ID. Two value objects with the same data are equal.
 
-Two bookings share one price object, and that object can change:
+**Think of it as** a 10 euro note. Any other 10 euro note is worth the same, and you don't write a 20 on it. You swap it for a different note.
 
-```php title="A price that can change"
-$price = new Price(100);
-$booking1 = new Booking($price);
-$booking2 = new Booking($price);
+## Key points
 
-$booking1->price->amount = 80; // A discount for booking 1.
-echo $booking2->price->amount; // 80. Booking 2 got it too.
-```
-
-If a price can't change, this bug can't happen.
-
-Plain integers bring another problem. Add 100 dollars to 100 euros, and PHP sees two integers and gives you 200. A `Money` object can refuse.
-
-## How it works
-
-The two terms answer different questions:
-
-- **Immutability is a rule:** may this object change? No.
-- **A value object is a kind of object:** what does it stand for? A value.
-
-Think of a 10 euro note. You don't care which note you have, because any other one is worth the same. You also don't write a 20 on it. You swap it for a different note.
-
-A value object works the same way:
-
-1. **Same data means equal.** Two objects for 10 EUR are interchangeable.
-2. **It can't change.** An operation such as `plus()` returns a new object.
-3. **It is always valid.** The constructor rejects bad data, so nobody has to check it again.
-
-In PHP, write `final readonly class`. Each property can then be set only once. A later write throws an `Error`: `Cannot modify readonly property Money::$cents`.
-
-### Value object or entity?
-
-An **entity** is an object that stays the same one while its data changes, such as a customer. If a customer moves house, they are still that customer.
+- **To change it, create a new one.** A method such as `add()` returns a new object.
+- **It is always valid.** The constructor rejects bad data.
+- **In PHP, use `final readonly class`.** Each property can be set only once.
+- **`readonly` protects only the property itself.** A `DateTime` inside it can still change, so use `DateTimeImmutable`.
 
 | | Value object | Entity |
 | --- | --- | --- |
-| Question it answers | **What** is it? | **Which one** is it? |
 | Equal when | The data is the same | The ID is the same |
-| To change it | Create a new one | Update it |
-| Examples | Money, email address, date range | Customer, order, booking |
-
-### When to use a value object
-
-- The value has a **rule**, such as "an email address must be valid".
-- Several values **belong together**, such as an amount and its currency.
-- Values are **easy to mix up**, such as dollars and euros.
-
-If none of these is true, a plain string or integer is enough.
-
-**To remember it:** a value object is a banknote, and an entity is a person. You replace a banknote, but a person changes and is still the same person.
+| Changes over time | No, you replace it | Yes |
+| Examples | Money, email address, date range | User, order |
 
 ## Example
 
@@ -80,82 +42,78 @@ final readonly class Money
     public function __construct(public int $cents, public string $currency)
     {
         if ($cents < 0) {
-            throw new InvalidArgumentException('An amount cannot be negative.');
+            throw new InvalidArgumentException('Money cannot be negative.');
         }
     }
 
-    // Returns a new object and leaves this one alone.
-    public function plus(Money $other): self
+    public function add(Money $other): self
     {
         if ($other->currency !== $this->currency) {
-            throw new InvalidArgumentException("Cannot add {$other->currency} to {$this->currency}.");
+            throw new InvalidArgumentException('Currencies must match.');
         }
 
         return new self($this->cents + $other->cents, $this->currency);
     }
-
-    public function equals(Money $other): bool
-    {
-        return $this->cents === $other->cents && $this->currency === $other->currency;
-    }
 }
 
-$room = new Money(9000, 'EUR');
-$breakfast = new Money(1500, 'EUR');
-$total = $room->plus($breakfast);
+$price = new Money(1000, 'EUR');
+$total = $price->add(new Money(500, 'EUR'));
 
-echo "Room: {$room->cents}, total: {$total->cents}\n";
-echo $total->equals(new Money(10500, 'EUR')) ? "Equal\n" : "Different\n";
-
-try {
-    $room->plus(new Money(500, 'USD'));
-} catch (InvalidArgumentException $e) {
-    echo $e->getMessage(), "\n";
-}
+echo "Price: {$price->cents}\n";
+echo "Total: {$total->cents}\n";
+echo $total == new Money(1500, 'EUR') ? "Equal\n" : "Different\n";
 ```
 
 ```text title="Output"
-Room: 9000, total: 10500
+Price: 1000
+Total: 1500
 Equal
-Cannot add USD to EUR.
 ```
 
-`$room` is still 9000 after `plus()`, so any code that shares it is safe.
+`add()` leaves the price alone and returns a new object. The total equals another object with the same data.
 
-## Trade-offs
+## When to use
 
-- Each rule lives in one place, and a `Money` type in a method signature says exactly what is expected.
-- Every change creates a new object. That rarely matters outside very large loops.
-- It is one more class to write.
+- The value has a rule, such as "an email address must be valid".
+- Several values belong together, such as an amount and its currency.
+- Values are easy to mix up, such as dollars and euros.
 
-## Common mistakes
+## When not to use
 
-- **Ignoring the result.** `$room->plus($breakfast);` on its own line has no effect. Write `$total = $room->plus($breakfast);`.
-- **Putting an object that can change in a readonly property.** The property is locked, but a `DateTime` inside it can still change. Use `DateTimeImmutable`.
-- **Making everything a value object.** A customer or an order changes over time. Model those as entities.
+- The object has an ID and changes over time, such as a user. Use an entity.
+- The value has no rules. A plain string or integer is enough.
+- You change it many thousands of times in a loop. Each change creates a new object.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Safe to share, because nobody can change it | Every change creates a new object |
+| The rules live in one place | More small classes to write |
+| Clear types: `Money` says more than `int` | You must convert it to store it in a database |
 
 ## Quick recall
 
-<Recall q="What is the difference between immutability and a value object?">
+<Recall q="What is an immutable object?">
 
-Immutability is a rule: the object can't change. A value object is a kind of object that stands for a value, and it follows that rule.
-
-</Recall>
-
-<Recall q="Is a customer a value object or an entity?">
-
-An entity. Two customers with the same name are still two people, and one who moves house is still the same customer.
+An object that can't change after it is created. To get a different value, you create a new object.
 
 </Recall>
 
-<Recall q="How do you change the amount of an immutable object?">
+<Recall q="What is a value object?">
 
-You don't. You create a new object with the new amount and use that one instead.
+A small immutable object defined by its data, not by an ID. Two of them with the same data are equal.
 
 </Recall>
 
-<Recall q="Why is a readonly property that holds a DateTime not fully immutable?">
+<Recall q="What is the difference between a value object and an entity?">
 
-`readonly` only stops you from putting another object in the property. The `DateTime` itself can still change.
+An entity has an ID and can change over time. A value object has no ID, and you replace it instead of changing it.
+
+</Recall>
+
+<Recall q="Does readonly make everything inside an object immutable?">
+
+No. It stops you from giving the property a new value. An object stored in that property can still change if its class allows it.
 
 </Recall>

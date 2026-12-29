@@ -1,6 +1,6 @@
 ---
 title: Validation
-description: Check an enrollment form, understand the error response and pass only the values the action needs.
+description: Checking that incoming data follows your rules before the application uses it.
 icon: ListChecks
 level: beginner
 related:
@@ -10,131 +10,109 @@ related:
   - /laravel/security/testing
 ---
 
-## In one line
+## Definition
 
-**Validation** checks incoming values against rules and tells the client which fields need fixing before the action can continue.
+**Validation** checks that incoming data follows your rules before the application uses it.
 
-## Why it matters
+**Think of it as** a clerk checking a form at a desk. If something is missing, you get it back with a note about what to fix.
 
-Lina picks SQL Basics but forgets to accept the course terms. Meanwhile, the last available seat goes to Omar. Those are two different problems.
+## Key points
 
-- **Missing agreement.** The submitted form is incomplete. Validation can catch this before trying to enroll Lina.
-- **No seats left.** Even a perfectly completed form can arrive too late. The enrollment service must check availability while claiming a seat.
+| Where | Best for |
+| --- | --- |
+| `$request->validate()` | A few rules in one controller method |
+| **Form request** class | Many rules, or rules you want to reuse |
 
-The browser can give instant feedback. Check the request on the server too, because other clients can submit data directly.
+- **If validation fails, the rest of the action doesn't run.** A browser goes back to the form with errors. A client that expects JSON gets status **422**.
+- **Use only the validated data.** `$request->validated()` returns the fields that have rules.
 
-## How it works
+| Rule | Meaning |
+| --- | --- |
+| `required` | Must be present and not empty |
+| `nullable` | May be `null` |
+| `sometimes` | Check only if the field was sent |
+| `unique:users` | The value must not already exist in the table |
 
-### Choose where the rules live
-
-For a small form, `$request->validate([...])` returns the values that passed. For an action with several rules, put them in a **form request** class. Create one with `php artisan make:request StoreEnrollmentRequest`.
-
-Type-hint the form request in the controller method. Laravel checks it before running that method.
-
-| Check | Question | If it fails |
-| --- | --- | --- |
-| `authorize()` | May this person do this? | 403 by default |
-| `rules()` | Is the submitted data valid? | Redirect back with errors, or 422 if the request expects JSON |
-
-After both checks pass, use `validated()` to read the checked values.
-
-### Missing, blank or invalid?
-
-- `required` means the field must be present and nonempty.
-- `sometimes` checks a field only when the client sends it. This helps with partial updates.
-- `nullable` allows `null`. Laravel normally converts an empty text input to `null`, so a voluntary comment can use `['nullable', 'string', 'max:500']`.
+**Validation or authorization?** Validation asks "Is the data correct?" Authorization asks "Is this person allowed?"
 
 ## Example
 
-The [enrollment route](/laravel/core/routing) accepts `POST /enrollments` and uses `auth` middleware. Any signed-in user may apply for a published course. Assume Lina's browser sends her session cookie and a valid CSRF token.
+A form request holds the rules for creating a post.
 
-```php title="app/Http/Requests/StoreEnrollmentRequest.php"
-<?php
-
-namespace App\Http\Requests;
-
-use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
-
-class StoreEnrollmentRequest extends FormRequest
+```php title="app/Http/Requests/StorePostRequest.php"
+class StorePostRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null;
+        return true; // The route already uses auth
     }
 
     public function rules(): array
     {
         return [
-            'course_id' => [
-                'bail',
-                'required',
-                'integer',
-                Rule::exists('courses', 'id')->where('status', 'published'),
-            ],
-            'terms' => ['accepted'],
+            'title' => ['required', 'string', 'max:255'],
+            'slug' => ['required', 'string', 'unique:posts'],
+            'summary' => ['nullable', 'string', 'max:500'],
         ];
     }
 }
 ```
 
-Read the course rules in order. `bail` stops checking this field on its first failure. If the value is `"ten"`, Laravel can report the integer error without querying the course table. The independent `terms` check still runs.
-
-Suppose Lina sends the following JSON. She is user 1, SQL Basics is published as course 10 and she asks for a JSON response.
-
-```json title="First submission"
-{"course_id":10,"terms":false}
-```
-
-The course exists, but `false` fails `accepted`. With the default English messages the response is **422**.
-
-```json title="Validation error"
+```php title="PostController"
+class PostController extends Controller
 {
-  "message": "The terms field must be accepted.",
-  "errors": {
-    "terms": ["The terms field must be accepted."]
-  }
+    public function store(StorePostRequest $request): RedirectResponse
+    {
+        $post = $request->user()->posts()->create($request->validated());
+
+        return redirect()->route('posts.show', $post);
+    }
 }
 ```
 
-Lina sends `true` for `terms`. Now the [controller and enrollment service](/laravel/architecture/service-layer) can use the signed-in user and the checked course ID.
+Laravel checks the rules before `store` runs. The controller only sees data that passed.
 
-```php title="Inside EnrollmentController::store"
-$student = $request->user();
-$courseId = (int) $request->validated('course_id');
-```
+## When to use
 
-The service still has to check capacity. In this application, a new enrollment gets **201**. If Omar took the last seat, Lina gets **409**. The request passed validation in both cases.
+- For all data that comes from outside: forms, APIs, URLs and uploaded files.
+- **A form request** when the rules make the controller long.
 
-## Common mistakes
+## When not to use
 
-- **Saving `$request->all()`.** Read only the fields you need. For nested arrays, declare allowed keys and add rules for the child values.
-- **Letting the form pick the student.** Get the identity from the authenticated user. A submitted `user_id` has no role in this action.
-- **Assuming a rule changes the type.** `integer` can accept a numeric string such as `"10"`. Convert the validated value when a service needs an integer.
-- **Treating existence as permission.** A course can exist without Lina being allowed to edit it. Use [authorization](/laravel/security/authorization) for that decision.
+- **Not as the only protection for unique data.** Two requests can pass at the same moment. Add a unique index too.
+- **Not for permission.** Use a [policy](/laravel/security/authorization), which `authorize()` can call.
+- **Not for facts that can change before saving**, such as stock. Check them again inside a transaction.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Stops bad data early | `unique` and `exists` add database queries |
+| Gives clear error messages for each field | Rules must be updated when the form changes |
+| Form requests keep controllers short | One more class for each form |
 
 ## Quick recall
 
-<Recall q="Lina submits the word ten as the course ID. Why can Laravel skip the database query?">
+<Recall q="What is validation?">
 
-The integer rule fails. `bail` stops the remaining rules for that field before the existence check.
-
-</Recall>
-
-<Recall q="What happens to the controller action when the terms check fails?">
-
-The action never runs. A request expecting JSON gets 422 with an error for `terms`. A normal browser form redirects back with errors.
+Checking that incoming data follows your rules before the application uses it.
 
 </Recall>
 
-<Recall q="Why might an optional text box still need nullable?">
+<Recall q="What happens when validation fails in Laravel?">
 
-An empty text box can arrive as `null`. `nullable` lets that value pass the string check.
+The rest of the action doesn't run. A browser is redirected back with errors, and a client that expects JSON gets status 422.
 
 </Recall>
 
-<Recall q="The course existed when validation ran. Does Lina have a seat?">
+<Recall q="When should you use a form request class?">
 
-No. The service must check the latest availability and save the enrollment together with the seat change.
+When there are many rules, or when you want to keep them out of the controller or reuse them.
+
+</Recall>
+
+<Recall q="Why isn't the unique rule enough to prevent duplicates?">
+
+Two requests can both pass the check before either one saves. A unique index in the database blocks the second one.
 
 </Recall>

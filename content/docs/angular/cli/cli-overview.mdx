@@ -1,6 +1,6 @@
 ---
 title: CLI overview
-description: The ng command creates an Angular project, then runs, tests, builds and updates it.
+description: The Angular CLI is the official command-line tool to create, run, test, build and update Angular apps.
 icon: Terminal
 level: beginner
 related:
@@ -9,76 +9,88 @@ related:
   - /angular/cli/serving-and-building
 ---
 
-## In one line
+## Definition
 
-The Angular CLI is the `ng` command. You use it for the whole life of a project, from `ng new` to `ng update`.
+The **Angular CLI** is the official command-line tool for Angular. You use its `ng` command to create, run, test, build and update an app.
 
-## Why it matters
+**Think of it as** a toolbox made for one job. The tools are already chosen, and they fit together.
 
-An Angular app needs a compiler, a bundler, a dev server and a test runner. Without the CLI you would install and configure each one, then keep their versions compatible yourself.
-
-The CLI sets them up once, the same way in every project, so you can open an unfamiliar Angular app and already know how to run it.
-
-## How it works
-
-You install the CLI globally to get `ng new`. The new project also gets its own copy in `node_modules`. Inside the project, `ng` uses that local copy, so everyone on the team runs the same version.
+## Key points
 
 | Command | What it does |
-|---|---|
-| `ng new` | Creates a workspace with one app |
-| `ng serve` | Runs the app locally and rebuilds when you save |
-| `ng generate` | Creates a component, service, guard and so on |
-| `ng test` | Runs the unit tests with Vitest |
-| `ng build` | Writes a production build to `dist/` |
-| `ng add` | Installs a library and lets it configure itself |
-| `ng update` | Upgrades packages and migrates your code |
+| --- | --- |
+| `ng new` | Creates a new project |
+| `ng serve` | Runs the app while you develop |
+| `ng generate` | Creates a component, service and more |
+| `ng test` | Runs the unit tests |
+| `ng build` | Creates the files you deploy |
+| `ng add` | Installs a library and sets it up |
+| `ng update` | Upgrades Angular and your code |
 
-Most have a short form: `ng s`, `ng g`, `ng t`, `ng b`. Add `--help` to any command to see its options.
-
-Angular 22 needs Node.js 22.22.3, 24.15 or 26, or a later release in one of those lines.
+- **Short forms** work for common commands: `ng s`, `ng g`, `ng t` and `ng b`.
+- **Global or local?** You install the CLI globally to run `ng new`. Inside a project, `ng` uses the project's own copy, so the whole team has the same version.
+- **`--help`** shows the options of any command.
+- **Angular 22 needs Node.js** 22.22.3, 24.15 or 26, or a later release in one of those lines.
 
 ## Example
 
-```bash title="Terminal"
-# Install the CLI, then create a project
-bun install -g @angular/cli
-ng new shop --style=scss --ssr=false --package-manager=bun
+Create a project and open it in the browser.
 
+```bash title="Terminal"
+bun install -g @angular/cli
+
+ng new shop --style=scss --ssr=false --package-manager=bun
 cd shop
 ng serve --open
 ```
 
-Options worth knowing for `ng new`:
+- `--style` sets the type of stylesheet.
+- `--ssr=false` skips server-side rendering, where a server creates the first HTML.
+- `--open` opens the app in your browser.
 
-- `--style`: `css`, `scss`, `sass`, `less` or `tailwind`.
-- `--ssr`: adds server-side rendering, where the first HTML comes from a server.
-- `--package-manager`: `npm`, `yarn`, `pnpm` or `bun`.
-- `--dry-run`: lists the files without writing them.
+## When to use
 
-If you leave out the style or SSR option, the CLI asks you.
+- You start a new Angular project.
+- You do daily work, such as running, testing and building the app.
+- You add a library that supports `ng add`, such as Angular Material.
 
-## Common mistakes
+## When not to use
 
-- **Running `ng new` inside a project.** The CLI refuses: "This command is not available when running the Angular CLI inside a workspace."
-- **Relying on a global `ng` in CI.** Install the project's dependencies and run the local copy with `bunx ng build` or `npx ng build`.
+- You only want to try a small idea. The [online playground](https://angular.dev/playground) needs no installation.
+- Your project already uses another tool to run Angular, such as Nx. Use that tool's commands.
+- **Don't rely on the global `ng` on a build server.** Install the project's packages and run `bunx ng build`.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| A working setup in one command | Hides build details you may need to learn later |
+| Every project works in a similar way | Unusual build needs are harder to add |
+| Upgrades can change your code for you | Needs a supported version of Node.js |
 
 ## Quick recall
 
-<Recall q="Two developers have different global CLI versions. Why do they still get the same build?">
+<Recall q="What is the Angular CLI?">
 
-Inside a project, `ng` uses the version in that project's `node_modules`, not the global one.
-
-</Recall>
-
-<Recall q="What does ng add do that a plain package install does not?">
-
-It also runs the library's setup script, which can edit your configuration and files.
+The official command-line tool for Angular. Its `ng` command creates, runs, tests, builds and updates an app.
 
 </Recall>
 
-<Recall q="How do you see what a command would create before it touches your files?">
+<Recall q="What is the difference between the global and the local CLI?">
 
-Run it with `--dry-run`.
+The global one lets you run `ng new` anywhere. Inside a project, `ng` uses the local copy, so the team shares one version.
+
+</Recall>
+
+<Recall q="What does ng add do that a normal package install does not?">
+
+It also runs the library's setup script, which can change your configuration and files.
+
+</Recall>
+
+<Recall q="Which commands run, test and build an app?">
+
+`ng serve`, `ng test` and `ng build`.
 
 </Recall>
 
@@ -86,4 +98,3 @@ Run it with `--dry-run`.
 
 - [Angular CLI](https://angular.dev/tools/cli)
 - [Setting up the local environment](https://angular.dev/tools/cli/setup-local)
-- [`ng new` reference](https://angular.dev/cli/new)

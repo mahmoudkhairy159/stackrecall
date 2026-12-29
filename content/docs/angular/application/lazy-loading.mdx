@@ -1,6 +1,6 @@
 ---
 title: Lazy loading
-description: Download the code for a page only when the user opens it, so the first page loads faster.
+description: Lazy loading means downloading the code for a page only when it is needed.
 icon: PackageOpen
 level: intermediate
 related:
@@ -9,60 +9,27 @@ related:
   - /angular/application/guards-and-resolvers
 ---
 
-## In one line
+## Definition
 
-With lazy loading, a page's code goes into a separate file that the browser fetches when that page is first visited.
+**Lazy loading** means downloading code only when it is needed. In Angular, a page's code is usually fetched the first time the user opens that page.
 
-## Why it matters
+**Think of it as** streaming a series. You load the episode you want to watch, not every season at once.
 
-When a route names its component directly, that component is part of the first download. An admin area with charts then slows down every visitor, though few will ever open it.
+## Key points
 
-## How it works
+- **Eager loading** is the opposite: the code is part of the first download.
+- **A chunk** is a separate JavaScript file. The build creates one when code is loaded only through `import()`.
+- **One normal import undoes it.** If code in the first download imports the component directly, the component moves back into that download.
 
-A normal route uses `component`. A lazy one uses a function that calls `import()`:
+| Tool | What it loads later |
+| --- | --- |
+| `loadComponent` | One page |
+| `loadChildren` | A list of routes, for a whole section |
+| `@defer` | A part of a template, such as a chart |
 
-- **`loadComponent`** loads one page.
-- **`loadChildren`** loads a list of routes, for a whole section.
-
-The build sees the `import()` and puts that code in its own file, called a **chunk**. The router fetches it on the first visit. Later visits reuse it.
-
-If the file has a `default` export, `import()` is enough. Otherwise pick the class with `.then((m) => m.ClassName)`.
-
-The cost is a short wait on the first visit to that page. **Preloading** removes most of it: with `withPreloading(PreloadAllModules)`, the router fetches the other chunks once the first page has loaded.
-
-Load the landing page normally, and make the rest lazy.
+**Preloading** fetches the other lazy routes in the background after the app starts. Turn it on with `withPreloading(PreloadAllModules)`.
 
 ## Example
-
-```ts title="src/app/reports/sales-report.ts"
-import { Component } from '@angular/core';
-
-@Component({
-  selector: 'app-sales-report',
-  template: `<h1>Sales</h1>`,
-})
-export default class SalesReport {}
-```
-
-```ts title="src/app/reports/reports.routes.ts"
-import { Routes } from '@angular/router';
-
-const routes: Routes = [
-  { path: 'sales', loadComponent: () => import('./sales-report') },
-];
-
-export default routes;
-```
-
-```ts title="src/app/home.ts"
-import { Component } from '@angular/core';
-
-@Component({
-  selector: 'app-home',
-  template: `<h1>Home</h1>`,
-})
-export class Home {}
-```
 
 ```ts title="src/app/app.routes.ts"
 import { Routes } from '@angular/router';
@@ -70,39 +37,58 @@ import { Home } from './home';
 
 export const routes: Routes = [
   { path: '', component: Home },
-  { path: 'reports', loadChildren: () => import('./reports/reports.routes') },
+  {
+    path: 'reports',
+    loadComponent: () => import('./reports').then((m) => m.Reports),
+  },
 ];
 ```
 
-Opening `/` downloads none of the report code. Opening `/reports/sales` fetches it.
+`Home` is in the first download. The code for `Reports` is fetched only when someone opens `/reports`. Later visits use the code that is already loaded.
 
-To check, run `ng build`. The output lists the lazy files separately from the initial ones.
+## When to use
 
-For a heavy part inside a page, such as a chart below the fold, use a `@defer` block in the template instead.
+- Many users never open the page, such as an admin area.
+- A page needs a large library, such as charts or a text editor.
+- The app has many pages and the first load is slow.
 
-## Common mistakes
+## When not to use
 
-- **Also importing the class at the top of a file.** One normal import from code in the first download puts the component back into it.
-- **Making the landing page lazy.** The user needs it at once, so you only add another request.
-- **Relying on it for security.** Anyone can download a chunk. The server must check permissions.
+- It is the landing page. Users need it at once, so load it normally.
+- The component is tiny and always visible. A separate request saves nothing.
+- You want to hide code from users. Anyone can download a chunk, so use server permissions.
+
+## Pros and cons
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **Eager** | Pages open with no extra download | Larger first download |
+| **Lazy** | Smaller and faster first load | Short wait on the first visit to a page |
+| **Lazy with preloading** | Fast start, and later pages usually open at once | Downloads code the user may never need |
 
 ## Quick recall
 
-<Recall q="What turns a page into a separate file?">
+<Recall q="What is lazy loading?">
 
-Loading it only through `import()`, in `loadComponent` or `loadChildren`. The build then splits it off.
-
-</Recall>
-
-<Recall q="You made a route lazy but the initial size did not drop. What do you check?">
-
-Whether other code in the initial download still imports the component, or the library that makes it big, in the normal way.
+Downloading code only when it is needed, instead of in the first download.
 
 </Recall>
 
-<Recall q="What does preloading change?">
+<Recall q="What is the difference between loadComponent and loadChildren?">
 
-The other chunks are fetched in the background after the first page loads, so later pages open without a wait.
+`loadComponent` loads one page. `loadChildren` loads a list of routes for a whole section.
+
+</Recall>
+
+<Recall q="What is the main drawback of lazy loading?">
+
+A short wait the first time a page is opened. Preloading can remove most of it.
+
+</Recall>
+
+<Recall q="Why might a lazy page still be in the first download?">
+
+Another file in that download imports it in the normal way, so the build can't split it off.
 
 </Recall>
 

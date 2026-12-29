@@ -1,6 +1,6 @@
 ---
 title: Routing
-description: Read a route from left to right, follow a course ID into a controller and tell two kinds of 404 apart.
+description: The way Laravel connects a URL and an HTTP method to the code that answers.
 icon: Signpost
 level: beginner
 related:
@@ -10,106 +10,95 @@ related:
   - /laravel/eloquent/models
 ---
 
-## In one line
+## Definition
 
-A **route** matches an HTTP method and a path to the function or controller action that should answer.
+**Routing** connects an HTTP method and a URL to the code that should answer the request.
 
-## Why it matters
+**Think of it as** a receptionist. You say what you want, and the receptionist sends you to the right office.
 
-Lina clicks **Popular courses**. The browser requests `GET /courses/popular`, but the app tries to find a course with the ID `popular` and returns 404.
+## Key points
 
-A route like `/courses/{course}` can match any single path segment by default. A specific path can get lost behind it. Give each URL a clear meaning and limit what the parameter can match.
+- **A route has three main parts:** a method (`GET`, `POST`), a path (`/posts`) and an action (a controller method or function).
+- **Route parameters** such as `{post}` take a value from the URL.
+- **Route model binding** turns that value into a model. If no row exists, Laravel returns 404.
+- **Named routes** let you create links by name, so a path can change without breaking them.
 
-## How it works
-
-### Pick the route file
-
-| File | Typical use | What Laravel applies by default |
+| File | Use it for | Default behavior |
 | --- | --- | --- |
-| `routes/web.php` | Browser pages and forms | Sessions and CSRF protection |
-| `routes/api.php` | A stateless API | The `api` middleware group and `/api` URL prefix |
+| `routes/web.php` | Browser pages and forms | Sessions and CSRF protection against forged forms |
+| `routes/api.php` | APIs for other apps | No session, and URLs start with `/api` |
 
-In a new application, `php artisan install:api` creates the API route file and installs Sanctum. You can return JSON from either file. Choose based on how the request should be handled.
-
-### Match a route, then find the model
-
-1. **Match the request.** `GET /courses/10` matches `GET /courses/{course}`. The value of `{course}` is `10`.
-2. **Resolve the model.** With a controller parameter named `Course $course`, Laravel looks up the model using its route key, normally `id`. This is **implicit route model binding**.
-3. **Run the action.** If course 10 exists and the other checks pass, the method receives the loaded object. If the row is missing, Laravel returns 404 before the action runs.
-
-For URLs such as `/courses/sql-basics`, use `{course:slug}` with a unique `slug` column and remove any numeric constraint. By default, binding skips soft-deleted rows.
+A new app has no `api.php`. Add it with `php artisan install:api`.
 
 ## Example
 
-Group the course URLs under one path prefix and one name prefix. Assume `popular` lists published courses and `show` uses the [course controller](/laravel/core/service-container) from the container lesson.
+These routes list posts, show one post and save a new one.
 
 ```php title="routes/web.php"
-<?php
+Route::get('/posts', [PostController::class, 'index'])->name('posts.index');
 
-use App\Http\Controllers\CourseController;
-use App\Http\Controllers\EnrollmentController;
-use Illuminate\Support\Facades\Route;
+Route::get('/posts/{post}', [PostController::class, 'show'])->name('posts.show');
 
-Route::prefix('courses')->name('courses.')->group(function () {
-    Route::get('/popular', [CourseController::class, 'popular'])
-        ->name('popular');
-
-    Route::get('/{course}', [CourseController::class, 'show'])
-        ->whereNumber('course')
-        ->name('show');
-});
-
-Route::post('/enrollments', [EnrollmentController::class, 'store'])
+Route::post('/posts', [PostController::class, 'store'])
     ->middleware('auth')
-    ->name('enrollments.store');
+    ->name('posts.store');
 ```
 
-`whereNumber('course')` checks for digits. It doesn't query the database. In this example, course 10 is SQL Basics and course 99 doesn't exist.
+```php title="PostController"
+class PostController extends Controller
+{
+    public function show(Post $post): View
+    {
+        return view('posts.show', ['post' => $post]);
+    }
+}
+```
 
-| Request | What happens |
+`GET /posts/5` loads post 5 and passes it to `show`. The names `{post}` and `$post` must match. In a view, `route('posts.show', $post)` creates the link.
+
+## When to use
+
+- **A normal route** for one page or action.
+- **`Route::resource()`** for the standard create, read, update and delete pages of a model.
+- **`Route::apiResource()`** for the same in an API, without the form pages.
+- **A route group** when several routes share a prefix or middleware.
+
+## When not to use
+
+- **Don't put business logic in route files.** Use a controller or a service.
+- **Don't use `GET` to change data.** Browsers and search engines can open links by themselves.
+- **Don't use a full resource route** when you need only one or two actions. Limit it with `only()` or write normal routes.
+
+## Pros and cons
+
+| Pros | Cons |
 | --- | --- |
-| `GET /courses/popular` | The fixed route calls `popular` |
-| `GET /courses/10` | Binding finds SQL Basics and passes it to `show` |
-| `GET /courses/abc` | No course route accepts that path, so 404 |
-| `GET /courses/99` | The route matches but binding finds no row, so 404 |
-| `GET /enrollments` | Only POST is defined for that path, so 405 |
-
-Build links from **route names**. If you later change the path prefix to `classes`, this expression follows the change.
-
-```php title="Generate a relative URL"
-route('courses.show', ['course' => 10], false); // /courses/10
-```
-
-For a standard set of API actions, `Route::apiResource('courses', CourseController::class)` creates routes for `index`, `store`, `show`, `update` and `destroy`. Declare extra fixed paths before a resource that could match them. Use `php artisan route:list -v` to inspect methods, names, actions and middleware.
-
-## Common mistakes
-
-- **Using different parameter names.** For implicit binding, pair `{course}` with `Course $course` in the controller.
-- **Writing `/api` twice.** The default API prefix is already applied to `routes/api.php`.
-- **Confusing a match with permission.** Binding finds a course. A [policy](/laravel/security/authorization) decides whether the current user may edit it.
+| All URLs are easy to find | Route files grow long in large apps |
+| Model binding removes repeated lookup code | Binding runs a query you may not notice |
+| Groups share middleware and prefixes | Order matters: `/posts/{post}` can catch `/posts/popular` if it comes first |
 
 ## Quick recall
 
-<Recall q="Why can the same 404 mean two different things for courses abc and 99?">
+<Recall q="What is a route?">
 
-`abc` fails the numeric path constraint, so no route matches. `99` passes the constraint, but the database has no matching course.
-
-</Recall>
-
-<Recall q="What stops the word popular from being looked up as a course ID?">
-
-The fixed route appears first, and `whereNumber('course')` also rules out letters. Either protects this path.
+A rule that connects an HTTP method and a URL to the code that answers.
 
 </Recall>
 
-<Recall q="Why does opening the enrollment URL in a browser tab return 405 here?">
+<Recall q="What is route model binding?">
 
-Opening a URL sends GET. The enrollment route accepts POST, which is the method the form should send.
+Laravel uses the value in the URL to load the matching model and passes it to your action. It returns 404 if no row exists.
 
 </Recall>
 
-<Recall q="If the URL moves to /classes/10, which part of the group changes?">
+<Recall q="What is the difference between web.php and api.php?">
 
-Change the path prefix to `classes`. Keep the name prefix `courses.` so calls to `route('courses.show', ...)` still work.
+`web.php` is for browser pages, with sessions and CSRF protection. `api.php` is for APIs without a session, and its URLs start with `/api`.
+
+</Recall>
+
+<Recall q="Why should you name your routes?">
+
+Links use the name, so you can change the path in one place without breaking them.
 
 </Recall>

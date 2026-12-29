@@ -1,6 +1,6 @@
 {
   "title": "Building an application",
-  "description": "Pages, forms, speed and tests.",
+  "description": "Routing, lazy loading, guards, forms, change detection and testing in Angular.",
   "pages": [
     "routing",
     "lazy-loading",

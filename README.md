@@ -39,7 +39,7 @@ The sidebar, home page, category page and search pick the topic up on their own.
 
 ### Writing a topic
 
-- **PHP examples:** a block that opens with `<?php` must be a complete program, followed by a `text` block titled `Output`. The check runs it and compares the two. Leave `<?php` out for an excerpt. In `guide` categories such as Laravel, code needs its framework, so only the syntax of complete files is checked. In `topic` categories such as Databases, every PHP block is a short Laravel excerpt and gets a syntax check.
+- **PHP examples:** a block that opens with `<?php` must be a complete program, followed by a `text` block titled `Output`. The check runs it and compares the two. Leave `<?php` out for an excerpt. In `guide` categories such as Laravel, code needs its framework, so only the syntax of complete files is checked. In `topic` categories, a complete example followed by its output is run, and every other PHP block gets a syntax check.
 - **Another language:** put a second code block right after the first and give both a tab, such as ` ```ts tab="TypeScript" `.
 - **Diagrams:** use a `mermaid` code block.
 - **Questions:** `<Recall q="Your question?">` with the answer inside, 3 to 5 per topic.

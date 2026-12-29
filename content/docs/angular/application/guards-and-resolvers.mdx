@@ -1,6 +1,6 @@
 ---
 title: Guards and resolvers
-description: A guard decides whether a page may open, and a resolver loads its data before it does.
+description: A guard decides whether a page may open, and a resolver loads its data before it opens.
 icon: DoorOpen
 level: intermediate
 related:
@@ -9,68 +9,46 @@ related:
   - /angular/services/http-client
 ---
 
-## In one line
+## Definition
 
-Both are functions the router runs before it shows a page. A **guard** answers "may this open?" and a **resolver** fetches what the page needs.
+A **guard** is a function that decides whether the router may open or leave a page.
 
-## Why it matters
+A **resolver** is a function that loads data before the page opens.
 
-Without a guard, a signed-out visitor who opens `/account` sees a broken page for a moment and then an error. If you put the check in the component, it runs after the page has started, and every page has to repeat it.
+**Think of it as** a restaurant. The guard checks your booking at the door. The resolver puts the food on the table before you sit down.
 
-## How it works
+## Key points
 
-A guard returns one of these, or a Promise or Observable of one:
+| | Guard | Resolver |
+| --- | --- | --- |
+| **Question** | May this page open? | What data does it need? |
+| **Returns** | `true`, `false` or a redirect | The data |
+| **Runs** | First | After the guards allow it |
 
-- `true`: continue.
-- `false`: stay where you are.
-- A `UrlTree` from `router.parseUrl()` or `createUrlTree()`: go there instead.
+| Guard type | When it runs |
+| --- | --- |
+| `canActivate` | Before opening a page |
+| `canActivateChild` | Before opening a child page |
+| `canDeactivate` | Before leaving a page |
+| `canMatch` | While choosing a route. If it says no, the router tries the next one |
 
-There are four kinds. `canActivate` runs before entering and `canDeactivate` before leaving, for example with unsaved changes. `canActivateChild` covers the routes below. `canMatch` decides whether the route counts at all, and if not, the router tries the next one.
-
-A resolver returns data. The router waits for it, then opens the page. With `withComponentInputBinding()`, the result arrives as an input with the same name.
-
-During that wait the old page stays visible. If the data is slow, open the page at once and show a loading state with `httpResource` instead.
+- **To redirect, return a `UrlTree`**, an object that describes a URL. Create it with `router.createUrlTree()`.
+- **Guards are not security.** They run in the browser, where users can bypass them. The server must check permissions too.
 
 ## Example
 
-```ts title="src/app/account-access.ts"
-import { HttpClient } from '@angular/common/http';
-import { Service, inject, signal } from '@angular/core';
-import { CanActivateFn, ResolveFn, Router } from '@angular/router';
-
-export interface Profile {
-  name: string;
-}
-
-@Service()
-export class Session {
-  readonly signedIn = signal(false);
-}
-
-export const signedInGuard: CanActivateFn = (route, state) => {
-  if (inject(Session).signedIn()) return true;
-
-  return inject(Router).createUrlTree(['/login'], {
-    queryParams: { returnUrl: state.url },
-  });
-};
-
-export const profileResolver: ResolveFn<Profile> = () =>
-  inject(HttpClient).get<Profile>('/api/profile');
-```
-
 ```ts title="src/app/account.routes.ts"
-import { Component, input } from '@angular/core';
-import { Routes } from '@angular/router';
-import { Profile, profileResolver, signedInGuard } from './account-access';
+import { HttpClient } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { CanActivateFn, ResolveFn, Router, Routes } from '@angular/router';
+import { Account, Profile } from './account';
+import { Session } from './session';
 
-@Component({
-  selector: 'app-account',
-  template: `<h1>Hello, {{ profile().name }}</h1>`,
-})
-export class Account {
-  readonly profile = input.required<Profile>();
-}
+const signedInGuard: CanActivateFn = () =>
+  inject(Session).signedIn() || inject(Router).createUrlTree(['/login']);
+
+const profileResolver: ResolveFn<Profile> = () =>
+  inject(HttpClient).get<Profile>('/api/profile');
 
 export const accountRoutes: Routes = [
   {
@@ -82,31 +60,50 @@ export const accountRoutes: Routes = [
 ];
 ```
 
-Guards run before resolvers, so a signed-out visitor never triggers the profile request.
+A signed-out visitor goes to the login page, and the profile is never requested. For a signed-in user, the router loads the profile and then opens the page. With `withComponentInputBinding()`, the page receives it in an input named `profile`.
 
-## Common mistakes
+## When to use
 
-- **Treating a guard as security.** Code in the browser can be changed by the user. The server must check every request.
-- **Calling `navigate()` and returning `false`.** That starts a second navigation. Return a `UrlTree` instead.
-- **Ignoring resolver errors.** A failed request cancels the navigation and the click seems to do nothing. Handle the error, or set `withNavigationErrorHandler`.
+- **Guard:** a page is only for signed-in users or a certain role.
+- **Guard:** you want to warn about unsaved changes before the user leaves.
+- **Resolver:** the page makes no sense without its data, and the data loads fast.
+
+## When not to use
+
+- Don't use a guard as the only protection for private data.
+- Don't use a resolver for slow data. Open the page and show a loading state with [`httpResource`](/angular/services/http-client).
+- Don't use a guard to hide one button. Use `@if` in the template.
+
+## Pros and cons
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **Guard** | One rule can protect many pages | Can be bypassed. A slow check delays the page |
+| **Resolver** | The page opens with its data ready | The user waits on the old page. An unhandled error stops the navigation |
 
 ## Quick recall
 
-<Recall q="A guard protects the admin page. Why must the API still check permissions?">
+<Recall q="What is the difference between a guard and a resolver?">
 
-The guard runs in the user's browser, where it can be bypassed. Only the server can protect the data.
-
-</Recall>
-
-<Recall q="How does a guard send the user to the login page?">
-
-It returns a `UrlTree` for that page.
+A guard decides whether a page may open or be left. A resolver loads the page's data before it opens.
 
 </Recall>
 
-<Recall q="When is a loading state better than a resolver?">
+<Recall q="Which runs first, the guard or the resolver?">
 
-When the data can be slow. A resolver leaves the user on the old page with no sign that anything is happening.
+The guard. If it blocks the page, the resolver doesn't run.
+
+</Recall>
+
+<Recall q="Why is a guard not real security?">
+
+It runs in the user's browser, where it can be bypassed. The server must check permissions.
+
+</Recall>
+
+<Recall q="When should you avoid a resolver?">
+
+When the data is slow. The user stays on the old page until it arrives, so a loading state is better.
 
 </Recall>
 

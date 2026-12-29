@@ -1,6 +1,6 @@
 ---
 title: Caching data
-description: Cache a public course list for five minutes, choose the right key and see when the database runs again.
+description: Caching data means saving the result of slow work, so later requests can reuse it.
 icon: Archive
 level: intermediate
 related:
@@ -9,118 +9,89 @@ related:
   - /system-design/caching
 ---
 
-## In one line
+## Definition
 
-A **cache** saves a result so the next request can reuse it while it's still fresh enough.
+A **cache** is a fast, temporary store for results, so the app can reuse them instead of doing the same work again.
 
-## Why it matters
+**Think of it as** writing a phone number on a note. Reading the note is faster than looking the number up again, but the note can become old.
 
-Maya's public instructor page lists her ten most recent course IDs and titles. Hundreds of students can ask for the same list between edits. Repeating the query for every visit adds work.
+## Key points
 
-Her last available seat is different. The enrollment must check the current database value when it claims the seat. A cached count can be useful for display but can't [reserve a seat](/databases/transactions/locks-and-deadlocks).
+- **Hit:** the value is in the cache. **Miss:** it isn't, so the app must build it.
+- **TTL** (time to live) is how long a value may be reused.
 
-## How it works
+| Method | What it does |
+| --- | --- |
+| **`Cache::remember()`** | Returns the saved value, or builds and saves it |
+| **`Cache::flexible()`** | Can return an old value and refresh it after the response |
+| **`Cache::forget()`** | Removes one value |
 
-### Follow one cache key
-
-`Cache::remember` takes a key, a lifetime and a function that builds the value. Laravel runs the function on a **miss**. On a **hit** it returns the saved result.
-
-```mermaid
-flowchart TD
-  read{"Entry available?"} -->|Yes| hit["Read saved list"]
-  read -->|No| miss["Query courses"]
-  miss --> save["Save for 5 minutes"]
-  hit --> show["Show the list"]
-  save --> show
-```
-
-Imagine sequential requests with a five-minute lifetime and no early removal.
-
-| Time | Event | What Lina sees |
-| --- | --- | --- |
-| 12:00 | Miss. Run the query and save the list. | SQL Basics |
-| 12:02 | Maya renames the course. | The stored list still says SQL Basics. |
-| 12:03 | Hit. Skip the query. | SQL Basics |
-| 12:06 | The entry has expired. Run the query again. | SQL Foundations |
-
-The lifetime, often called **TTL**, is how long an entry can be reused. Expiry alone doesn't run the query. The next request rebuilds the entry.
-
-### Decide who can share a result
-
-Finish this sentence before naming the key. **Two requests may share this value if they have the same ...**
-
-Here, anyone looking at the same instructor gets the same public list. Include the instructor ID. If you later add a language or page filter, include those too. A personalized list would also need the current user's identity and appropriate access checks.
+- **The key must include everything that changes the result**, such as the user ID, language or page number.
+- **Store simple arrays, not models.** They are smaller and safer to restore.
 
 ## Example
 
-```php title="app/Services/PublicCourseList.php"
-<?php
+The home page shows the ten most viewed posts. Save the list for ten minutes.
 
-namespace App\Services;
-
-use App\Models\Course;
-use Illuminate\Support\Facades\Cache;
-
-class PublicCourseList
-{
-    public function forInstructor(int $instructorId): array
-    {
-        $key = "courses:public:instructor:{$instructorId}";
-
-        return Cache::remember($key, 300, fn () => Course::query()
-            ->where('instructor_id', $instructorId)
-            ->where('status', 'published')
-            ->orderByDesc('id')
-            ->limit(10)
-            ->get(['id', 'title'])
-            ->map(fn (Course $course) => [
-                'id' => $course->id,
-                'title' => $course->title,
-            ])
-            ->all());
-    }
-}
+```php title="Popular posts"
+$posts = Cache::remember('posts:popular', now()->addMinutes(10), function () {
+    return Post::orderByDesc('views')
+        ->limit(10)
+        ->get(['id', 'title'])
+        ->toArray();
+});
 ```
 
-Call `$list->forInstructor(7)` twice. With an empty, working cache, the first call fetches Maya's courses. The second can return the saved array. Instructor 9 gets a different key. A database-backed cache can still make its own database calls.
+```php title="Remove it when a title changes"
+$post->update(['title' => $newTitle]);
 
-To show an edit sooner, remove the entry **after the change commits**.
-
-```php
-Cache::forget('courses:public:instructor:7');
+Cache::forget('posts:popular');
 ```
 
-This works for one known key. If many pages include the course, see [cache tags and invalidation](/laravel-performance/cache-tags-and-invalidation).
+The first request runs the query and saves the list. Later requests reuse it until the ten minutes pass or `forget()` removes it.
 
-## Common mistakes
+## When to use
 
-- **Loading the data before `remember`.** A query that runs outside the callback still runs on a hit.
-- **Caching whole models.** Store the simple fields that the page needs. New Laravel 13 apps restrict which PHP classes can be restored from the cache.
-- **Assuming only one request can miss.** Several requests can all see an empty key and rebuild it at once. For expensive work, consider a shared cache lock and recheck the key after acquiring it.
-- **Measuring only hits.** Time the first visit after expiry too. A slow query still affects anyone who rebuilds the value.
+- The same result is read often and changes rarely.
+- Building the result is slow, such as a report or an API call.
+- Slightly old data is acceptable.
+
+## When not to use
+
+- The value must be exact, such as a bank balance or the last item in stock.
+- The data changes almost as often as it is read.
+- The query is slow because of a missing index. Fix that first.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Faster responses | Users can see old data |
+| Less work for the database | You must decide when to remove values |
+| Fewer calls to outside services | A bad key can show one user's data to another |
 
 ## Quick recall
 
-<Recall q="Maya edits a title two minutes after it was cached. Why does Lina still see the old title?">
+<Recall q="What is a cache?">
 
-The stored list is independent of the course row. It stays available until it expires or something removes it.
-
-</Recall>
-
-<Recall q="The list now supports two languages. What must change in the cache key?">
-
-Include the language as well as the instructor ID. Otherwise the first language cached could appear on both pages.
+A fast, temporary store for results, so the app doesn't have to do the same work again.
 
 </Recall>
 
-<Recall q="Does the server automatically rebuild the list after 300 seconds?">
+<Recall q="What are a cache hit and a cache miss?">
 
-No. With `remember`, the next request that misses the cache builds it.
+A hit means the value was found in the cache. A miss means it wasn't, so the app must build it.
 
 </Recall>
 
-<Recall q="The cache shows one open seat. Is it safe to add an enrollment based on that value?">
+<Recall q="What does Cache::remember() do?">
 
-No. Another student may have taken the seat. Check and claim it in the database as part of the enrollment transaction.
+It returns the saved value. If there is none, it runs your function, saves the result and returns it.
+
+</Recall>
+
+<Recall q="What is the main drawback of caching?">
+
+The saved value can be out of date. You need a TTL, a way to remove it, or both.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Scopes and casts
-description: Use one rule to find published courses and convert stored values into PHP enums, dates and arrays.
+description: A scope is a reusable query filter. A cast converts a column to a PHP type.
 icon: Funnel
 level: intermediate
 related:
@@ -9,138 +9,103 @@ related:
   - /laravel/eloquent/collections
 ---
 
-## In one line
+## Definition
 
-A **scope** changes which rows a query returns. A **cast** changes how a model reads or writes a value.
+A **scope** is a reusable query condition that you define on a model.
 
-## Why it matters
+A **cast** converts a column's value to a useful PHP type when you read it, and back again when you save it.
 
-Lina should see published courses in both search results and the catalog. Maya can also see her own drafts on her dashboard. Copying the publication rule into every query makes it easy to forget one.
+**Think of it as** a shop website. A scope is the "In stock" filter, which chooses the products. A cast is the currency setting, which changes how a price looks but not which products you see.
 
-There is a second problem. The database stores the word `published`. PHP code should be able to refer to a named status without spelling that string in every comparison.
+## Key points
 
-## How it works
-
-### Decide what should change
-
-| You want to… | Use | Example |
+| Tool | When it runs | Example |
 | --- | --- | --- |
-| Reuse a filter when needed | Local scope | Show published courses |
-| Apply a rule to model queries by default | Global scope | Exclude soft-deleted rows |
-| Read a column as a PHP type | Cast | Read status as an enum |
+| **Local scope** | Only when you call it | `Post::published()` |
+| **Global scope** | On every Eloquent query for the model, unless you remove it | Soft deletes hide deleted rows |
+| **Cast** | When you read or set the attribute | Text to an enum, a date or an array |
+| **Accessor** | When you read the attribute | First and last name to `full_name` |
 
-A **local scope** runs when you call it. A **global scope** applies automatically unless you remove it from the query. Making publication a global rule would hide drafts from Maya's ordinary queries too.
+**Accessor or cast?** Use a cast for a standard type change. Use an accessor when you need your own code to build or format a value.
 
-### Follow two rows
-
-| ID | Course | Stored status |
-| --- | --- | --- |
-| 10 | SQL Basics | published |
-| 20 | Web Design | draft |
-
-Filtering by publication should leave just course 10. Casting status on its own should leave **both** rows available.
+**Remember:** a scope changes which rows you get. A cast changes the type of a value.
 
 ## Example
 
-Define the two allowed PHP values. A **backed enum** connects each case to a value the database can store.
-
-```php title="app/Enums/CourseStatus.php"
-<?php
-
-namespace App\Enums;
-
-enum CourseStatus: string
-{
-    case Draft = 'draft';
-    case Published = 'published';
-}
-```
-
-The [model](/laravel/eloquent/models) lists its casts in one method. The `#[Scope]` attribute makes the protected method available on the query builder.
-
-```php title="app/Models/Course.php"
-<?php
-
-namespace App\Models;
-
-use App\Enums\CourseStatus;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
-
-#[Fillable(['title'])]
-class Course extends Model
+```php title="app/Models/Post.php"
+class Post extends Model
 {
     protected function casts(): array
     {
-        return [
-            'instructor_id' => 'integer',
-            'status' => CourseStatus::class,
-        ];
+        return ['published_at' => 'datetime'];
     }
 
     #[Scope]
     protected function published(Builder $query): void
     {
-        $query->where('status', CourseStatus::Published->value);
+        $query->where('published_at', '<=', now());
     }
 
-    #[Scope]
-    protected function taughtBy(Builder $query, int $instructorId): void
+    protected function shortTitle(): Attribute
     {
-        $query->where('instructor_id', $instructorId);
+        return Attribute::get(fn () => Str::limit($this->title, 30));
     }
 }
 ```
 
-Suppose Maya, user 7, teaches both courses.
+```php title="Using them"
+$post = Post::published()->firstOrFail(); // Scope
 
-```php title="Maya's published courses"
-use App\Enums\CourseStatus;
-use App\Models\Course;
-
-$courses = Course::taughtBy(7)->published()->get();
-
-$course = $courses->firstOrFail();
-$isPublished = $course->status === CourseStatus::Published;
+$post->published_at->format('d M Y');     // Cast: a date object
+$post->short_title;                       // Accessor: a new value
 ```
 
-1. The scopes add two filters before the query runs. SQL Basics matches both.
-2. The cast turns the stored string into `CourseStatus::Published` when you read the attribute. The comparison is `true`.
-3. Assigning `CourseStatus::Draft` and saving would write `draft` back to the column.
+The scope filters in the database. The cast and the accessor work in PHP, after the row is loaded.
 
-The same approach works for other types. A `datetime` cast lets you call date methods on a timestamp. An `array` cast turns a JSON column into a PHP array.
+## When to use
 
-## Common mistakes
+- **Local scope:** the same filter appears in several queries.
+- **Global scope:** a rule must almost always apply, such as showing only the current company's data.
+- **Cast:** a column holds a date, boolean, enum or JSON.
+- **Accessor:** you often show a value built from other fields.
 
-- **Comparing an enum with a string.** After the cast, compare the attribute to its enum case. Use `->value` when you need the stored string.
-- **Expecting a cast to filter data.** A cast changes a value's representation. The query still needs the scope.
-- **Editing one item of an array cast directly.** Copy the array to a variable, edit it, assign it back and save.
-- **Adding a loose OR condition.** Group related alternatives inside a `where` closure so they can't bypass another filter.
+## When not to use
+
+- **Global scope:** if many pages need the hidden rows. A local scope is easier to notice.
+- **Local scope:** for a simple filter used once. Write `where()` directly.
+- **Accessor:** for values you must search or sort by in the database, which can't see them.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Local scope** | Clear name, no repeated filter | You can forget to call it |
+| **Global scope** | Applied for you | Hidden, so results can surprise you |
+| **Cast** | One line, works for reading and saving | Special types need their own cast class |
+| **Accessor** | Can run your own code | Slow code in it is repeated for each model |
 
 ## Quick recall
 
-<Recall q="Maya needs to see both published courses and drafts. Which scope should her dashboard call?">
+<Recall q="What is the difference between a scope and a cast?">
 
-Call `taughtBy(7)` alone. The local `published()` scope runs only when requested.
-
-</Recall>
-
-<Recall q="The catalog needs to exclude scheduled courses until their start date. Where does that rule belong?">
-
-Put the extra date condition in the catalog's reusable visibility scope. A date cast can help display the start date, but it doesn't exclude any rows.
+A scope changes which rows a query returns. A cast changes the PHP type of a value on the model.
 
 </Recall>
 
-<Recall q="What does PHP see when you read the published status, and what does the database store?">
+<Recall q="What is the difference between a local and a global scope?">
 
-PHP sees `CourseStatus::Published`. The database stores its backing string, `published`.
+A local scope runs only when you call it. A global scope runs on every Eloquent query for that model unless you remove it.
 
 </Recall>
 
-<Recall q="A soft-deleted course still exists in the table. Why might an ordinary model query miss it?">
+<Recall q="When do you use an accessor and not a cast?">
 
-The soft-delete global scope filters those rows by default. Use `withTrashed()` when the query should include them.
+When you need your own code to build or format a value. A cast is enough for a standard type such as a date or an enum.
+
+</Recall>
+
+<Recall q="What is the main drawback of a global scope?">
+
+It is hidden. A query can miss rows, and the reason isn't visible in that query.
 
 </Recall>

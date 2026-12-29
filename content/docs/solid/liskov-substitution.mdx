@@ -1,6 +1,6 @@
 ---
 title: Liskov Substitution
-description: Every child class should be able to replace its parent class.
+description: Objects of a parent class should be replaceable with objects of a child class without breaking the program.
 icon: Replace
 level: intermediate
 related:
@@ -10,169 +10,132 @@ related:
   - /design-patterns/structural/proxy
 ---
 
-## In one line
+## Definition
 
-Every **child class** should be able to **replace its parent class**.
+The **Liskov Substitution Principle** (LSP) says: "Objects of a parent class should be replaceable with objects of a child class without breaking the program."
 
-This means the code still works when you give it the child instead of the parent.
+In plain words, a child must keep every promise its parent makes. The same goes for a class that implements an interface.
 
-## Why it matters
+**Think of it as** a substitute teacher. The school can send any of them, and the lesson still goes on.
 
-A document app has a `Storage` interface with `read()` and `write()`. Someone adds an archive that can only be read:
+## Key points
 
-```php title="A promise the class can't keep"
-final class ArchiveStorage implements Storage
-{
-    public function read(string $name): ?string { /* ... */ }
+| A child must not | Example of breaking it |
+| --- | --- |
+| **Ask for more** | The parent accepts any text, but the child rejects empty text |
+| **Give less** | The parent returns a sorted list, but the child returns it unsorted |
+| **Surprise the caller** | The child throws "not supported" |
 
-    public function write(string $name, string $content): void
-    {
-        throw new LogicException('The archive is read-only.');
-    }
-}
-```
-
-PHP accepts this class, because its methods have the right names and types. Then a nightly job receives the archive, tries to save a report and crashes.
-
-The quick fix is `if ($storage instanceof ArchiveStorage)`. Soon every caller has to know every kind of storage.
-
-## How it works
-
-Think of a substitute teacher. The school can send any of them, because the lesson can go on as planned. One who says "I don't teach maths" to a group waiting for a maths lesson is not a real substitute, even with the right badge.
-
-The parent type (a class or an interface) makes **promises** to its callers. A child has to keep them:
-
-| Rule | The parent promises | A child that breaks it |
-| --- | --- | --- |
-| **Don't ask for more** | "I accept any text" | Rejects empty text |
-| **Don't give less** | "I return a sorted list" | Returns it unsorted |
-| **Don't surprise** | "I save the file" | Throws "not supported" |
-| **Don't change what is fixed** | "My value never changes" | Adds a method that changes it |
-
-The other direction is fine. A child may accept **more** than its parent and promise **more** about its result.
-
-### What PHP checks, and what it doesn't
-
-- **PHP checks the types** of parameters and return values. The rules are called [covariance and contravariance](/oop/advanced/covariance-and-contravariance).
-- **PHP can't check the behavior.** "Sorted" and "saves the file" are not types. That part is up to you and your tests.
-
-### When to think about it
-
-- **You extend a class or implement an interface.** Ask whether you can keep every promise.
-- **You want to write "not supported".** Split the parent type instead, so that each class promises only what it can do.
-- **You want to write `instanceof` in a caller.** Look for a child that breaks a promise.
-
-The name comes from Barbara Liskov, the computer scientist who described the idea in 1987.
-
-**To remember it:** L is for the substitute teacher. The lesson continues, whoever comes.
+- **PHP checks the types**, not the behavior. A class can run and still break this principle.
+- **A famous trap is `Square extends Rectangle`.** If callers can set the width alone, they expect the height to stay the same. A square must change both.
 
 ## Example
 
-Reading and writing are now two separate promises. `ArchiveStorage` makes only the one it can keep.
+```php title="Before: a promise the child can't keep"
+class Bird
+{
+    public function fly(): string { return 'Flying'; }
+}
 
-```php title="storage.php"
+class Penguin extends Bird
+{
+    public function fly(): string { throw new LogicException("Can't fly"); }
+}
+```
+
+```php title="After: birds.php"
 <?php
 
 declare(strict_types=1);
 
-interface ReadableStorage
+interface Bird
 {
-    public function read(string $name): ?string;
+    public function eat(): string;
 }
 
-interface WritableStorage extends ReadableStorage
+interface FlyingBird extends Bird
 {
-    public function write(string $name, string $content): void;
+    public function fly(): string;
 }
 
-final class MemoryStorage implements WritableStorage
+final class Sparrow implements FlyingBird
 {
-    /** @var array<string, string> */
-    private array $files = [];
+    public function eat(): string { return 'Sparrow eats seeds'; }
 
-    public function read(string $name): ?string
-    {
-        return $this->files[$name] ?? null;
-    }
-
-    public function write(string $name, string $content): void
-    {
-        $this->files[$name] = $content;
-    }
+    public function fly(): string { return 'Sparrow flies'; }
 }
 
-final class ArchiveStorage implements ReadableStorage
+final class Penguin implements Bird
 {
-    public function read(string $name): ?string
-    {
-        return $name === '2019.txt' ? 'Old report' : null;
-    }
+    public function eat(): string { return 'Penguin eats fish'; }
 }
 
-function saveReport(WritableStorage $storage): void
+function feed(Bird $bird): void
 {
-    $storage->write('today.txt', 'New report');
+    echo $bird->eat(), "\n";
 }
 
-function show(ReadableStorage $storage, string $name): string
+function release(FlyingBird $bird): void
 {
-    return $storage->read($name) ?? 'Not found';
+    echo $bird->fly(), "\n";
 }
 
-$memory = new MemoryStorage();
-saveReport($memory);
-
-echo show($memory, 'today.txt'), "\n";
-echo show(new ArchiveStorage(), '2019.txt'), "\n";
+feed(new Sparrow());
+feed(new Penguin());
+release(new Sparrow());
 ```
 
 ```text title="Output"
-New report
-Old report
+Sparrow eats seeds
+Penguin eats fish
+Sparrow flies
 ```
 
-`show()` works with both classes and never asks which one it has. Passing the archive to `saveReport()` is now a type error, so your editor or a static analysis tool can warn you before the code runs.
+Each class now promises only what it can do. `feed()` works with every bird, and passing a penguin to `release()` is a type error.
 
-## Trade-offs
+## When to use
 
-- Callers can trust the type and need no special cases.
-- You may need more interfaces, each with a smaller promise.
-- You have to write the promises down yourself, in a comment or in tests that you run against every child.
+- You extend a class or implement an interface. Check that you can keep every promise.
+- You are about to write "not supported" in a method. Split the parent type instead.
+- A caller needs `instanceof` to treat one child differently. Look for a broken promise.
 
-## Common mistakes
+## When not to use
 
-- **Thinking that "PHP accepts it" is enough.** PHP compares types, not behavior.
-- **Trusting everyday language.** A square is a rectangle in geometry. But code that sets the width of a `Rectangle` expects the height to stay the same, and a `Square` has to change both.
-- **Doing nothing instead of throwing.** An empty `write()` is worse: the report is lost and nobody notices.
+Every child should follow this principle. If one can't, don't use inheritance:
+
+- You only want to reuse some code. Use [composition](/oop/relationships/composition-over-inheritance).
+- The child would have to disable part of the parent.
+- "Is a" is true in daily life, but the behavior in the code is different.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Callers can trust the type | You may need more, smaller types |
+| No special cases for each child | PHP can't check behavior, so you need tests |
 
 ## Quick recall
 
-<Recall q="What is the principle in one sentence?">
+<Recall q="What does the Liskov Substitution Principle say?">
 
-Every child class should be able to replace its parent class, and the code still works.
-
-</Recall>
-
-<Recall q="PHP accepts your child class. Does that prove it can replace the parent?">
-
-No. PHP checks only the types. The child can still break a promise about behavior, for example by throwing where the parent never does.
+You should be able to replace an object of a parent class with an object of a child class without breaking the program.
 
 </Recall>
 
-<Recall q="Which four things must a child not do?">
+<Recall q="If PHP accepts a child class, does it follow this principle?">
 
-Ask for more, give less, surprise the caller, or change what the parent keeps fixed.
-
-</Recall>
-
-<Recall q="A child throws because a method makes no sense for it. How do you fix the design?">
-
-Split the parent type, so that the child only implements the methods it can really support.
+Not always. PHP checks the types, but the child can still behave in a way that callers don't expect.
 
 </Recall>
 
-<Recall q="Why can Square be a bad child of Rectangle?">
+<Recall q="What are common signs that it is broken?">
 
-If callers can set the width alone, they expect the height to stay the same. A square has to change both, so it breaks that promise.
+A method that throws "not supported", a method that does nothing, or a caller that checks for child classes with `instanceof`.
+
+</Recall>
+
+<Recall q="How do you fix a child that can't support a parent method?">
+
+Split the parent into smaller types, or use composition instead of inheritance.
 
 </Recall>

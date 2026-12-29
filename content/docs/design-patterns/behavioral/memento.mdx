@@ -1,6 +1,6 @@
 ---
 title: Memento
-description: Let an object save its own state in a snapshot and restore it later. Other code only needs to keep the snapshot.
+description: A behavioral pattern that saves an object's state so it can be restored later, without exposing its private details.
 icon: FileClock
 level: intermediate
 related:
@@ -9,204 +9,131 @@ related:
   - /design-patterns/behavioral/state
 ---
 
-## Intent
+## Definition
 
-Memento is a behavioral pattern that lets you **save and restore an object's state** while keeping its details private.
+**Memento** is a behavioral pattern that saves an object's state so you can restore it later, without exposing the object's private details.
 
-In a game, the player chooses when to save. The game decides which values a save point needs.
+**Think of it as** a save point in a video game. You save, try something risky, and go back if it fails.
 
-## Problem
+## Key points
 
-You write a game. The player has a level and some coins, and wants to save before a difficult fight. The quick way is to copy the values from outside:
+| Part | Job |
+| --- | --- |
+| **Originator** | The object whose state you save. It creates and restores the snapshot |
+| **Memento** | The snapshot. It shouldn't change after it is made |
+| **Caretaker** | Keeps the snapshots, but doesn't read or change what is inside |
 
-```php
-$savedLevel = $game->level;
-$savedCoins = $game->coins;
+- **Only the originator should use the data in the snapshot.** If the snapshot has public properties, as below, your team must follow this rule by agreement.
+- **Copy nested objects that can change.** Otherwise a later change also affects the snapshot.
 
-// The player loses the fight.
+**Remember:** save, change, restore.
 
-$game->level = $savedLevel;
-$game->coins = $savedCoins;
-```
+## Example
 
-This works only if the fields are public, so now any code can change the coins. Later you add lives to the game and forget to save them here.
+An editor saves a snapshot before a change and restores it to undo.
 
-The code outside must know every field of the game, and it is easy to miss one.
-
-## Solution
-
-Ask the game for a save point. After the fight, the player can use it to go back.
-
-```php
-$savePoint = $game->save();
-// Play the fight.
-$savePoint->restore();
-```
-
-- The game knows which values must change together. It saves the level and coins in a **memento**, also called a **snapshot**.
-- The code that keeps the snapshot is the **caretaker**. It decides when to save and when to go back.
-- The snapshot remembers which game created it. Calling `restore()` puts the saved values back into that game.
-
-If you add lives, only `Game` and `SavePoint` need to change. The caretaker still calls the same two methods.
-
-## Real-world analogy
-
-Before you take a bookcase apart, you take a photo of it. Later you use the photo to build it again in the same way.
-
-The bookcase is the game, and the photo is the save point.
-
-**To remember it:** take a photo now, and use it to go back.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Game {
-    -int level
-    -int coins
-    +save() SavePoint
-    +setProgress(level, coins)
-  }
-  class SavePoint {
-    -Game game
-    -int level
-    -int coins
-    +restore()
-  }
-  Game ..> SavePoint : creates
-  SavePoint --> Game : restores
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Originator | `Game` | Chooses what to save and creates the snapshot |
-| Memento | `SavePoint` | Holds the saved values and restores them to the right game |
-| Caretaker | The code at the end | Keeps the save point and decides when to load it |
-
-## PHP example
-
-```php title="game.php"
+```php title="editor.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class SavePoint
+final readonly class Snapshot
 {
-    public function __construct(
-        private Game $game,
-        private int $level,
-        private int $coins,
-    ) {}
-
-    public function restore(): void
-    {
-        $this->game->setProgress($this->level, $this->coins);
-    }
+    public function __construct(public string $text, public int $cursor) {}
 }
 
-final class Game
+final class Editor
 {
-    private int $level = 1;
-    private int $coins = 0;
+    private string $text = '';
+    private int $cursor = 0;
 
-    public function setProgress(int $level, int $coins): void
+    public function type(string $text): void
     {
-        $this->level = $level;
-        $this->coins = $coins;
+        $this->text .= $text;
+        $this->cursor = strlen($this->text);
     }
 
-    public function save(): SavePoint
+    public function save(): Snapshot
     {
-        return new SavePoint($this, $this->level, $this->coins);
+        return new Snapshot($this->text, $this->cursor);
+    }
+
+    public function restore(Snapshot $snapshot): void
+    {
+        $this->text = $snapshot->text;
+        $this->cursor = $snapshot->cursor;
     }
 
     public function show(): void
     {
-        echo "Level {$this->level}, {$this->coins} coins\n";
+        echo "\"$this->text\", cursor at $this->cursor\n";
     }
 }
 
-$game = new Game();
-$game->setProgress(level: 3, coins: 50);
-$game->show();
-$savePoint = $game->save();
+$editor = new Editor();
+$editor->type('Hello');
+$history = [$editor->save()];
 
-$game->setProgress(level: 4, coins: 0);
-$game->show();
+$editor->type(' world');
+$editor->show();
 
-$savePoint->restore();
-$game->show();
+$editor->restore(array_pop($history));
+$editor->show();
 ```
 
 ```text title="Output"
-Level 3, 50 coins
-Level 4, 0 coins
-Level 3, 50 coins
+"Hello world", cursor at 11
+"Hello", cursor at 5
 ```
 
-Restoring one save point brings back **both** level 3 and 50 coins. The caretaker doesn't have to figure out which changes happened during the fight.
-
-The snapshot's `private` fields hide its contents from the caretaker. The `readonly` class keeps the saved numbers fixed while the game continues.
-
-If you add a mutable inventory object, a second reference to it would let later changes affect the saved game. Store a separate copy of the inventory's values in the snapshot.
+The editor makes the snapshot and reads it back. The code that keeps `$history` is the caretaker. The text and the cursor go back together.
 
 ## When to use
 
-- Users need undo, or a way to go back to an earlier version.
-- You want to try a change and go back if it fails.
-- Saving from outside would force you to make private fields public.
+- You need undo, checkpoints or a way back after a failed change.
+- Several fields must be restored together.
+- You want to save state without opening the object's private fields.
 
-Skip it if the object never changes after you create it. Keep the old object instead.
+## When not to use
 
-## How to implement
-
-1. Decide which values must return together. Put them in a snapshot that won't change.
-2. Give the game a `save()` method that makes a fresh snapshot before a risky action.
-3. Give the snapshot a `restore()` method that sends the saved values back to the original game.
-4. Let the caretaker keep the snapshots. For several levels of undo, save one before each action and restore the most recent one first.
+- The state is very large and you save it often. The copies use a lot of memory.
+- The change is easy to reverse. A Command with `undo()` can store less.
+- You need to undo something outside the object, such as a sent email.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| The caretaker can manage history without knowing the game rules | Many saves can use a lot of memory |
-| The game's fields stay private | Each new field needs a decision about whether to save it |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Memento** | Restores an **earlier version** of the same object |
-| [Command](/design-patterns/behavioral/command) | Packages an action. To undo it, the command can keep a memento from just before it ran |
-| [Prototype](/design-patterns/creational/prototype) | Copies an existing object to create a new one |
-| [State](/design-patterns/behavioral/state) | Changes what an object does in its current state |
+| --- | --- |
+| Restores several fields in one step | Many snapshots can use a lot of memory |
+| The object controls what is saved and restored | Someone must decide when to delete old snapshots |
+| The history is kept outside the object | Nested objects need careful copying |
 
 ## Quick recall
 
-<Recall q="What does Memento do, in one sentence?">
+<Recall q="What is the Memento pattern?">
 
-It lets an object make a snapshot and restore it later while the rest of the program just looks after the snapshot.
-
-</Recall>
-
-<Recall q="In the example, why does Game create the SavePoint itself?">
-
-`Game` knows all its own fields, so they can stay private.
+A behavioral pattern that saves an object's state so it can be restored later, without exposing its private details.
 
 </Recall>
 
-<Recall q="What does the code outside do with the save point?">
+<Recall q="What is the difference between Memento and Command?">
 
-It holds on to the snapshot and calls `restore()` when the player asks to go back. The saved values stay private.
+Memento saves the **state** of an object. Command saves an **action**, and may know how to reverse it. A command can also use a memento for its undo.
 
 </Recall>
 
-<Recall q="You save before each fight. After three fights, which save point undoes just the last one?">
+<Recall q="What are the originator and the caretaker?">
 
-The one taken before fight three. Restore it first and keep the earlier two if the player wants to go back further.
+The originator creates and restores the snapshot. The caretaker only stores it.
+
+</Recall>
+
+<Recall q="What is the main drawback of Memento?">
+
+Memory use. Frequent snapshots of a large object take a lot of space.
 
 </Recall>
 
 ## Further reading
 
-An editor saves a snapshot before an edit. Undo restores the text, cursor and selection together. [Refactoring.Guru’s Memento example](https://refactoring.guru/design-patterns/memento)
+- [Memento on Refactoring.Guru](https://refactoring.guru/design-patterns/memento)

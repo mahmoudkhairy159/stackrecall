@@ -1,6 +1,6 @@
 ---
 title: Polymorphism
-description: Different objects answer the same method call in their own way, so the calling code needs no type checks.
+description: Different classes respond to the same method call in their own way.
 icon: Shuffle
 level: beginner
 related:
@@ -9,131 +9,115 @@ related:
   - /design-patterns/behavioral/strategy
 ---
 
-## In one line
+## Definition
 
-The same call does the right thing for each kind of object, without the caller checking which kind it has.
+**Polymorphism** means "many forms". Different classes can respond to the same method call, each in its own way.
 
-## Why it matters
+**Think of it as** the play button. It plays a song in a music app and a film in a video app. Same button, different result.
 
-A quiz has text questions and number questions, each checked differently. Without polymorphism, the grading code asks for the kind: if it is a text question do this, if it is a number question do that.
+## Key points
 
-Each new kind adds a branch there, and in every other place that works with questions.
+- **The classes share a type:** a parent class or an [interface](/oop/building-blocks/interfaces).
+- **The caller uses that type** and doesn't check the exact class.
+- **PHP picks the method at runtime**, based on the actual object.
 
-## How it works
-
-1. A shared type promises a method. Here, the parent class `Question` has `accepts()`.
-2. A child class overrides the method with its own version.
-3. The caller uses the shared type and calls the method. PHP runs the version that belongs to the actual object.
-
-The shared type can be a parent class, as here, or an [interface](/oop/building-blocks/interfaces), which you will meet next.
-
-### Overloading vs. overriding
-
-**Overloading** gives several methods the same name with different parameter lists. In Java, one class can define both `accepts(String answer)` and `accepts(double answer)`. On the same object, `accepts("99.5")` calls the text version and `accepts(99.5)` calls the number version.
-
-**Overriding** means a child class gives an inherited method a new body. In the PHP quiz below, both classes declare `accepts(string $given): bool`. `Question` compares text, while `NumberQuestion` allows a small difference between numbers.
-
-| Question | Overloading (Java) | Overriding (PHP) |
+| | Overriding | Overloading |
 | --- | --- | --- |
-| What changes? | The parameter list | The method body, with a [compatible signature](/oop/advanced/covariance-and-contravariance) |
-| What decides? | The number and types of arguments | The actual object's class |
-| When? | At compile time | At runtime |
-| Needs inheritance? | No | Yes |
+| **Meaning** | A child gives a parent method a new body | Several methods share a name but have different parameters |
+| **Where** | Parent and child classes | Usually in one class |
+| **Chosen by** | The actual object, at runtime | The arguments, usually at compile time |
+| **In PHP** | Yes | **No.** Java and C# have it |
 
-PHP doesn't let you declare two methods with the same name in one class. To accept text or numbers, you can write one method with a `string|float` parameter.
-
-In PHP, *overloading* has a separate meaning. It refers to [magic methods](/oop/advanced/magic-methods) such as `__call()`, which handles calls to missing or inaccessible methods.
+**PHP has no classic method overloading.** Two methods with the same name in one class cause an error. Use optional parameters or a union type such as `int|string` instead. In the PHP manual, "overloading" means [magic methods](/oop/advanced/magic-methods) such as `__call()`.
 
 ## Example
 
-`grade()` accepts any `Question`. It never asks which kind it got.
-
-```php title="quiz.php"
+```php title="shapes.php"
 <?php
 
 declare(strict_types=1);
 
-class Question
+interface Shape
 {
-    public function __construct(protected string $answer) {}
+    public function area(): float;
+}
 
-    public function accepts(string $given): bool
+class Rectangle implements Shape
+{
+    public function __construct(private float $width, private float $height) {}
+
+    public function area(): float
     {
-        return strtolower($given) === strtolower($this->answer);
+        return $this->width * $this->height;
     }
 }
 
-class NumberQuestion extends Question
+class Circle implements Shape
 {
-    // Close is good enough: up to 1 above or below.
-    public function accepts(string $given): bool
+    public function __construct(private float $radius) {}
+
+    public function area(): float
     {
-        return is_numeric($given) && abs((float) $given - (float) $this->answer) <= 1;
+        return M_PI * $this->radius ** 2;
     }
 }
 
-function grade(Question $question, string $given): string
-{
-    return $question->accepts($given) ? 'correct' : 'wrong';
+$shapes = [new Rectangle(4, 5), new Circle(3)];
+
+foreach ($shapes as $shape) {
+    echo $shape::class, ': ', number_format($shape->area(), 2), "\n";
 }
-
-$capital = new Question('Paris');
-$exact = new Question('100');
-$boilingPoint = new NumberQuestion('100');
-
-echo 'Capital of France, paris: ', grade($capital, 'paris'), "\n";
-echo 'Exact match, 99.5: ', grade($exact, '99.5'), "\n";
-echo 'Boiling point, 99.5: ', grade($boilingPoint, '99.5'), "\n";
-echo 'Boiling point, hot: ', grade($boilingPoint, 'hot'), "\n";
 ```
 
 ```text title="Output"
-Capital of France, paris: correct
-Exact match, 99.5: wrong
-Boiling point, 99.5: correct
-Boiling point, hot: wrong
+Rectangle: 20.00
+Circle: 28.27
 ```
 
-Both `$exact` and `$boilingPoint` store `'100'`. Give them the same answer, `'99.5'`, and only `NumberQuestion` accepts it. The call inside `grade()` stays the same.
+The loop makes one call, `area()`, and each shape uses its own formula. A new `Triangle` class would need no change in the loop.
 
-## Trade-offs
+## When to use
 
-- New kinds don't touch the calling code, but the logic is spread over several classes.
-- For two cases in one place that rarely change, a plain `if` is easier to read.
+- Several classes do the same job in different ways, such as payments or notifications.
+- You repeat the same `if` or `switch` on an object's type in many places.
+- You expect to add more types later.
 
-## Common mistakes
+## When not to use
 
-- **Checking the type anyway.** `$question instanceof NumberQuestion` asks whether the object is of that class. An `if` on it in the calling code brings the branches back. Move the difference into a method.
-- **Breaking the promise.** Every version must accept the same kind of input and return the same kind of result. A child that throws "not supported" surprises the caller.
+- There are only two simple cases in one place. A plain `if` is easier to read.
+- The classes have nothing in common. Don't force them to share a type.
+- Only a value changes, not the behavior. Use a property.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| New types don't change the calling code | The logic is spread over several classes |
+| Fewer `if` and `switch` checks | Harder to see which version will run |
+| Easy to replace an object in a test | Changing the shared method's parameters means updating every class that has it |
 
 ## Quick recall
 
-<Recall q="A function takes a Question and calls accepts(). How does PHP choose which version to run?">
+<Recall q="What is polymorphism?">
 
-By the actual object that was passed in, not by the type written in the function.
-
-</Recall>
-
-<Recall q="Which code hints that polymorphism could help?">
-
-The same `if` or `switch` on the kind of object, repeated in several places.
+Different classes respond to the same method call, each in its own way.
 
 </Recall>
 
-<Recall q="What does the caller need to know about the object it receives?">
+<Recall q="What is the difference between overriding and overloading?">
 
-Only the shared type and its methods. It doesn't need to know the exact class.
-
-</Recall>
-
-<Recall q="One Java class defines accepts(String) and accepts(double). Is this overloading or overriding?">
-
-Overloading. The methods share a name and take different parameter types. The compiler uses the argument type to pick one.
+Overriding gives an inherited method a new body in a child class. Overloading gives several methods the same name but different parameters.
 
 </Recall>
 
-<Recall q="Does a PHP method with a string|float parameter count as two overloads?">
+<Recall q="Does PHP support method overloading?">
 
-No. One method accepts either type. PHP runs the same method body for both.
+Not the classic kind. One class can't have two methods with the same name. Use optional parameters or union types.
+
+</Recall>
+
+<Recall q="What does polymorphism replace?">
+
+Repeated `if` or `switch` checks on an object's type. Each class holds its own behavior instead.
 
 </Recall>

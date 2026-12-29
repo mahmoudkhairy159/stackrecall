@@ -1,6 +1,6 @@
 ---
 title: Facade
-description: Give callers a simple way to complete a task that takes several classes working together.
+description: A structural pattern that gives a simple interface to a complex group of classes.
 icon: ConciergeBell
 level: beginner
 related:
@@ -9,79 +9,24 @@ related:
   - /design-patterns/structural/proxy
 ---
 
-## Intent
+## Definition
 
-Facade is a structural pattern that gives a complex subsystem **a simple interface for common tasks**.
+**Facade** is a structural pattern. It provides **one simple interface to a complex group of classes**.
 
-The checkout page calls `placeOrder()` once. The shop handles stock, payment and delivery.
+**Think of it as** a hotel reception. You ask one person, and they contact the kitchen, the cleaners or the taxi company for you.
 
-## Problem
+## Key points
 
-A customer buys a book in your online shop. The website must reserve it, take the money and send it, in that order:
+- **The facade knows which classes to call and in what order.** The caller doesn't have to.
+- **It passes the work on.** The real work stays in the classes behind it.
+- **It doesn't lock anything.** Code with special needs can still use those classes directly.
+- In Laravel: facades such as `Cache` and `Route` are a different idea. They use a static call to reach an object in the service container.
 
-```php
-$stock->reserve('Book');
-$payment->charge(20);
-$delivery->send('Book', '5 Hill Street');
-```
+**Remember:** one door, many rooms.
 
-Then you build a mobile app, and you copy these lines. Then staff take orders by phone, and you copy them again.
+## Example
 
-One day you must add a step, such as an invoice, and you forget one of the copies.
-
-## Solution
-
-Put the steps in one class, behind one method:
-
-```php
-$shop->placeOrder('Book', 20, '5 Hill Street');
-```
-
-The classes that do the work form the **subsystem**. `Shop` is its **facade**.
-
-- The website, mobile app and staff tools all use the same checkout method.
-- Only `Shop` needs to know that stock must be reserved before payment.
-- The three services work without knowing about `Shop`. A warehouse tool can still call `Stock` directly.
-
-Give the facade a method for each common task. Copying every method from every service into `Shop` would leave callers with the same puzzle.
-
-## Real-world analogy
-
-You press the start button of a car. The battery, the fuel pump and the starter motor work in the right order. You don't need to know about them.
-
-The button is `Shop`, pressing it is `placeOrder()`, and the car parts are `Stock`, `Payment` and `Delivery`.
-
-**To remember it:** one start button in a car.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Shop {
-    +placeOrder(product, price, address)
-  }
-  class Stock {
-    +reserve(product)
-  }
-  class Payment {
-    +charge(price)
-  }
-  class Delivery {
-    +send(product, address)
-  }
-  Website --> Shop
-  Shop --> Stock
-  Shop --> Payment
-  Shop --> Delivery
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Client | `Website`, or any code that places an order | Calls the facade |
-| Facade | `Shop` | Calls the parts in the right order |
-| Subsystem classes | `Stock`, `Payment`, `Delivery` | Do the real work |
-
-## PHP example
+Placing an order needs stock, payment and delivery. The facade puts them behind one method.
 
 ```php title="facade.php"
 <?php
@@ -90,30 +35,21 @@ declare(strict_types=1);
 
 final class Stock
 {
-    public function reserve(string $product): void
-    {
-        echo "Stock: $product reserved\n";
-    }
+    public function reserve(string $product): void { echo "Reserved: $product\n"; }
 }
 
 final class Payment
 {
-    public function charge(int $price): void
-    {
-        echo "Payment: $price euros paid\n";
-    }
+    public function charge(int $euros): void { echo "Paid: $euros euros\n"; }
 }
 
 final class Delivery
 {
-    public function send(string $product, string $address): void
-    {
-        echo "Delivery: $product sent to $address\n";
-    }
+    public function ship(string $product): void { echo "Shipped: $product\n"; }
 }
 
-// The facade.
-final class Shop
+// The facade
+final class OrderFacade
 {
     public function __construct(
         private Stock $stock,
@@ -121,90 +57,72 @@ final class Shop
         private Delivery $delivery,
     ) {}
 
-    public function placeOrder(string $product, int $price, string $address): void
+    public function placeOrder(string $product, int $euros): void
     {
         $this->stock->reserve($product);
-        $this->payment->charge($price);
-        $this->delivery->send($product, $address);
+        $this->payment->charge($euros);
+        $this->delivery->ship($product);
     }
 }
 
-$shop = new Shop(new Stock(), new Payment(), new Delivery());
-
-// This is all the website has to call.
-$shop->placeOrder('Book', 20, '5 Hill Street');
+$orders = new OrderFacade(new Stock(), new Payment(), new Delivery());
+$orders->placeOrder('Book', 20);
 ```
 
 ```text title="Output"
-Stock: Book reserved
-Payment: 20 euros paid
-Delivery: Book sent to 5 Hill Street
+Reserved: Book
+Paid: 20 euros
+Shipped: Book
 ```
 
-If checkout starts issuing invoices, add that step to `placeOrder()`. All three callers pick up the change.
+The caller makes one call. The website, the mobile app and the admin panel can all use it without repeating the three steps.
 
 ## When to use
 
 - Several places repeat the same calls to the same classes.
 - A library is large, and you need only a small part of it.
-- You want one clear way into a part of your app.
+- You want one clear entry point to a part of your app.
 
-Skip it if one place makes one or two simple calls. Call the classes directly.
+## When not to use
 
-In Laravel, the word *facade* also refers to a static-looking way to reach an object the framework manages. A design pattern facade can be an ordinary object like `Shop`.
-
-## How to implement
-
-1. Find the calls that several places repeat.
-2. Create a class with one method for the whole task.
-3. Pass the parts to its constructor.
-4. Move the calls into the method, in the right order.
-5. Replace the repeated checkout steps with a call to `placeOrder()`.
-6. If unrelated tasks pile up, give them a separate facade. For example, a `Returns` facade could handle refunds and restocking.
+- The task is one or two simple calls. Call the classes directly.
+- Most callers need full control of the classes behind it.
+- You need to match an interface your code already expects. Use [Adapter](/design-patterns/structural/adapter).
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| Other code uses one class instead of many | It can grow until it does too much |
-| The order of the steps is written once | Special cases may still need the underlying services |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Facade** | Gives **one simple interface to many classes** |
-| [Adapter](/design-patterns/structural/adapter) | Translates the calls the app already makes into calls an existing service understands |
-| [Proxy](/design-patterns/structural/proxy) | Keeps the interface and controls access |
-| [Decorator](/design-patterns/structural/decorator) | Keeps the interface and adds behaviour |
-| [Mediator](/design-patterns/behavioral/mediator) | Coordinates how components talk to one another. The components send events to it |
+| --- | --- |
+| Callers depend on one class instead of many | Can grow into a class that does everything |
+| The order of the steps is written once | May not offer every feature behind it |
+| The classes behind it can change more easily | One more layer to maintain |
 
 ## Quick recall
 
-<Recall q="What does Facade do, in one sentence?">
+<Recall q="What is the Facade pattern?">
 
-It gives a complicated group of classes one simple entry point.
-
-</Recall>
-
-<Recall q="In the example, what does Shop know that the website doesn't?">
-
-Which classes to call, and in what order: `Stock`, then `Payment`, then `Delivery`.
+A structural pattern that provides one simple interface to a complex group of classes.
 
 </Recall>
 
-<Recall q="The warehouse needs a stock count. Should it have to go through checkout?">
+<Recall q="What is the difference between Facade and Adapter?">
 
-No. The warehouse can use `Stock` directly. The facade makes checkout convenient and leaves the underlying services available.
+Facade creates a new, simpler interface for many classes. Adapter converts an existing class to an interface your code already expects.
 
 </Recall>
 
-<Recall q="How is Facade different from Adapter?">
+<Recall q="Is a Laravel facade the same as the Facade pattern?">
 
-Facade gives one simple interface to many classes. Adapter changes the interface of a class, so it fits your code.
+Not exactly. A Laravel facade is a static way to reach an object in the container. The pattern is about hiding several classes behind a simple interface.
+
+</Recall>
+
+<Recall q="What is the main drawback of a Facade?">
+
+It can grow too large, because every new task is easy to add to it. Split it when it covers unrelated jobs.
 
 </Recall>
 
 ## Further reading
 
-Converting a video involves several codecs and an audio step. The caller can give one method a file and the desired format. [Refactoring.Guru’s Facade example](https://refactoring.guru/design-patterns/facade)
+- [Facade on Refactoring.Guru](https://refactoring.guru/design-patterns/facade)

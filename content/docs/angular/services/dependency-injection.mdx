@@ -1,6 +1,6 @@
 ---
 title: Dependency injection
-description: Ask Angular for the services a class needs instead of creating them yourself.
+description: Dependency injection means a class receives the objects it needs instead of creating them itself.
 icon: Syringe
 level: beginner
 related:
@@ -9,85 +9,93 @@ related:
   - /angular/application/testing
 ---
 
-## In one line
+## Definition
 
-You write shared logic in a service, and call `inject()` wherever you need it. Angular creates the service and hands you the instance.
+**Dependency injection (DI)** is a pattern where a class receives the objects it needs from outside instead of creating them itself. In Angular, you ask for an object with `inject()` and Angular provides it.
 
-## Why it matters
+**Think of it as** ordering in a restaurant. You ask for a dish, and the kitchen prepares it and brings it to you.
 
-If a header and a product page each run `new CartStore()`, they get two separate carts. Adding a product on the page does not update the header. Tests suffer as well, because you can't replace an object that a class creates for itself.
+## Key points
 
-With dependency injection both get the same instance, and a test can supply a fake.
+- **Dependency:** an object your class needs, such as a cart or a logger.
+- **Service:** a class for shared data or logic, not for showing a page.
+- **Injector:** the part of Angular that creates services and hands them out.
+- **Root services are shared.** The whole app gets one instance, created when it is first needed.
+- **`inject()` works only during creation.** Use it in a field, a constructor, or a function Angular runs for you, such as a guard. It fails in a click handler.
 
-## How it works
-
-Mark the class with `@Service()`. This tells Angular to create it the first time something asks for it, and to share that one instance across the app. If nothing uses it, it is left out of the build.
-
-`@Service()` is short for `@Injectable({ providedIn: 'root' })`, which you will see in most existing code. Keep `@Injectable` when you need constructor injection or provider options such as `useClass`.
-
-Call `inject()` in a **field initialiser** or a constructor. It also works in functions that Angular calls for you, such as guards and interceptors. It does not work later, in a click handler for example.
-
-To give each component its own copy, use `@Service({ autoProvided: false })` and list the class in that component's `providers`. The copy is destroyed with the component.
+| Decorator | Use it for |
+| --- | --- |
+| `@Service()` | A normal shared service that uses `inject()` |
+| `@Injectable({ providedIn: 'root' })` | The older form. Also supports constructor injection and options such as `useClass` |
 
 ## Example
 
-```ts title="src/app/cart-store.ts"
-import { Service, computed, signal } from '@angular/core';
+```ts title="src/app/cart.ts"
+import { Component, Service, inject, signal } from '@angular/core';
 
 @Service()
 export class CartStore {
-  private readonly items = signal<string[]>([]);
+  readonly count = signal(0);
 
-  readonly count = computed(() => this.items().length);
-
-  add(name: string): void {
-    this.items.update((items) => [...items, name]);
+  add(): void {
+    this.count.update((count) => count + 1);
   }
 }
-```
-
-```ts title="src/app/cart-button.ts"
-import { Component, inject } from '@angular/core';
-import { CartStore } from './cart-store';
 
 @Component({
   selector: 'app-cart-button',
-  template: `<button type="button" (click)="cart.add('Notebook')">Cart ({{ cart.count() }})</button>`,
+  template: `<button type="button" (click)="cart.add()">Cart ({{ cart.count() }})</button>`,
 })
 export class CartButton {
   protected readonly cart = inject(CartStore);
 }
 ```
 
-Place `CartButton` twice and click one. Both show the new count, because they share one `CartStore`.
+The button never calls `new CartStore()`. If you show two buttons, both use the same cart and display the same count.
 
-The list is private, so the only way to change it is `add()`.
+## When to use
 
-A plain function is enough for logic with no state and no dependencies, such as formatting a name. It does not need a service.
+- Several components share data, such as a cart or the signed-in user.
+- You want to keep server requests or business rules out of components.
+- A test must replace the real object with a fake one.
 
-## Common mistakes
+## When not to use
 
-- **Calling `inject()` in a method.** Angular throws NG0203, because it can only be used in an injection context. Store the service in a field.
-- **Adding a root service to a component's `providers`.** That component gets its own instance, and its state no longer matches the rest of the app.
-- **Two services that inject each other.** Angular reports a circular dependency. Move the shared part into a third service.
+- The logic is a simple function with no state and no dependencies. Import the function.
+- Only one component uses the data. Keep it in that component.
+- A parent passes a value to its direct child. Use an [input](/angular/components/inputs-and-outputs).
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| One place for shared data and logic | Shared state can be changed from many places |
+| Easy to use a fake in tests | A class's dependencies are less visible from outside |
+| Angular creates and connects the objects | A missing provider is often found only when the app runs |
 
 ## Quick recall
 
-<Recall q="Two components inject the same service. How many instances exist?">
+<Recall q="What is dependency injection?">
 
-One, unless a component or route provides its own.
+A pattern where a class receives the objects it needs from outside instead of creating them itself.
+
+</Recall>
+
+<Recall q="How many instances of a root service exist?">
+
+One for the whole app, unless a component or route provides its own.
 
 </Recall>
 
 <Recall q="Where can you call inject()?">
 
-In field initialisers, constructors, and functions Angular runs for you, such as guards, resolvers and interceptors.
+In a field, a constructor, or a function Angular runs for you, such as a guard or interceptor. Not in a click handler.
 
 </Recall>
 
-<Recall q="Why does injecting a dependency make a class easier to test?">
+<Recall q="Why does dependency injection make testing easier?">
 
-The class does not decide which object it gets, so the test can provide a fake one.
+The class doesn't create its own dependencies, so a test can provide a fake one.
 
 </Recall>
 

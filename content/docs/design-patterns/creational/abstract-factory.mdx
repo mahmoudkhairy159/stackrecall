@@ -1,6 +1,6 @@
 ---
 title: Abstract Factory
-description: Choose one factory for a family of matching objects. The code that uses them only needs their interfaces.
+description: A creational pattern that creates families of related objects without naming their concrete classes.
 icon: Boxes
 level: intermediate
 related:
@@ -9,217 +9,127 @@ related:
   - /design-patterns/structural/bridge
 ---
 
-## Intent
+## Definition
 
-Abstract Factory is a creational pattern that lets you **create a family of matching products** without naming their concrete classes in the code that uses them.
+**Abstract Factory** is a creational pattern. It provides an interface for creating **families of related objects** without naming their concrete classes.
 
-Choose a wedding theme once. Now the kitchen can ask for a cake and the printer can ask for a card, and both get the wedding version.
+**Think of it as** a furniture shop with collections. Choose the modern collection, and the chair and the sofa both come in the modern style.
 
-## Problem
+## Key points
 
-Your party shop sells a cake and a card for birthdays. Then you add weddings. Now the code must choose the right cake and the right card:
+- **A family** is a set of products that belong together, such as a dark button and a dark checkbox.
+- **The factory has one method for each product type**, such as `createButton()` and `createCheckbox()`.
+- **You choose the factory once.** The rest of the code uses only interfaces.
 
-```php
-// In the kitchen code
-$cake = $theme === 'wedding' ? new WeddingCake() : new BirthdayCake();
+**Remember:** one factory, one matching family.
 
-// In the card code, someone made a typing mistake
-$card = $theme === 'weding' ? new WeddingCard() : new BirthdayCard();
-```
+## Example
 
-The code runs without an error. But the couple gets a wedding cake with a "Happy birthday!" card.
-
-The theme is chosen in many places, and one mistake gives the customer a mixed set.
-
-## Solution
-
-Choose a factory for the order. Ask that same factory for both products.
-
-```php
-$cake = $theme->createCake();
-$card = $theme->createCard();
-```
-
-Each row is a **family**. Each column after the first is a **product type**.
-
-| Factory | Cake | Card |
-| --- | --- | --- |
-| `BirthdayTheme` | Chocolate with candles | Happy birthday! |
-| `WeddingTheme` | Three white layers | To the happy couple! |
-
-`PartyTheme` is the **abstract factory**. Both factories implement it. Its methods return the interfaces `Cake` and `Card`, so the order code works with either row.
-
-## Real-world analogy
-
-A camera shop sells bodies and lenses for several lens mounts. Pick a mount first, then choose a body and a lens that use it.
-
-The mount is the theme, and the body and the lens are the cake and the card.
-
-**To remember it:** pick one row and take all your parts from it.
-
-## Structure
-
-```mermaid
-classDiagram
-  class PartyTheme {
-    <<interface>>
-    +createCake() Cake
-    +createCard() Card
-  }
-  class Cake {
-    <<interface>>
-    +describe() string
-  }
-  class Card {
-    <<interface>>
-    +text() string
-  }
-  PartyTheme <|.. BirthdayTheme
-  PartyTheme <|.. WeddingTheme
-  Cake <|.. BirthdayCake
-  Cake <|.. WeddingCake
-  Card <|.. BirthdayCard
-  Card <|.. WeddingCard
-  BirthdayTheme ..> BirthdayCake : creates
-  BirthdayTheme ..> BirthdayCard : creates
-  WeddingTheme ..> WeddingCake : creates
-  WeddingTheme ..> WeddingCard : creates
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Abstract factory | `PartyTheme` | Has one create method for each kind of object |
-| Concrete factories | `BirthdayTheme`, `WeddingTheme` | Each creates one matching set |
-| Abstract products | `Cake`, `Card` | The interfaces of the created objects |
-| Concrete products | `BirthdayCake`, `WeddingCard` and the others | The objects that are created |
-| Client | `prepareParty()` | Uses the set and knows only the interfaces |
-
-## PHP example
+An app has a light and a dark theme. A button and a checkbox must always match.
 
 ```php title="abstract-factory.php"
 <?php
 
 declare(strict_types=1);
 
-interface Cake
+interface Button { public function render(): string; }
+interface Checkbox { public function render(): string; }
+
+final class LightButton implements Button
 {
-    public function describe(): string;
+    public function render(): string { return 'Light button'; }
+}
+final class LightCheckbox implements Checkbox
+{
+    public function render(): string { return 'Light checkbox'; }
+}
+final class DarkButton implements Button
+{
+    public function render(): string { return 'Dark button'; }
+}
+final class DarkCheckbox implements Checkbox
+{
+    public function render(): string { return 'Dark checkbox'; }
 }
 
-interface Card
+interface ThemeFactory
 {
-    public function text(): string;
+    public function createButton(): Button;
+    public function createCheckbox(): Checkbox;
+}
+final class LightTheme implements ThemeFactory
+{
+    public function createButton(): Button { return new LightButton(); }
+    public function createCheckbox(): Checkbox { return new LightCheckbox(); }
+}
+final class DarkTheme implements ThemeFactory
+{
+    public function createButton(): Button { return new DarkButton(); }
+    public function createCheckbox(): Checkbox { return new DarkCheckbox(); }
 }
 
-// The abstract factory: one method for each kind of object.
-interface PartyTheme
+function showForm(ThemeFactory $theme): void
 {
-    public function createCake(): Cake;
-    public function createCard(): Card;
+    echo $theme->createButton()->render(), ' + ', $theme->createCheckbox()->render(), "\n";
 }
 
-final class BirthdayCake implements Cake
-{
-    public function describe(): string { return 'chocolate cake with candles'; }
-}
-
-final class BirthdayCard implements Card
-{
-    public function text(): string { return 'Happy birthday!'; }
-}
-
-final class WeddingCake implements Cake
-{
-    public function describe(): string { return 'white cake with three layers'; }
-}
-
-final class WeddingCard implements Card
-{
-    public function text(): string { return 'To the happy couple!'; }
-}
-
-final class BirthdayTheme implements PartyTheme
-{
-    public function createCake(): Cake { return new BirthdayCake(); }
-    public function createCard(): Card { return new BirthdayCard(); }
-}
-
-final class WeddingTheme implements PartyTheme
-{
-    public function createCake(): Cake { return new WeddingCake(); }
-    public function createCard(): Card { return new WeddingCard(); }
-}
-
-function prepareParty(PartyTheme $theme): void
-{
-    echo 'Cake: ', $theme->createCake()->describe(), "\n";
-    echo 'Card: ', $theme->createCard()->text(), "\n";
-}
-
-prepareParty(new BirthdayTheme());
-prepareParty(new WeddingTheme());
+showForm(new LightTheme());
+showForm(new DarkTheme());
 ```
 
 ```text title="Output"
-Cake: chocolate cake with candles
-Card: Happy birthday!
-Cake: white cake with three layers
-Card: To the happy couple!
+Light button + Light checkbox
+Dark button + Dark checkbox
 ```
 
-`prepareParty()` asks for each product separately. Calling both methods on the same factory keeps the pair together.
+`showForm()` never names a concrete class. Both products come from the same factory, so they always match.
 
 ## When to use
 
 - You create several objects that must match.
-- There is more than one set, and you may add more sets later.
-- You want to change the whole set in one place.
+- There is more than one family, and you may add others.
+- You want to switch the whole family in one place.
 
-Skip it if you create only one kind of object. A [Factory Method](/design-patterns/creational/factory-method), or passing the object in, is simpler.
+## When not to use
 
-## How to implement
-
-1. List the product types and the families, as in the table above.
-2. Give each product type an interface, such as `Cake` or `Card`.
-3. Give the factory interface one method per product type. Return the product interface from each method.
-4. Write a factory for each family. Test that its products work together.
-5. Choose the factory when you take the order and pass it to `prepareParty()`.
+- You create only one kind of product. A [Factory Method](/design-patterns/creational/factory-method) or passing the object in is simpler.
+- There is only one family, and no second one is planned.
+- You often add new product types. Each one changes every factory.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| One place decides which products go together | Each family needs its own factory and products |
-| A new family leaves the order code alone | A new product type adds a method to every factory |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Abstract Factory** | One object creates **a set** of objects that fit together |
-| [Factory Method](/design-patterns/creational/factory-method) | A subclass overrides a method to choose the product a parent routine uses |
-| [Builder](/design-patterns/creational/builder) | Collects the steps of a complex order before handing over the finished result |
+| --- | --- |
+| Products from one factory match | Many interfaces and classes |
+| A new family doesn't change the code that uses it | A new product type changes every factory |
+| The choice of family is in one place | Too much structure for a small set of objects |
 
 ## Quick recall
 
-<Recall q="What does Abstract Factory do, in one sentence?">
+<Recall q="What is the Abstract Factory pattern?">
 
-A factory supplies related products through shared interfaces, so the caller can switch the entire family in one place.
-
-</Recall>
-
-<Recall q="In the example, why can't a wedding cake come with a birthday card?">
-
-Both come from the same theme object, and `WeddingTheme` creates only wedding things.
+A creational pattern that provides an interface for creating families of related objects without naming their concrete classes.
 
 </Recall>
 
-<Recall q="Would you have to change both existing factories to add a graduation theme? What about balloons?">
+<Recall q="What is the difference between Factory Method and Abstract Factory?">
 
-A balloon adds a column. Every factory needs `createBalloon()`. Graduation adds a row, so you only need a new factory and its matching products.
+Factory Method is one method that subclasses override to create one product. Abstract Factory is an object with several creation methods for a family of matching products.
+
+</Recall>
+
+<Recall q="When should you use Abstract Factory?">
+
+When you create several objects that must match, and there is more than one family to choose from.
+
+</Recall>
+
+<Recall q="What is the main drawback of Abstract Factory?">
+
+Adding a new product type is hard. The factory interface and every factory must change.
 
 </Recall>
 
 ## Further reading
 
-A desktop app needs its buttons and checkboxes to match. Choosing the operating system picks the factory for both. [Refactoring.Guru’s Abstract Factory example](https://refactoring.guru/design-patterns/abstract-factory)
+- [Abstract Factory on Refactoring.Guru](https://refactoring.guru/design-patterns/abstract-factory)

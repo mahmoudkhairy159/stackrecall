@@ -1,6 +1,6 @@
 ---
 title: Association, Aggregation and Composition
-description: Three ways one object can relate to another, told apart by who owns the other object and how long it lives.
+description: Three ways objects can be connected, which differ in ownership and in how long the parts live.
 icon: Link
 level: beginner
 related:
@@ -9,157 +9,133 @@ related:
   - /oop/principles/encapsulation
 ---
 
-## In one line
+## Definition
 
-Association means "uses", aggregation means "has", and composition means "owns".
+These are three ways to connect objects:
 
-## Why it matters
+- **Association:** one object **uses** or knows another. Both are independent.
+- **Aggregation:** a whole **has** parts, but the parts can exist without it.
+- **Composition:** a whole **owns** its parts, and they are gone when it is gone.
 
-Think of a library:
+**Think of it as** a doctor and a patient (association), a team and its players (aggregation), and a house and its rooms (composition).
 
-- A reader **uses** a book. Neither is a part of the other.
-- A reading list **has** books. Delete the list, and the books are still in the library.
-- A book **owns** its chapters. Delete the book, and its chapters are gone.
-
-In code, all three can look the same: an object stored in a property. The difference shows when you delete something. Get it wrong, and deleting a reading list deletes the books, or deleting a book leaves chapters that belong to nothing.
-
-## How it works
-
-Ask two questions, in this order:
-
-1. **Is B a part of A?** If not, it is association.
-2. **If you delete A, should B go too?** If not, it is aggregation. If so, it is composition.
+## Key points
 
 | | Association | Aggregation | Composition |
 | --- | --- | --- | --- |
-| Say it as | A uses B | A has B | A owns B |
-| Is B a part of A? | No | Yes | Yes |
-| Delete A, and B... | stays | stays | goes too |
-| In the library | Reader and book | Reading list and books | Book and chapters |
-| Usual code | B is passed in | B is passed in | A creates B itself |
+| **Say it as** | Uses | Has | Owns |
+| **Is B a part of A?** | No | Yes | Yes |
+| **Delete A, and B...** | Stays | Stays | Goes too |
+| **Usual code** | B is passed in | B is passed in | A creates B itself |
 
-PHP has no keyword for any of them. Association and aggregation can even have the same code. What separates them is the meaning: a list is made of books, but a reader isn't.
+- **Aggregation and composition are special kinds of association.**
+- **PHP has no keyword for them.** The code can look the same, so the meaning decides.
 
-Strictly speaking, aggregation and composition are special kinds of association. In everyday use, "association" means the plain kind, where neither object is a part of the other.
-
-### When to use each
-
-- **Association:** two independent objects work together, such as a doctor and a patient.
-- **Aggregation:** you group things that also exist without the group, such as a team and its players.
-- **Composition:** the part makes no sense alone, such as an order and its order lines.
-
-**To remember it:** imagine deleting the whole, then ask what is left.
+**Remember:** imagine deleting the whole, then ask what is left.
 
 ## Example
 
-Look at where each object is created. The book is created outside and passed in. The chapters are created inside `Book`.
-
-```php title="library.php"
+```php title="university.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Chapter
+class Student
 {
-    public function __construct(public string $title) {}
+    public function __construct(public string $name) {}
 }
 
-// Composition: the book creates its own chapters.
-final class Book
+class Professor
 {
-    /** @var list<Chapter> */
-    private array $chapters = [];
+    public function __construct(private string $name) {}
 
-    public function __construct(public readonly string $title) {}
-
-    public function addChapter(string $title): void
+    // Association: a professor works with a student.
+    public function teach(Student $student): string
     {
-        $this->chapters[] = new Chapter($title);
-    }
-
-    public function chapterCount(): int
-    {
-        return count($this->chapters);
+        return "{$this->name} teaches {$student->name}";
     }
 }
 
-// Aggregation: the list groups books that already exist.
-final class ReadingList
+class Department
 {
-    /** @var list<Book> */
-    private array $books = [];
+    // Aggregation: the professor comes from outside.
+    public function __construct(private string $name, private Professor $head) {}
 
-    public function add(Book $book): void
+    public function __destruct()
     {
-        $this->books[] = $book;
+        echo "{$this->name} department is gone\n";
     }
 }
 
-// Association: the reader uses a book for a while.
-final class Reader
+class University
 {
-    private ?Book $current = null;
+    private array $departments = [];
 
-    public function read(Book $book): string
+    // Composition: the university creates its departments.
+    public function open(string $name, Professor $head): void
     {
-        $this->current = $book;
-
-        return "Reading {$this->current->title}";
+        $this->departments[] = new Department($name, $head);
     }
 }
 
-$book = new Book('Clean Gardens');
-$book->addChapter('Soil');
-$book->addChapter('Water');
+$professor = new Professor('Lina');
+$university = new University();
+$university->open('Physics', $professor);
 
-$list = new ReadingList();
-$list->add($book);
-unset($list); // The list is gone.
+unset($university); // Delete the whole.
 
-echo "Still here: {$book->title}, {$book->chapterCount()} chapters\n";
-echo (new Reader())->read($book), "\n";
+echo $professor->teach(new Student('Adam')), "\n";
 ```
 
 ```text title="Output"
-Still here: Clean Gardens, 2 chapters
-Reading Clean Gardens
+Physics department is gone
+Lina teaches Adam
 ```
 
-The book outlives the list. Its chapters would not outlive the book, because nothing else holds them.
+The department goes with the university that owns it. The professor existed before and still exists after.
 
-## Trade-offs
+## When to use
 
-- **Composition** keeps the parts safe, because every change goes through the whole. In return, the whole needs a method for each change.
-- **Aggregation** lets several objects share a part. In return, all of them see it when that part changes.
+- **Association:** two independent objects work together.
+- **Aggregation:** you group things that also live alone, such as a playlist and its songs.
+- **Composition:** the part makes no sense alone, such as an order and its order lines.
 
-## Common mistakes
+## When not to use
 
-- **Deciding by the property type.** An array of objects can be aggregation or composition. Ask the delete question instead.
-- **Forgetting the database.** With composition, delete the parts along with the whole. With aggregation, delete only the link between them.
-- **Handing out an owned part.** If `Book` returned a chapter that can change, outside code could edit it without the book knowing.
+- **Don't use composition** if several owners share the part.
+- **Don't use aggregation** if the part must be deleted with the whole.
+- **Don't store the other object** if only one method needs it. Pass it as an argument.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Association** | Objects stay independent | No clear owner |
+| **Aggregation** | Parts can be shared | A changed part affects everyone who shares it |
+| **Composition** | The whole controls its parts | Parts are harder to share or replace |
 
 ## Quick recall
 
-<Recall q="Which two questions tell the three relationships apart?">
+<Recall q="What is the difference between association, aggregation and composition?">
 
-Is B a part of A? If not, it is association. If you delete A, should B go too? If not, it is aggregation. If so, it is composition.
-
-</Recall>
-
-<Recall q="A team has players, and players stay when the team is dissolved. Which relationship is it?">
-
-Aggregation. The players are part of the team, but they exist without it.
+Association means "uses". Aggregation means "has", and the parts can live alone. Composition means "owns", and the parts go with the whole.
 
 </Recall>
 
-<Recall q="An order has order lines. Which relationship is it, and why?">
+<Recall q="How do you tell aggregation from composition?">
 
-Composition. A line makes no sense without its order, so deleting the order deletes its lines.
+Delete the whole. If the parts stay, it is aggregation. If they go too, it is composition.
 
 </Recall>
 
 <Recall q="How does composition usually look in code?">
 
-The whole creates its parts itself and keeps them private. In the example, `Book` calls `new Chapter()`.
+The whole creates its parts itself and keeps them private.
+
+</Recall>
+
+<Recall q="When should you avoid composition?">
+
+When several owners share the part, or when it must exist without the whole.
 
 </Recall>

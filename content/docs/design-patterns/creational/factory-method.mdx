@@ -1,6 +1,6 @@
 ---
 title: Factory Method
-description: Keep the main work in a parent class and let a child class choose which object to create.
+description: A creational pattern where subclasses decide which object to create.
 icon: Factory
 level: beginner
 related:
@@ -9,140 +9,68 @@ related:
   - /design-patterns/creational/prototype
 ---
 
-## Intent
+## Definition
 
-Factory Method is a creational pattern. A parent class defines a method for creating an object. **Subclasses can override that method to choose which type to return.**
+**Factory Method** is a creational pattern. A parent class defines a method for creating an object, and **subclasses decide which class to create**.
 
-`Notifier` knows how to send a greeting. Its subclasses choose whether the message travels by email or SMS. You may also see this pattern called *Virtual Constructor*.
+**Think of it as** a delivery company. Every office follows the same delivery steps. The road office sends a truck, and the sea office sends a ship.
 
-## Problem
+## Key points
 
-Your shop sends customers a message when their order is ready. At first it only sends email:
+- **The parent class does the main work.** It calls the factory method when it needs an object.
+- **The created objects share one interface**, so the parent can use any of them.
+- **The parent can have a default.** The factory method doesn't have to be abstract.
+- **A static `create()` method with an `if` is not this pattern.** It is usually called a simple factory.
+- In Laravel: Eloquent calls `newCollection()` on a model to create its collection. A model can override it to return a custom collection class.
 
-```php
-class Notifier
-{
-    public function notify(string $text): void
-    {
-        $message = new Email();
-        $message->send("Hello! $text");
-    }
-}
-```
+**Remember:** the parent asks, the child creates.
 
-Then customers ask for SMS. The class can only create `Email`, so you add an `if`. Next month they ask for WhatsApp, and you add another `if`.
+## Example
 
-Every new message type means editing a class that already works.
-
-## Solution
-
-Give `notify()` one way to ask for a message.
-
-```php
-$message = $this->createMessage();
-```
-
-`createMessage()` is the **factory method**. It promises to return a `Message`. That promise lets `notify()` call `send()` without knowing which class it got.
-
-- `EmailNotifier` returns an `Email`.
-- `SmsNotifier` returns an `Sms`.
-
-The returned object is called the **product**. The factory method can make a new one or reuse one that's already available. Either way, the parent keeps the greeting and delivery steps in one place.
-
-## Real-world analogy
-
-Every branch of a bakery follows the same rule: "greet the customer, then give them **the bread of the day**". The rule doesn't say which bread. Each branch decides that.
-
-The rule is `notify()`, "the bread of the day" is `createMessage()`, and each branch is a child class.
-
-**To remember it:** the bakery sets the routine. Each branch picks the bread.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Notifier {
-    <<abstract>>
-    +notify(text)
-    #createMessage()* Message
-  }
-  class Message {
-    <<interface>>
-    +send(text)
-  }
-  Notifier <|-- EmailNotifier
-  Notifier <|-- SmsNotifier
-  Message <|.. Email
-  Message <|.. Sms
-  EmailNotifier ..> Email : creates
-  SmsNotifier ..> Sms : creates
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Creator | `Notifier` | Does the work and has the factory method |
-| Concrete creators | `EmailNotifier`, `SmsNotifier` | Decide which object to create |
-| Product | `Message` | The interface of the created objects |
-| Concrete products | `Email`, `Sms` | The objects that are created |
-
-## PHP example
+Every notification follows the same routine. Only the channel changes.
 
 ```php title="factory-method.php"
 <?php
 
 declare(strict_types=1);
 
-interface Message
+interface Channel
 {
     public function send(string $text): void;
 }
 
-final class Email implements Message
+final class Email implements Channel
 {
-    public function send(string $text): void
-    {
-        echo "Email: $text\n";
-    }
+    public function send(string $text): void { echo "Email: $text\n"; }
 }
 
-final class Sms implements Message
+final class Sms implements Channel
 {
-    public function send(string $text): void
-    {
-        echo "SMS: $text\n";
-    }
+    public function send(string $text): void { echo "SMS: $text\n"; }
 }
 
-abstract class Notifier
+abstract class Notification
 {
-    // The factory method. Each child class fills it in.
-    abstract protected function createMessage(): Message;
+    abstract protected function createChannel(): Channel; // The factory method
 
     public function notify(string $text): void
     {
-        $message = $this->createMessage();
-        $message->send("Hello! $text");
+        $this->createChannel()->send("Hello! $text");
     }
 }
 
-final class EmailNotifier extends Notifier
+final class EmailNotification extends Notification
 {
-    protected function createMessage(): Message
-    {
-        return new Email();
-    }
+    protected function createChannel(): Channel { return new Email(); }
 }
 
-final class SmsNotifier extends Notifier
+final class SmsNotification extends Notification
 {
-    protected function createMessage(): Message
-    {
-        return new Sms();
-    }
+    protected function createChannel(): Channel { return new Sms(); }
 }
 
-(new EmailNotifier())->notify('Your order is ready.');
-(new SmsNotifier())->notify('Your order is ready.');
+(new EmailNotification())->notify('Your order is ready.');
+(new SmsNotification())->notify('Your order is ready.');
 ```
 
 ```text title="Output"
@@ -150,65 +78,54 @@ Email: Hello! Your order is ready.
 SMS: Hello! Your order is ready.
 ```
 
-Follow the SMS call. `notify()` calls `createMessage()` on the `SmsNotifier`, gets an `Sms` and sends the greeting. To add WhatsApp, write a `Message` and a notifier for it. The greeting stays in `notify()`.
+`notify()` is written once. To add another channel, write a new channel class and a new subclass. The parent class stays the same.
 
 ## When to use
 
-- A class needs to create an object, but it can't know which kind in advance.
-- You expect more kinds of that object later.
-- You write a library, and its users should be able to add their own kind.
+- A class needs an object but can't know its exact type in advance.
+- Several subclasses share the same work and differ in the object they create.
+- You write a library, and its users should be able to supply their own type.
 
-If the caller already has a suitable message, consider [passing it to the constructor](/oop/relationships/dependency-injection). That design can use a single concrete notifier.
+## When not to use
 
-## How to implement
-
-1. Give the products a common type, such as `Message`.
-2. Replace the direct `new Email()` in the parent routine with a call to `createMessage()`.
-3. Return a default product if one makes sense. Otherwise declare the method `abstract`, as in the example.
-4. Override the method in each subclass that needs a different product.
+- You can pass the object in. [Dependency injection](/oop/relationships/dependency-injection) is simpler and needs no subclass.
+- There is only one type to create. Use `new`.
+- You need a set of matching objects. Use [Abstract Factory](/design-patterns/creational/abstract-factory).
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| The parent only depends on the product interface | A new product may need a new creator subclass too |
-| A library user can change one step and keep the rest | To see which product you get, you must find the chosen subclass |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Factory Method** | Override a creation step to choose a product |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Pass in a factory that supplies a whole family of matching products |
-| [Template Method](/design-patterns/behavioral/template-method) | Fix the order of a routine and let children fill in selected steps. A factory method can be one of those steps |
-| [Prototype](/design-patterns/creational/prototype) | Copies an existing object and needs no child class |
+| --- | --- |
+| The parent depends on an interface, not a concrete class | A new product often needs a new subclass too |
+| New types don't change the parent | More classes to read and follow |
+| The shared work stays in one place | It depends on inheritance |
 
 ## Quick recall
 
-<Recall q="What does Factory Method do, in one sentence?">
+<Recall q="What is the Factory Method pattern?">
 
-The parent asks for a product through a method that a subclass can override.
-
-</Recall>
-
-<Recall q="Every notifier should use email unless it chooses another channel. Must createMessage() be abstract?">
-
-No. The parent can return an `Email` by default. Only the notifiers that need another channel have to override `createMessage()`.
+A creational pattern where a parent class defines a method for creating an object, and subclasses decide which class to create.
 
 </Recall>
 
-<Recall q="Why can notify() work with both Email and Sms?">
+<Recall q="What is the difference between Factory Method and Abstract Factory?">
 
-They have the same interface, `Message`, so `notify()` can call `send()` on either one.
+Factory Method creates one product through a method that subclasses override. Abstract Factory is an object with several methods that create a family of matching products.
 
 </Recall>
 
-<Recall q="Is a static create() method with an if inside the Factory Method pattern?">
+<Recall q="How is Factory Method different from a simple factory?">
 
-No. That is usually called a simple factory. In Factory Method, a child class makes the choice.
+A simple factory is one method that chooses a class with an `if` or `match`. In Factory Method, the subclass makes the choice.
+
+</Recall>
+
+<Recall q="What is the main drawback of Factory Method?">
+
+You may need a new subclass for every new product, so the number of classes grows.
 
 </Recall>
 
 ## Further reading
 
-A delivery planner can send a truck by road or a ship by sea. Both follow the same delivery routine. [Refactoring.Guru’s Factory Method example](https://refactoring.guru/design-patterns/factory-method)
+- [Factory Method on Refactoring.Guru](https://refactoring.guru/design-patterns/factory-method)

@@ -1,6 +1,6 @@
 ---
 title: Template Method
-description: One method in a parent class sets the order of a task. Child classes customize individual steps.
+description: A behavioral pattern where a parent class sets the steps of a task and child classes fill in some of them.
 icon: ListOrdered
 level: beginner
 related:
@@ -8,214 +8,140 @@ related:
   - /design-patterns/creational/factory-method
 ---
 
-## Intent
+## Definition
 
-Template Method is a behavioral pattern that lets a parent class **set the order of the steps** while child classes **customize individual steps**.
+**Template Method** is a behavioral pattern where a parent class defines the steps of a task and their order. Child classes fill in some of the steps without changing the order.
 
-Tea and coffee both start with boiling water and end with pouring the drink. The middle step decides what goes into the water.
+**Think of it as** a form with blanks. The form is the same for everyone, and each person fills in their own answers.
 
-## Problem
+## Key points
 
-You write a class that makes tea. Then you need coffee, so you copy the class and change one line.
+- **The template method** calls the steps in order. In PHP, mark it `final` so that child classes can't replace it.
+- **It uses inheritance.** The parent class calls methods that the child class writes.
 
-```php
-class Coffee
-{
-    public function make(): void
-    {
-        echo "Boil water\n";
-        echo "Add ground coffee\n"; // the only different line
-        echo "Pour into a cup\n";
-    }
-}
-```
+| Kind of step | Who writes it |
+| --- | --- |
+| **Shared step** | The parent class |
+| **Abstract step** | The child class. It is required |
+| **Hook** | The parent gives a default, and a child may replace it |
 
-Later you want to warm the cup first. You change `Tea` and forget `Coffee`.
+In Laravel: the `Manager` base class uses this idea. Its `driver()` method has the shared steps, and child classes such as `HashManager` supply `getDefaultDriver()`.
 
-The same steps are written in every class, so every change must be made in every class.
+**Remember:** the parent sets the order, and the child fills the gaps.
 
-## Solution
+## Example
 
-Put the sequence in one method, `HotDrink::make()`. This is the **template method**.
+Making tea and coffee follows the same steps. Only some steps differ.
 
-```php
-$this->boilWater();
-$this->addDrink();
-$this->pour();
-```
-
-`make()` is `final`, so every drink follows the same order. The parent decides how much freedom to give the children at each step.
-
-| Kind of step | What the child class does | Drink example |
-|---|---|---|
-| Fixed | Uses the parent's code | Boil water and pour |
-| Abstract | Must supply its own code | Add tea or coffee |
-| Default | Can keep or replace the parent's code | Use a standard cup unless a drink needs a mug |
-| Hook | Can add work at a specific point | Add milk after pouring |
-
-The program below needs only fixed and abstract steps. To add a **hook**, the parent could call an empty `protected` method named `afterPour()` at the end of `make()`. Only drinks that need an extra step would override it.
-
-## Real-world analogy
-
-Every driving test has the same plan: check your papers, drive a route, get the result. Each test centre chooses its own route. No centre can give the result before the drive.
-
-The plan is `make()`, the route is `addDrink()`, and each test centre is a child class.
-
-**To remember it:** every driving test has the same plan, but a different route.
-
-## Structure
-
-```mermaid
-classDiagram
-  class HotDrink {
-    <<abstract>>
-    +make()
-    -boilWater()
-    #addDrink()*
-    -pour()
-  }
-  HotDrink <|-- Tea
-  HotDrink <|-- Coffee
-  class Tea {
-    #addDrink()
-  }
-  class Coffee {
-    #addDrink()
-  }
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Abstract class | `HotDrink` | Has the template method and the shared steps |
-| Template method | `make()` | Calls the steps in a fixed order |
-| Abstract step | `addDrink()` | The step that each child class must write |
-| Concrete classes | `Tea`, `Coffee` | Fill in that step |
-
-## PHP example
-
-```php title="template-method.php"
+```php title="drinks.php"
 <?php
 
 declare(strict_types=1);
 
 abstract class HotDrink
 {
-    // The template method. The order of the steps is fixed here.
     final public function make(): void
     {
-        $this->boilWater();
-        $this->addDrink();
-        $this->pour();
-    }
-
-    // Each child class fills in this step.
-    abstract protected function addDrink(): void;
-
-    private function boilWater(): void
-    {
         echo "Boil water\n";
+        $this->brew();
+        echo "Pour into cup\n";
+        $this->addExtras();
     }
 
-    private function pour(): void
-    {
-        echo "Pour into a cup\n";
-    }
+    abstract protected function brew(): void;
+
+    protected function addExtras(): void {} // Hook: empty by default
 }
 
 final class Tea extends HotDrink
 {
-    protected function addDrink(): void
+    protected function brew(): void
     {
-        echo "Add a tea bag\n";
+        echo "Brew the tea\n";
     }
 }
 
 final class Coffee extends HotDrink
 {
-    protected function addDrink(): void
+    protected function brew(): void
     {
-        echo "Add ground coffee\n";
+        echo "Brew the coffee\n";
+    }
+
+    protected function addExtras(): void
+    {
+        echo "Add milk\n";
     }
 }
 
-(new Tea())->make();
-(new Coffee())->make();
+$tea = new Tea();
+$tea->make();
+
+echo "---\n";
+
+$coffee = new Coffee();
+$coffee->make();
 ```
 
 ```text title="Output"
 Boil water
-Add a tea bag
-Pour into a cup
+Brew the tea
+Pour into cup
+---
 Boil water
-Add ground coffee
-Pour into a cup
+Brew the coffee
+Pour into cup
+Add milk
 ```
 
-`Tea` and `Coffee` contain only the step that is different. To warm the cup first, you change `HotDrink` once.
+`make()` is the template method. Each drink must write `brew()`, but `addExtras()` is a hook, so tea can ignore it.
 
 ## When to use
 
-- Several classes do the same steps, and only some steps are different.
-- The order of the steps must not change.
-- You write a library, and its users should fill in some steps.
+- Several classes follow the same steps and differ in only a few of them.
+- The order of the steps must stay the same.
+- You want to move repeated code into one parent class.
 
-Skip it if you need to change a step while the program runs. Passing an object with that step is simpler. That is [Strategy](/design-patterns/behavioral/strategy).
+## When not to use
 
-## How to implement
-
-1. Write down the steps that the classes share, in order.
-2. Create an abstract parent class with one `final` method that calls the steps.
-3. Keep shared steps in the parent. Use `private` for steps the child must leave alone.
-4. Make required variations abstract. Give optional steps a default or leave an empty hook.
-5. Write a child class for each version, implementing the required steps and overriding optional ones as needed.
+- You need to swap the behavior while the program runs. Use Strategy.
+- The classes need a different order of steps.
+- Child classes would leave many steps empty. The template doesn't fit them.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| The shared steps are written once | Each version needs its own child class |
-| The parent protects the order of the steps | A variation that needs a different order may no longer fit |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Template Method** | A child class fills in steps of an inherited sequence |
-| [Strategy](/design-patterns/behavioral/strategy) | You pass in an object that supplies a way to do a job |
-| [Factory Method](/design-patterns/creational/factory-method) | A child chooses which object to supply. A template method can call a factory method as one of its steps |
+| --- | --- |
+| Shared steps are written once | Child classes are tied to the parent class |
+| The order is protected in one place | A change in the parent can break its children |
+| A new version only fills in its own steps | You must read two classes to follow the flow |
 
 ## Quick recall
 
-<Recall q="What does Template Method do, in one sentence?">
+<Recall q="What is the Template Method pattern?">
 
-The parent class fixes the order of the steps, and the child classes fill in some of the steps.
-
-</Recall>
-
-<Recall q="In the example, which method is the template method?">
-
-`make()` in `HotDrink`. It calls the three steps in a fixed order.
+A behavioral pattern where a parent class defines the steps and their order, and child classes fill in some of the steps.
 
 </Recall>
 
-<Recall q="What stops Coffee from pouring before it boils the water?">
+<Recall q="What is the difference between Template Method and Strategy?">
 
-`make()` is `final`, so `Coffee` cannot override it to rearrange the steps. The parent also keeps `pour()` private.
-
-</Recall>
-
-<Recall q="Only a few drinks need a garnish. Should every child have to write a garnish method?">
-
-No. Add an empty hook such as `afterPour()` to the parent and call it after pouring. Only the drinks that need a garnish override it.
+Template Method uses inheritance to change **some steps** of a task. Strategy uses a separate object to swap **the whole way** of doing a job, even while the program runs.
 
 </Recall>
 
-<Recall q="How does Template Method differ from Strategy?">
+<Recall q="What is the difference between an abstract step and a hook?">
 
-Template Method uses a child class to fill in some steps. Strategy uses an object that you pass in and can swap.
+A child class must provide an abstract step. A hook already has a default, so replacing it is optional.
+
+</Recall>
+
+<Recall q="What is the main drawback of Template Method?">
+
+Child classes depend closely on the parent, so a change in the parent can break them.
 
 </Recall>
 
 ## Further reading
 
-PDF and CSV files need different readers. Once the data is ready, both can follow the same analysis and reporting steps. [Refactoring.Guru’s Template Method example](https://refactoring.guru/design-patterns/template-method)
+- [Template Method on Refactoring.Guru](https://refactoring.guru/design-patterns/template-method)

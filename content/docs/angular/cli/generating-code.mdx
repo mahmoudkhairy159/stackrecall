@@ -1,6 +1,6 @@
 ---
 title: Generating code
-description: Use ng generate to create components, services and other files with the right names and a test.
+description: The ng generate command creates Angular files, such as components and services, from ready-made templates.
 icon: WandSparkles
 level: beginner
 related:
@@ -9,38 +9,35 @@ related:
   - /angular/services/dependency-injection
 ---
 
-## In one line
+## Definition
 
-`ng generate`, or `ng g`, creates a file from a template called a **schematic**, with the class, decorator and test already in place.
+**`ng generate`** (short form `ng g`) creates Angular files, such as components and services, from templates called **schematics**.
 
-## Why it matters
+**Think of it as** a cookie cutter. Every piece comes out with the same shape, and you add the decoration.
 
-Writing each component by hand means repeating the same decorator, selector and test setup. Names drift, and tests get skipped. The generator gives every file the same shape.
+## Key points
 
-## How it works
-
-The command is `ng g <type> <path/name>`. The path is relative to `src/app`, and missing folders are created.
+The command is `ng g <type> <path/name>`. The path starts from `src/app`, and missing folders are created.
 
 | Command | Creates |
-|---|---|
-| `ng g component orders/order-list` | `order-list/` with `.ts`, `.html`, `.css` and `.spec.ts` |
-| `ng g service orders/order-store` | `order-store.ts` and its test |
-| `ng g directive shared/autofocus` | `autofocus.ts` and its test |
-| `ng g pipe shared/initials` | `initials-pipe.ts` and its test |
-| `ng g guard auth/signed-in` | `signed-in-guard.ts` and its test |
-| `ng g interceptor auth/token` | `token-interceptor.ts` and its test |
+| --- | --- |
+| `ng g component orders/order-list` | A folder with the class, HTML, CSS and test |
+| `ng g service orders/order-store` | A service and its test |
+| `ng g directive shared/highlight` | A directive and its test |
+| `ng g pipe shared/truncate` | A pipe and its test |
+| `ng g guard auth/signed-in` | A route guard and its test |
 
-A component gets its own folder. The others do not, unless you pass `--flat=false`.
+Useful options:
 
-Options worth knowing:
+- **`--dry-run`** (`-d`) shows the files without creating them.
+- **`--inline-template`** (`-t`) and **`--inline-style`** (`-s`) keep the HTML and CSS in the class file.
+- **`--skip-tests`** creates no test file.
 
-- `--dry-run` or `-d`: show the files, write nothing.
-- `--inline-template` or `-t`, and `--inline-style` or `-s`: keep a small component in one file.
-- `--skip-tests`: no `.spec.ts` file.
+**Remember:** type first, then name. Don't repeat the type in the name.
 
 ## Example
 
-Preview first, then run it without the flag:
+Preview a component before you create it.
 
 ```bash title="Terminal"
 ng g component orders/order-list --dry-run
@@ -55,48 +52,55 @@ CREATE src/app/orders/order-list/order-list.html (26 bytes)
 NOTE: The "--dry-run" option means no changes were made.
 ```
 
-If you always pass the same option, make it the default in `angular.json`:
+Run it again without `--dry-run` to create the files. The component won't appear on the page yet. First import it in a parent and add its tag, or give it a route.
 
-```json title="angular.json (excerpt)"
-"projects": {
-  "shop": {
-    "schematics": {
-      "@schematics/angular:component": {
-        "style": "none",
-        "inlineTemplate": true
-      }
-    }
-  }
-}
-```
+## When to use
 
-## Common mistakes
+- You create a component, service, directive, pipe or guard.
+- You want the whole team to use the same names and file layout.
+- You are new to Angular and want a correct starting point.
 
-- **Adding the type to the name.** `ng g component order-list-component` gives you a class called `OrderListComponent`. Name it for what it shows.
-- **Expecting the component to appear.** Generating it does not display it. Import it in a parent and use its tag, or give it a route.
-- **Keeping generated tests that only check it was created.** Replace them with a test of real behaviour, or delete them.
+## When not to use
+
+- You need a plain TypeScript type or helper function. Creating the file yourself is just as easy.
+- The new file is almost the same as an existing one. First ask if you can reuse the old one.
+- **Don't type the same options every time.** Set them once under `schematics` in `angular.json`.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Fast, with no repeated typing | Can create files you don't need |
+| Same names and layout everywhere | The basic test checks very little |
+| Can be previewed and configured | You must still connect the new code to the app |
 
 ## Quick recall
 
+<Recall q="What does ng generate do?">
+
+It creates Angular files, such as components and services, from ready-made templates.
+
+</Recall>
+
 <Recall q="What is a schematic?">
 
-A template with instructions that creates or changes files in your project. `ng generate` runs one.
+A template with instructions that creates or changes files in a project. `ng generate` runs one.
 
 </Recall>
 
-<Recall q="You generated a component but the page looks the same. What is missing?">
+<Recall q="How can you see the result before any file is created?">
 
-Nothing uses it yet. A parent must import it and place its tag, or a route must point to it.
+Add `--dry-run` to the command.
 
 </Recall>
 
-<Recall q="Your team never wants separate stylesheets. How do you avoid typing the option each time?">
+<Recall q="Why does a newly generated component not appear on the page?">
 
-Set the default for `@schematics/angular:component` under `schematics` in `angular.json`.
+Nothing uses it yet. A parent must import it and add its tag, or a route must point to it.
 
 </Recall>
 
 ## Further reading
 
-- [Generating code using schematics](https://angular.dev/tools/cli/schematics)
 - [`ng generate` reference](https://angular.dev/cli/generate)
+- [Generating code using schematics](https://angular.dev/tools/cli/schematics)

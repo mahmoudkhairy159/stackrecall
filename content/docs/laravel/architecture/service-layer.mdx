@@ -1,6 +1,6 @@
 ---
 title: Service layer
-description: Put the rules for claiming a course seat in one place so every way to enroll follows the same steps.
+description: A layer of classes that hold business logic, so controllers stay small and the logic can be reused.
 icon: Workflow
 level: intermediate
 related:
@@ -9,133 +9,114 @@ related:
   - /databases/transactions/transactions-and-acid
 ---
 
-## In one line
+## Definition
 
-A **service** is a PHP class that carries out a business action, such as enrolling a student in a course.
+The **service layer** is a group of classes that hold the application's business logic. Each **service class** performs business actions, such as placing an order.
 
-## Why it matters
+**Think of it as** a restaurant. The waiter (controller) takes the order, and the chef (service) does the cooking.
 
-SQL Basics has one seat left. Lina clicks **Enroll** just as an administrator imports a list of students. Both paths need to check availability, record the enrollment and reduce the number of seats.
+## Key points
 
-A check in the controller protects only the web form. A shared service gives the import the same rules. A [transaction](/databases/transactions/transactions-and-acid) keeps the seat count and the enrollment together if a write fails.
-
-## How it works
-
-### Decide who does what
-
-| Part | Question it answers |
+| Part | Its job |
 | --- | --- |
-| Controller | Who sent this request, and what response should I return? |
-| Service | What steps make an enrollment valid? |
-| Model or [repository](/laravel/architecture/repositories) | How do I find and save the data? |
+| **Controller** | Read the request and return a response |
+| **Service** | Apply the business rules and run the steps |
+| **Model or repository** | Read and save data |
 
-Use plain arguments so a command or a job can call the same method. The [service container](/laravel/core/service-container) can build this class automatically. A **service provider** is a different kind of class that sets up the application.
+- **It is a plain PHP class.** Laravel has no special base class for it, and the container can usually build it.
+- **Pass plain values, not the request.** Then a command or a job can use the same service.
 
-### Decide what must succeed together
+**Service or repository?** A service answers "What must happen?" A [repository](/laravel/architecture/repositories) answers "How do I get or save the data?" A service may use a repository.
 
-1. Lock the course row so competing requests using this method take turns.
-2. Check membership **before** checking capacity. A repeat click from someone already enrolled should work even when the class is full.
-3. If a seat is available, link the student and reduce the count. Commit both writes together.
+A service class is also not a [service provider](/laravel/core/service-providers), which sets up the application at startup.
 
 ## Example
 
-In this example `courses` has a `seats_left` column. The [published scope](/laravel/eloquent/scopes-and-casts) excludes drafts. The [students relationship](/laravel/eloquent/relationships) writes to `course_user`, which has a unique constraint on the course and user IDs. Assume a database with row locks, such as PostgreSQL.
+Placing an order has two steps that must succeed together.
 
-```php title="app/Services/EnrollStudent.php"
-<?php
-
-namespace App\Services;
-
-use App\Models\Course;
-use App\Models\User;
-use DomainException;
-use Illuminate\Support\Facades\DB;
-
-class EnrollStudent
+```php title="app/Services/OrderService.php"
+class OrderService
 {
-    public function enroll(User $student, int $courseId): bool
+    public function place(User $user, int $productId, int $quantity): Order
     {
-        return DB::transaction(function () use ($student, $courseId) {
-            $course = Course::query()
-                ->published()
-                ->lockForUpdate()
-                ->findOrFail($courseId);
+        return DB::transaction(function () use ($user, $productId, $quantity) {
+            $product = Product::lockForUpdate()->findOrFail($productId);
 
-            if ($course->students()->whereKey($student->id)->exists()) {
-                return false;
+            if ($product->stock < $quantity) {
+                throw new DomainException('Not enough stock.');
             }
 
-            if ($course->seats_left < 1) {
-                throw new DomainException('Course is full.');
-            }
+            $product->decrement('stock', $quantity);
 
-            $course->students()->attach($student->id);
-            $course->decrement('seats_left');
-
-            return true;
+            return $user->orders()->create([
+                'product_id' => $product->id,
+                'quantity' => $quantity,
+            ]);
         });
     }
 }
 ```
 
-The [form request](/laravel/core/validation) checks the input for `POST /enrollments`. After [authorization](/laravel/security/authorization), the controller passes the current user and the validated course ID to the service. A full course is a conflict with its current state.
-
-```php title="EnrollmentController.php"
-public function store(StoreEnrollmentRequest $request, EnrollStudent $service)
+```php title="OrderController"
+class OrderController extends Controller
 {
-    try {
-        $created = $service->enroll(
+    public function store(StoreOrderRequest $request, OrderService $orders): RedirectResponse
+    {
+        $order = $orders->place(
             $request->user(),
-            (int) $request->validated('course_id'),
+            $request->integer('product_id'),
+            $request->integer('quantity'),
         );
-    } catch (\DomainException $error) {
-        return response()->json(['message' => $error->getMessage()], 409);
-    }
 
-    return response()->json(['enrolled' => true], $created ? 201 : 200);
+        return redirect()->route('orders.show', $order);
+    }
 }
 ```
 
-If Lina gets the [lock](/databases/transactions/locks-and-deadlocks) first, the results look like this.
+The controller handles HTTP. The service holds the stock rule, so an import command can follow the same rule. If the stock is too low, the service throws an exception, and the controller should catch it and show a message.
 
-| Request | Result | Seats left |
-| --- | --- | --- |
-| Lina enrolls in course 10 | 201 · Enrolled | 0 |
-| Lina clicks again | 200 · Already enrolled | 0 |
-| Omar tries to join | 409 · Full | 0 |
+## When to use
 
-If either write throws, Laravel rolls back the transaction. Starting with one free seat, a failed first enrollment leaves **one free seat and no new enrollment**.
+- An action has several steps or important rules.
+- The same action is needed in a controller, a command or a job.
+- A controller method is getting long.
 
-## Common mistakes
+## When not to use
 
-- **Checking capacity before acquiring the lock.** Two requests can both see the last seat. Read the current count while holding the lock.
-- **Forgetting cancellations.** The stored count must also change when a student leaves. Remove the link and return the seat together, including when an account is deleted.
-- **Passing the whole request.** A scheduled command has no signed-in browser user. Pass the student and course ID directly.
-- **Adding a service for every read.** A simple lookup can stay in the controller. Extract a service when there are rules to coordinate or reuse.
-- **Sending mail inside the transaction.** The mail can leave before a rollback. Dispatch an [event after commit](/laravel/architecture/events-and-listeners).
+- **For simple create, read, update and delete.** The controller and model are enough.
+- **If each method only calls one model method.** The extra class adds nothing.
+- **As a place for everything.** Split a large service by task.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Business rules live in one place | More classes to read |
+| Can be reused outside HTTP | Can grow into one huge class |
+| Easy to test without a request | Unnecessary for simple pages |
 
 ## Quick recall
 
-<Recall q="Why check membership before the seat count?">
+<Recall q="What is a service class?">
 
-Lina may have taken the last seat herself. A second click should confirm her existing enrollment.
-
-</Recall>
-
-<Recall q="What protects the class if the seat count update fails after the student is linked?">
-
-The transaction rolls back the link as well. The lock solves a separate problem by making competing writers take turns.
+A plain PHP class that holds business logic, such as the rules and steps for placing an order.
 
 </Recall>
 
-<Recall q="Can an import command reuse this service?">
+<Recall q="What is the difference between a service and a repository?">
 
-Yes. It can supply a user and a course ID without constructing an HTTP request.
+A service decides what must happen. A repository only gets and saves data. A service can use a repository.
 
 </Recall>
 
-<Recall q="Where does the 409 response belong?">
+<Recall q="Why shouldn't a service receive the HTTP request?">
 
-In the HTTP layer. The service reports that the course is full. An import can record the same outcome in a report.
+Commands and jobs don't handle a user's web request. With plain values, any part of the application can use the service.
+
+</Recall>
+
+<Recall q="When is a service class unnecessary?">
+
+When the action is simple, such as saving one model with no extra rules.
 
 </Recall>

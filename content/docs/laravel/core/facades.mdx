@@ -1,6 +1,6 @@
 ---
 title: Facades
-description: Trace a Cache call to its underlying service, compare it with injection and test it without a live cache.
+description: A short, static-looking way to call a service from Laravel's service container.
 icon: DoorOpen
 level: intermediate
 related:
@@ -10,115 +10,97 @@ related:
   - /design-patterns/structural/proxy
 ---
 
-## In one line
+## Definition
 
-A Laravel **facade** lets you call an object from the [service container](/laravel/core/service-container) using short, static-looking syntax such as `Cache::get()`.
+A **facade** is a class that gives you a short, static-looking way to call an object from the [service container](/laravel/core/service-container).
 
-## Why it matters
+**Think of it as** a TV remote. You press a simple button, and the TV does the real work.
 
-The SQL Basics page shows a notice when Maya changes the classroom. Lina should see **Room 4 today** while the notice is in the cache, then **No notices** after it expires.
+## Key points
 
-How can you test both outcomes without connecting to a cache server or waiting for a key to expire? The facade forwards calls to an object. In a test you can control what that object returns.
+- **It only looks static.** `Cache::get()` is passed to a normal cache object from the container.
+- **It is easy to test.** A facade can be mocked with `shouldReceive()`. Some also have `fake()`, such as `Mail` and `Queue`.
+- **Common facades:** `Route`, `Cache`, `DB`, `Log`, `Mail` and `Storage`.
 
-## How it works
-
-### Follow a cache lookup
-
-1. You call `Cache::get('course:10:notice')`.
-2. The facade has no ordinary `get()` method. PHP invokes the inherited `__callStatic()` method.
-3. The facade identifies the service with the name `cache`. Laravel resolves it from the container or reuses the object it already resolved.
-4. The cache service looks up the key in the configured store and returns the value.
-
-Think of a Laravel facade as a [proxy](/design-patterns/structural/proxy) to a service. The broader [Facade design pattern](/design-patterns/structural/facade) describes a simpler interface to a complex system.
-
-### Facade or injection?
-
-| Approach | What the reader sees | How to test it |
+| | Facade | Dependency injection |
 | --- | --- | --- |
-| Facade | A call to `Cache::get()` inside the method | Set an expectation on `Cache` in a Laravel test |
-| Injection | A cache dependency in the constructor | Pass in a test double when creating the class |
-
-A short route can read clearly with a facade. If a class depends on the cache, mailer, queue and database, listing those services in its constructor makes the amount of work in that class easier to spot.
+| **How you get the object** | Call `Cache::get()` anywhere | Ask for it in the constructor |
+| **Can you see the dependency?** | Only by reading the methods | Yes, in the constructor |
+| **Best for** | Short code and Laravel features | Your own services and larger classes |
 
 ## Example
 
-Give each course its own key. If the key is missing, `get()` returns `null` and the fallback text takes its place.
+Both classes read the same value from the cache.
 
-```php title="app/Services/CourseNotice.php"
-<?php
-
-namespace App\Services;
-
+```php title="With a facade"
 use Illuminate\Support\Facades\Cache;
 
-class CourseNotice
+class PostStats
 {
-    public function text(int $courseId): string
+    public function views(int $postId): int
     {
-        return Cache::get("course:{$courseId}:notice") ?? 'No notices';
+        return (int) Cache::get("post:{$postId}:views", 0);
     }
 }
 ```
 
-In this test, `shouldReceive()` sets up a mock. Each lookup must use the expected key exactly once.
+```php title="With dependency injection"
+use Illuminate\Contracts\Cache\Repository;
 
-```php title="tests/Feature/CourseNoticeTest.php"
-<?php
-
-namespace Tests\Feature;
-
-use App\Services\CourseNotice;
-use Illuminate\Support\Facades\Cache;
-use Tests\TestCase;
-
-class CourseNoticeTest extends TestCase
+class PostStats
 {
-    public function test_each_course_gets_its_own_notice(): void
+    public function __construct(private Repository $cache) {}
+
+    public function views(int $postId): int
     {
-        Cache::shouldReceive('get')->once()
-            ->with('course:10:notice')->andReturn('Room 4 today');
-
-        Cache::shouldReceive('get')->once()
-            ->with('course:20:notice')->andReturn(null);
-
-        $notice = new CourseNotice();
-
-        $this->assertSame('Room 4 today', $notice->text(10));
-        $this->assertSame('No notices', $notice->text(20));
+        return (int) $this->cache->get("post:{$postId}:views", 0);
     }
 }
 ```
 
-The first lookup tests a saved notice. The second tests the fallback. If the code always used course 10's key, the test would catch it. To verify real expiration times, test the configured cache store separately.
+The first is shorter. The second shows in its constructor that it needs a cache.
 
-## Common mistakes
+## When to use
 
-- **Importing the wrong class.** For this syntax, use `Illuminate\Support\Facades\Cache`.
-- **Using a bare PHPUnit test case.** The facade needs Laravel's application. Extend `Tests\TestCase` so the app starts for the test.
-- **Expecting every facade to have `fake()`.** Test helpers vary by service. For example, `Queue::fake()` records queued work, while this cache test uses `shouldReceive()`.
+- In short code such as routes, controllers and commands.
+- For built-in Laravel features, such as `Log::info()`.
+- When the class uses only one or two services.
+
+## When not to use
+
+- **The class needs many services.** A constructor shows the full list and warns you that the class is too big.
+- **The code must work without Laravel.** A facade needs a running Laravel application.
+- **You need two versions of the same service.** Pass each one in the constructor.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Facade** | Short, easy to read, no constructor needed | Hides dependencies and ties the code to Laravel |
+| **Dependency injection** | Clear dependencies, easy to replace | A little more code |
 
 ## Quick recall
 
-<Recall q="Why can't you find a get method on the Cache facade itself?">
+<Recall q="What is a Laravel facade?">
 
-The inherited `__callStatic()` forwards that call to the cache service.
-
-</Recall>
-
-<Recall q="What checks that SQL Basics and Web Design use different cache keys?">
-
-The two `with()` expectations specify different keys. Each must be used once.
+A class that gives a short, static-looking way to call an object from the service container.
 
 </Recall>
 
-<Recall q="Does this test show that the real notice will expire on time?">
+<Recall q="Is a facade call really static?">
 
-No. It controls the return values. It tests the choice of key and the fallback text.
+No. The facade passes the call to a normal object that it gets from the container.
 
 </Recall>
 
-<Recall q="When would constructor injection make a class easier to understand?">
+<Recall q="What is the difference between a facade and dependency injection?">
 
-When it uses several services. A reader can see every dependency in the constructor before reading the methods.
+A facade is called directly inside a method. With injection, the class receives the object from outside, so its needs are visible in the constructor.
+
+</Recall>
+
+<Recall q="What is the main drawback of facades?">
+
+They hide what a class depends on, so a class can grow too large without anyone noticing.
 
 </Recall>

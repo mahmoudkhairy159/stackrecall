@@ -1,6 +1,6 @@
 ---
 title: Events and listeners
-description: Send a confirmation only after an enrollment succeeds, and add new reactions without changing how students enroll.
+description: An event says that something happened. A listener is the code that reacts to it.
 icon: Megaphone
 level: intermediate
 related:
@@ -9,132 +9,97 @@ related:
   - /laravel/architecture/observers
 ---
 
-## In one line
+## Definition
 
-An **event** announces that something happened. A **listener** decides how to react when Laravel dispatches that event.
+An **event** is a message that says something happened in the application. A **listener** is a class that reacts to it.
 
-## Why it matters
+**Think of it as** a doorbell. The bell only says that someone is there. People in the house decide how to react.
 
-Lina claims the last seat in SQL Basics. She needs a confirmation email. Later, Maya asks for a daily report of new enrollments.
+## Key points
 
-The rule for claiming a seat stays the same. The [enrollment service](/laravel/architecture/service-layer) can announce `StudentEnrolled` once. A listener can arrange the email, and another can update a report.
+- **One event can have many listeners.** The code that sends the event doesn't need to know them.
+- **Name events in the past tense**, such as `OrderPlaced`.
+- **Listeners are not in the background by default.** Add `ShouldQueue` to a listener to run it on a [queue](/laravel/architecture/queues-and-jobs).
+- **Laravel finds listeners in `app/Listeners`** by the event type in their `handle()` method.
 
-## How it works
-
-### Separate the action from the reaction
-
-| Part | What it means | Example |
+| Tool | Meaning | Example |
 | --- | --- | --- |
-| Service | Do the required work | Reserve a seat and save the link |
-| Event | Describe what happened | Lina enrolled in course 10 |
-| Listener | Decide how to respond | Request a confirmation |
-| [Job](/laravel/architecture/queues-and-jobs) | Perform a specific task | Send one email |
-
-A normal listener runs in the process that dispatches the event. **An event alone doesn't move work to the background.** You can either queue the listener with `ShouldQueue` or have a short listener dispatch a job to an asynchronous queue.
-
-### Choose when listeners can react
-
-Suppose the enrollment row is inserted but updating the seat count fails. An email sent before the rollback would confirm a seat Lina doesn't have.
-
-Make the event implement `ShouldDispatchAfterCommit`. Laravel waits for the surrounding [transaction](/databases/transactions/transactions-and-acid) to commit. A rollback discards the event. With no open transaction, Laravel dispatches it immediately.
-
-```mermaid
-flowchart TD
-  tx["Save enrollment"] -->|Rollback| stop["No email"]
-  tx -->|Commit| event["StudentEnrolled"]
-  event --> listener["Listener queues email"]
-  listener --> worker["Worker sends email"]
-```
+| **Event and listener** | "This happened. Who wants to react?" | `OrderPlaced` |
+| **[Observer](/laravel/architecture/observers)** | "This model was saved or deleted" | A `Post` was deleted |
+| **Job** | "Do this task" | Send this email |
 
 ## Example
 
-The event carries two IDs. The enrollment service already knows both.
+After an order is placed, the customer gets an email.
 
-```php title="app/Events/StudentEnrolled.php"
-<?php
-
-namespace App\Events;
-
-use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
-use Illuminate\Foundation\Events\Dispatchable;
-
-class StudentEnrolled implements ShouldDispatchAfterCommit
+```php title="app/Events/OrderPlaced.php"
+class OrderPlaced implements ShouldDispatchAfterCommit
 {
-    use Dispatchable;
+    use Dispatchable, SerializesModels;
 
-    public function __construct(
-        public int $studentId,
-        public int $courseId,
-    ) {}
+    public function __construct(public Order $order) {}
 }
 ```
 
-Add the dispatch to the branch that creates a **new** enrollment. Place it inside the transaction after the writes.
-
-```php title="Inside EnrollStudent::enroll"
-$course->students()->attach($student->id);
-$course->decrement('seats_left');
-\App\Events\StudentEnrolled::dispatch($student->id, $course->id);
-
-return true;
-```
-
-Laravel discovers listeners in `app/Listeners` by default. The type on `handle()` tells it which event to deliver. This listener dispatches the job from [Queues and jobs](/laravel/architecture/queues-and-jobs).
-
-```php title="app/Listeners/QueueEnrollmentConfirmation.php"
-<?php
-
-namespace App\Listeners;
-
-use App\Events\StudentEnrolled;
-use App\Jobs\SendEnrollmentConfirmation;
-
-class QueueEnrollmentConfirmation
+```php title="app/Listeners/SendOrderConfirmation.php"
+class SendOrderConfirmation implements ShouldQueue
 {
-    public function handle(StudentEnrolled $event): void
+    public function handle(OrderPlaced $event): void
     {
-        SendEnrollmentConfirmation::dispatch(
-            $event->studentId,
-            $event->courseId,
-        );
+        Mail::to($event->order->user)
+            ->send(new OrderConfirmation($event->order));
     }
 }
 ```
 
-| What happens | Result |
+```php title="Where the order is created"
+OrderPlaced::dispatch($order);
+```
+
+To notify the warehouse as well, add another listener. The order code doesn't change. `ShouldDispatchAfterCommit` makes Laravel wait until an open database transaction is saved.
+
+## When to use
+
+- One action causes several independent reactions.
+- You want to add reactions without changing the main code.
+- Different parts of the application should not depend on each other.
+
+## When not to use
+
+- **For a step that must succeed together with the main action**, such as reducing stock. Call it directly in the same transaction.
+- **For one simple task.** Dispatch a job or call a method.
+- **When you need an answer back.** Call a service and use its return value.
+
+## Pros and cons
+
+| Pros | Cons |
 | --- | --- |
-| Lina joins course 10 and the transaction commits | The listener requests a confirmation for student 1, course 10 |
-| Lina clicks again | The service finds the existing link and returns before dispatch |
-| A write fails and rolls back | No confirmation is requested |
-
-## Common mistakes
-
-- **Hiding a required step in a listener.** Decreasing the seat count belongs in the same transaction as the enrollment. A failed listener after commit can't undo it.
-- **Registering the same listener twice.** Check `php artisan event:list` before adding a manual registration alongside discovery.
-- **Assuming delivery is guaranteed.** The queue could be unavailable after commit. For critical delivery, record pending work in the transaction and retry it separately.
+| Main code stays small | Harder to see everything that happens |
+| Easy to add new reactions | More classes |
+| Each listener has one job | A slow listener still delays the user if it isn't queued |
 
 ## Quick recall
 
-<Recall q="What tells Laravel which event this listener handles?">
+<Recall q="What is the difference between an event and a listener?">
 
-The `StudentEnrolled` type on the listener's `handle()` parameter.
-
-</Recall>
-
-<Recall q="If the transaction rolls back, does the listener have to cancel the email?">
-
-No. The event waits for commit, so the listener never receives that rolled-back enrollment.
+An event says that something happened. A listener is the code that reacts to it.
 
 </Recall>
 
-<Recall q="The mail server is slow. Does introducing an event alone shorten the request?">
+<Recall q="What is the difference between an event, an observer and a job?">
 
-No. A regular listener runs inline. Put the slow work on an asynchronous queue with a running worker.
+An event announces that something happened. An observer reacts to changes in an Eloquent model. A job is one task to perform.
 
 </Recall>
 
-<Recall q="Maya wants a report of new enrollments. Where can that reaction go?">
+<Recall q="Do listeners run in the background?">
 
-Add a second listener for `StudentEnrolled`. The enrollment service can keep its existing rules.
+Not by default. Add `ShouldQueue` to the listener and run a queue worker.
+
+</Recall>
+
+<Recall q="What is the main drawback of events?">
+
+The flow is harder to follow, because the code that sends the event doesn't show what happens next.
 
 </Recall>

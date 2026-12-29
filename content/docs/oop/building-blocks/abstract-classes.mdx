@@ -1,6 +1,6 @@
 ---
 title: Abstract classes
-description: An unfinished parent class that shares code with its children and leaves some methods for them to write.
+description: An abstract class is a class you can't create objects from directly, made to be extended by child classes.
 icon: DraftingCompass
 level: beginner
 related:
@@ -9,159 +9,113 @@ related:
   - /design-patterns/behavioral/template-method
 ---
 
-## In one line
+## Definition
 
-An abstract class is a parent with some parts written and some left open, so you can only use it through a child class.
+An **abstract class** is a class that you can't create objects from directly. Child classes extend it, reuse its code and complete its missing parts.
 
-## Why it matters
+**Think of it as** a form that is partly filled in. The shared parts are already there, and each person completes the blank fields.
 
-A service sells a solo plan and a team plan. Both print the same invoice line, but each works out its price differently.
+## Key points
 
-A normal parent class needs some body for the price method, perhaps one that returns 0. A child that forgets to override it then bills 0, and nothing warns you. An abstract method has no body, so PHP refuses a child that leaves it out.
-
-## How it works
-
-- `abstract class Plan` can't be created with `new`.
 - An **abstract method** has no body. A child class must write it, unless the child is abstract too.
-- Other methods and properties work as in any parent class.
+- **Normal methods, properties and a constructor** are allowed, and children inherit them.
 
-### Interfaces vs. abstract classes
+| | Interface | Abstract class | Trait |
+| --- | --- | --- | --- |
+| **Purpose** | A contract | A shared base for related classes | Reusable code for any class |
+| **Keyword** | `implements` | `extends` | `use` |
+| **How many per class** | Many | One parent | Many |
+| **Method code** | No | Yes | Yes |
+| **Stores data** | No | Yes | Yes |
+| **Can be a parameter type** | Yes | Yes | No |
 
-Use an [interface](/oop/building-blocks/interfaces) to say what a caller can ask for. An invoice printer calls `invoiceLine()` on each item. A monthly plan and a one-time setup fee can both promise that method through `Billable`.
-
-Use an **abstract class** when related classes share code or data. Both plans store a customer name and format the line the same way. Their parent `Plan` can do both and leave `monthlyPrice()` to each child.
-
-| Feature | Interface | Abstract class |
-| --- | --- | --- |
-| Purpose | Define a contract | Share code and data |
-| Syntax | `implements Billable` | `extends Plan` |
-| Per class | Several interfaces | One direct parent |
-| Method bodies | None | Can mix concrete and abstract methods |
-| Visibility | Public methods only | Public or protected methods, plus private helpers |
-| Data per object | No storage | Properties such as `$customer` |
-| Constructor | Can require one | Can initialize shared properties |
-
-Both can be parameter types. Neither can be created with `new`. You can use them together, too. Here, `Plan` implements `Billable`, so every child plan is billable.
+**Remember:** an interface says "can do", an abstract class says "is a", and a trait says "reuse this code".
 
 ## Example
 
-`SoloPlan` and `TeamPlan` inherit `invoiceLine()` from `Plan`. `SetupFee` writes its own version because it has no monthly price.
-
-```php title="plans.php"
+```php title="shapes.php"
 <?php
 
 declare(strict_types=1);
 
-interface Billable
+abstract class Shape
 {
-    public function invoiceLine(): string;
-}
+    abstract public function area(): float;
 
-abstract class Plan implements Billable
-{
-    public function __construct(protected string $customer) {}
-
-    abstract protected function monthlyPrice(): int;
-
-    public function invoiceLine(): string
+    public function describe(): string
     {
-        return "{$this->customer}: {$this->monthlyPrice()} euros";
+        return "Area: {$this->area()}";
     }
 }
 
-class SoloPlan extends Plan
+class Rectangle extends Shape
 {
-    protected function monthlyPrice(): int
+    public function __construct(private float $width, private float $height) {}
+
+    public function area(): float
     {
-        return 9;
+        return $this->width * $this->height;
     }
 }
 
-class TeamPlan extends Plan
-{
-    public function __construct(string $customer, private int $seats)
-    {
-        parent::__construct($customer);
-    }
-
-    protected function monthlyPrice(): int
-    {
-        return $this->seats * 7;
-    }
-}
-
-class SetupFee implements Billable
-{
-    public function invoiceLine(): string
-    {
-        return 'Setup fee: 20 euros';
-    }
-}
-
-function printLine(Billable $item): void
-{
-    echo $item->invoiceLine(), "\n";
-}
-
-printLine(new SoloPlan('Mina'));
-printLine(new TeamPlan('Studio North', 5));
-printLine(new SetupFee());
+echo (new Rectangle(4, 3))->describe(), "\n";
 
 try {
-    new Plan('Nobody');
+    new Shape();
 } catch (Error $error) {
     echo $error->getMessage(), "\n";
 }
 ```
 
 ```text title="Output"
-Mina: 9 euros
-Studio North: 35 euros
-Setup fee: 20 euros
-Cannot instantiate abstract class Plan
+Area: 12
+Cannot instantiate abstract class Shape
 ```
 
-If `printLine()` asked for a `Plan`, PHP would reject `SetupFee`. Asking for `Billable` lets it print all three items.
+`Shape` provides `describe()`, and each child provides its own `area()`.
 
-## Trade-offs
+## When to use
 
-- Shared code lives in one place, and PHP checks that children fill the gaps.
-- It uses up the one parent a class can have.
-- Children depend on the parent's code, so a change there affects them all.
+- Related classes share both code and data.
+- The steps are the same, but one step differs in each child.
+- An object of the parent alone would make no sense.
 
-## Common mistakes
+## When not to use
 
-- **Using one where nothing is shared.** If every method is abstract and there is no data, write an interface.
-- **Collecting unrelated helpers in it.** A parent called `BaseService` with logging, dates and email ties unrelated classes together. Put each helper in its own class.
+- No code or data is shared. Use an [interface](/oop/building-blocks/interfaces).
+- The classes aren't related. Use a [trait](/oop/building-blocks/traits) or a separate class.
+- The class already has another parent. PHP allows only one.
+
+## Pros and cons
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| **Interface** | A class can have many | Shares no method code |
+| **Abstract class** | Shares code and makes children complete it | Uses the only parent, and a change can affect all children |
+| **Trait** | Shares code between unrelated classes | Isn't a type and hides where code comes from |
 
 ## Quick recall
 
-<Recall q="Why use an abstract method instead of a normal method that returns 0?">
+<Recall q="What is an abstract class?">
 
-PHP refuses a child that forgets it. With a default of 0, the mistake would go unnoticed.
-
-</Recall>
-
-<Recall q="When do you choose an interface over an abstract class?">
-
-When the caller needs a shared promise and the classes can fulfill it in different ways. They can even have different parent classes.
+A class that you can't create objects from directly. Child classes extend it and complete its abstract methods.
 
 </Recall>
 
-<Recall q="Can an abstract class have a constructor, even though you can't create it with new?">
+<Recall q="What is the difference between an interface and an abstract class?">
 
-Yes. Its child classes use it, either directly or through `parent::__construct()`.
-
-</Recall>
-
-<Recall q="What would go wrong if Billable required monthlyPrice()?">
-
-`SetupFee` would have to supply a monthly price for a one-time charge. Only plans need that method, so it belongs in `Plan`.
+An interface is a contract without method code, and a class can implement many. An abstract class can hold code and data, but a class can extend only one.
 
 </Recall>
 
-<Recall q="Does TeamPlan need to declare implements Billable again?">
+<Recall q="What is an abstract method?">
 
-No. Its parent `Plan` already implements `Billable`, so `TeamPlan` inherits that promise and the `invoiceLine()` method.
+A method without a body. A child class must write it, unless the child is abstract too.
+
+</Recall>
+
+<Recall q="When should you use a trait instead of an abstract class?">
+
+When unrelated classes need the same code and a common parent would make no sense.
 
 </Recall>

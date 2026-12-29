@@ -1,6 +1,6 @@
 ---
 title: Migrations
-description: Create an enrollment table, keep duplicate sign-ups out and understand what each migration command changes.
+description: PHP files that describe changes to the database structure, so every copy can be built the same way.
 icon: DatabaseBackup
 level: beginner
 related:
@@ -9,113 +9,102 @@ related:
   - /laravel/eloquent/models
 ---
 
-## In one line
+## Definition
 
-A **migration** is a versioned set of instructions for changing the database structure.
+A **migration** is a PHP file that describes a change to the database structure, such as adding a table or a column. Migrations are like version control for your database.
 
-## Why it matters
+**Think of it as** numbered building instructions. Everyone who follows the same steps in the same order gets the same result.
 
-Lina joins SQL Basics twice by clicking **Enroll** twice. A check in PHP can miss the duplicate if two requests arrive together. A unique pair of IDs in the database enforces the rule for every request.
+## Key points
 
-How do you make sure a teammate's database, the test database and the live site all have that rule? Put it in a migration and ship it with the code.
+- **`up()` makes the change. `down()` reverses it.**
+- **Files run in order**, using the date and time in the file name.
+- **Laravel remembers what has run** in a table called `migrations`, so it doesn't run a file twice.
 
-## How it works
-
-### Follow a migration from file to database
-
-1. Create a file with `php artisan make:migration create_course_user_table`. The timestamp in its name determines its order.
-2. Write the change in `up()` and its reverse in `down()`. The `users` and `courses` tables must exist before this migration adds links to them.
-3. Run the pending changes. Laravel records each completed migration in the `migrations` table.
-
-| Artisan command | What happens |
+| Command | What it does |
 | --- | --- |
-| `migrate:status` | Lists completed and pending files |
-| `migrate --pretend` | Shows the SQL Laravel would run |
-| `migrate` | Runs pending migrations in order |
-| `migrate:rollback` | Reverses the last batch, which may contain several files |
+| `php artisan make:migration` | Creates a file |
+| `php artisan migrate` | Runs the new migrations |
+| `php artisan migrate:rollback` | Reverses the last batch, meaning the files that ran together |
+| `php artisan migrate:fresh` | **Deletes all tables**, then runs everything again |
 
-Run these with `php artisan`. To undo just the most recent migration, use `php artisan migrate:rollback --step=1`. Check its `down()` method first. Reversing a structural change can delete data.
+**Remember:** after you share a migration, don't edit it. Create a new one.
 
 ## Example
 
-An enrollment links one course and one student. The [relationship](/laravel/eloquent/relationships) uses a pivot table named `course_user`. Here an enrollment should disappear if either its course or its user is permanently deleted.
+Create a `posts` table. Later, a new migration adds one column.
 
-```php title="database/migrations/2026_04_10_090000_create_course_user_table.php"
-<?php
-
-use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
-
+```php title="create_posts_table"
 return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('course_user', function (Blueprint $table) {
-            $table->foreignId('course_id')->constrained()->cascadeOnDelete();
+        Schema::create('posts', function (Blueprint $table) {
+            $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
-            $table->unique(['course_id', 'user_id']);
+            $table->string('title');
+            $table->text('body');
             $table->timestamps();
         });
     }
 
     public function down(): void
     {
-        Schema::dropIfExists('course_user');
+        Schema::dropIfExists('posts');
     }
 };
 ```
 
-`constrained()` connects each ID to its parent row by convention. `timestamps()` adds the two columns Eloquent uses with `withTimestamps()`. The **unique pair** is what prevents duplicate enrollments.
-
-| Course | User | Result, in order |
-| --- | --- | --- |
-| 10 | 1 | Lina joins SQL Basics |
-| 10 | 2 | Omar joins the same class |
-| 10 | 1 | Rejected as a duplicate |
-| 20 | 1 | Lina joins Web Design |
-
-### Change an existing table
-
-Later the school wants to record completion dates. Add a **new migration**. Existing enrollments have no completion date yet.
-
-```php title="Inside the new migration's up method"
-Schema::table('course_user', function (Blueprint $table) {
-    $table->timestamp('completed_at')->nullable();
+```php title="add_published_at_to_posts_table, inside up()"
+Schema::table('posts', function (Blueprint $table) {
+    $table->timestamp('published_at')->nullable();
 });
 ```
 
-Its `down()` method can use `$table->dropColumn('completed_at')` inside `Schema::table()`. That removes any completion dates already recorded.
+The new column is nullable because old posts have no value for it. Teammates and the live server get both changes by running `php artisan migrate`.
 
-## Common mistakes
+## When to use
 
-- **Editing a shared migration.** A database that has recorded it already will skip the file. Create another migration.
-- **Choosing the wrong delete rule.** A cascade removes related rows. If the row should survive with an empty link, use a nullable foreign key with `nullOnDelete()`. Call `nullable()` before `constrained()`.
-- **Dropping a modifier.** When altering a column with `change()`, repeat any modifiers you want to keep, such as a default value.
-- **Treating a reset as a rollback.** `migrate:fresh` drops all tables on the target connection before rebuilding. Reserve it for disposable databases.
+- You add, change or remove a table, column, index or foreign key.
+- Several people or servers need the same database structure.
+- Your tests need to build a database from zero.
+
+## When not to use
+
+- **For sample or test data.** Use seeders and factories.
+- **For slow updates to a lot of data.** Use a command or a queued job, so the deployment isn't blocked.
+- **For tables created while the app runs**, such as one per customer form. Store that data as rows in a fixed table.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| The structure is saved in Git with the code | Many files build up over time |
+| Every environment can be built the same way | A rollback can delete real data |
+| Changes can be reviewed before they run | Changing a very large table can block it for some time |
 
 ## Quick recall
 
-<Recall q="Why would making just course_id unique be a problem?">
+<Recall q="What is a migration?">
 
-After Lina joined course 10, Omar couldn't join it. Only the combination of course and user must be unique.
-
-</Recall>
-
-<Recall q="The table already exists on the server. How should you add completed_at?">
-
-Create another migration with `Schema::table()`. Make the column nullable so existing rows have a meaningful starting value.
+A PHP file that describes a change to the database structure, so the change can be saved in Git and run anywhere.
 
 </Recall>
 
-<Recall q="Three migrations ran in one ordinary migrate command. What would the default rollback undo?">
+<Recall q="Why shouldn't you edit a migration that has already run elsewhere?">
 
-The whole last batch, so all three migrations. Inspect their `down()` methods before running it.
+Laravel has recorded it as done and won't run it again. The databases would then be different, so create a new migration.
 
 </Recall>
 
-<Recall q="A course is deleted permanently. What does the cascade remove?">
+<Recall q="What is the difference between migrate:rollback and migrate:fresh?">
 
-It deletes that course's enrollment rows. The student accounts and their enrollments in other courses remain.
+`migrate:rollback` reverses the last batch with `down()`. `migrate:fresh` drops all tables and runs every migration again.
+
+</Recall>
+
+<Recall q="What is the difference between a migration and a seeder?">
+
+A migration changes the structure of the database. A seeder adds data to it.
 
 </Recall>

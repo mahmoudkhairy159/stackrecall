@@ -1,19 +1,17 @@
 ---
 title: Design patterns
-description: Learn 22 ways to solve recurring design problems. Start with what needs to change in your code.
+description: 22 well-known solutions to common design problems, with simple definitions and PHP examples.
 icon: Puzzle
-template: pattern
+template: topic
 ---
 
-A design pattern is a reusable way to arrange classes and objects to solve a common problem. To find one, ask **what keeps changing?**
+A **design pattern** is a proven, reusable solution to a common problem in software design. It is an idea to adapt, not code to copy.
 
-The 22 patterns in [Refactoring.Guru's catalog](https://refactoring.guru/design-patterns/catalog) fall into three groups. Imagine a shop that sends a receipt after every sale.
-
-| Group | Main question | At the shop |
-| --- | --- | --- |
-| **Creational** | Who creates the objects? | Each branch chooses which receipt printer to create. |
-| **Structural** | How do the pieces fit together? | An adapter translates calls for an older printer. |
-| **Behavioral** | Who does what, and when? | One sale tells the printer to print and stock control to update its count. |
+| Group | What it is about |
+| --- | --- |
+| **Creational** | How objects are created |
+| **Structural** | How objects are combined into larger parts |
+| **Behavioral** | How objects share work and talk to each other |
 
 ### Creational: creating objects
 
@@ -30,7 +28,7 @@ The 22 patterns in [Refactoring.Guru's catalog](https://refactoring.guru/design-
 | Pattern | Use it when you want to... | Think of |
 | --- | --- | --- |
 | [Adapter](/design-patterns/structural/adapter) | Translate an interface your code can't use | A travel plug adapter |
-| [Bridge](/design-patterns/structural/bridge) | Let two parts vary independently | A lamp and a replaceable bulb |
+| [Bridge](/design-patterns/structural/bridge) | Let two parts vary independently | A basic or advanced remote for a TV or a radio |
 | [Composite](/design-patterns/structural/composite) | Treat one item and a nested group the same way | Getting the size of a file or folder |
 | [Decorator](/design-patterns/structural/decorator) | Add behaviour in layers around an object | Coffee with milk, then sugar |
 | [Facade](/design-patterns/structural/facade) | Offer a simple entry point to a complex system | A car's start button |
@@ -54,36 +52,18 @@ The 22 patterns in [Refactoring.Guru's catalog](https://refactoring.guru/design-
 
 ### Easy to mix up
 
-<Recall q="The shop needs the right printer and the right paper. Factory Method or Abstract Factory?">
-
-**Abstract Factory** can supply both from one compatible family. **Factory Method** fits when a branch overrides just the step that supplies a printer.
-
-</Recall>
-
-<Recall q="A printer is wrapped in another object. Is that Adapter, Decorator, Proxy or Facade?">
-
-Look at the wrapper's job. **Adapter** translates an old printing interface. **Decorator** adds a coupon to each receipt. **Proxy** checks permission before printing. **Facade** gives the cashier a single checkout call that also handles payment and stock.
-
-</Recall>
-
-<Recall q="How do you tell a pricing rule, an order status and a checkout sequence apart?">
-
-**Strategy** lets the shop pick a pricing rule. **State** lets the order respond to cancellation based on whether it has shipped. **Template Method** keeps the checkout steps in order while subclasses customize one step.
-
-</Recall>
-
-<Recall q="The shop records a sale. Who decides what happens next, an Observer or a Mediator?">
-
-With **Observer**, subscribers each decide how to react. With **Mediator**, a coordinator decides which objects to call and in what order.
-
-</Recall>
-
-<Recall q="How can Command and Memento work together for undo?">
-
-A **Command** represents the edit. Before it runs, it can ask the order for a **Memento**. Undo gives that snapshot back to the order so it can restore its previous values.
-
-</Recall>
+| Patterns | The difference |
+| --- | --- |
+| **Factory Method** and **Abstract Factory** | Factory Method creates one product. Abstract Factory creates a family of matching products |
+| **Adapter** and **Facade** | Adapter changes an interface so that it fits. Facade makes a complex system simpler to use |
+| **Decorator** and **Proxy** | Decorator adds behaviour. Proxy controls access |
+| **Strategy** and **State** | With Strategy, you choose the way to do a job. With State, the behaviour changes as the object's state changes |
+| **Strategy** and **Template Method** | Strategy swaps an object. Template Method uses a child class |
+| **Observer** and **Mediator** | Observer tells everyone who subscribed. Mediator decides who does what |
+| **Command** and **Memento** | Command stores an action. Memento stores a state |
 
 ### Where to start
 
-Start with [Factory Method](/design-patterns/creational/factory-method), [Adapter](/design-patterns/structural/adapter) and [Observer](/design-patterns/behavioral/observer) for one example from each group. Read the problem, pause and predict what should change. Then compare your answer with the solution and run through the recall questions.
+Start with one from each group: [Factory Method](/design-patterns/creational/factory-method), [Adapter](/design-patterns/structural/adapter) and [Observer](/design-patterns/behavioral/observer). The groups follow [Refactoring.Guru's catalog](https://refactoring.guru/design-patterns/catalog).
+
+**Don't use a pattern only because you know it.** If simple code solves the problem, keep the simple code.

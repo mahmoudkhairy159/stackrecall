@@ -1,35 +1,34 @@
 ---
 title: Laravel performance
-description: Measure a slow page, choose a fix and check whether it saves time or memory.
+description: Simple ways to find slow code in Laravel and make it faster.
 icon: Gauge
-template: guide
-furtherReading: false
+template: topic
 ---
 
-### What feels slow?
+**Measure first, then fix the biggest problem.** Start with [finding slow code](/laravel-performance/finding-slow-code).
 
-Start by [measuring one request](/laravel-performance/finding-slow-code). Use the symptom to choose the next check.
+### Every topic in one line
 
-<Recall q="Showing ten more courses adds ten more queries. Why?">
+| Topic | What it is |
+| --- | --- |
+| [Finding slow code](/laravel-performance/finding-slow-code) | Measuring a request to see where the time goes |
+| [N+1 queries](/laravel-performance/n-plus-one-queries) | One extra query for every item in a list |
+| [Selecting less data](/laravel-performance/selecting-less-data) | Loading only the columns and rows you need |
+| [Working through large datasets](/laravel-performance/large-datasets) | Processing many rows in small parts to save memory |
+| [Adding indexes in migrations](/laravel-performance/indexes-in-migrations) | Helping the database find rows faster |
+| [Caching data](/laravel-performance/caching-data) | Keeping a result so you can reuse it |
+| [Cache tags and invalidation](/laravel-performance/cache-tags-and-invalidation) | Removing cached data when it becomes old |
+| [Deployment caches](/laravel-performance/deployment-caches) | Preparing config, routes and views once, when you deploy |
+| [Queues for slow work](/laravel-performance/queues-for-slow-work) | Moving slow work out of the request |
+| [Laravel Octane](/laravel-performance/octane) | Keeping the app in memory between requests |
 
-The page may load each instructor inside a loop. Check for [N+1 queries](/laravel-performance/n-plus-one-queries). If the cards only need lesson counts, [fetch the counts](/laravel-performance/selecting-less-data) without loading all the lessons.
+### What should I try first?
 
-</Recall>
-
-<Recall q="One query is slow even though it returns ten lessons. What should I check?">
-
-Read the plan to see how much work happens before the limit. Test an [index in a migration](/laravel-performance/indexes-in-migrations). If many visitors still repeat the same expensive read, consider [caching the result](/laravel-performance/caching-data) and decide [when to refresh it](/laravel-performance/cache-tags-and-invalidation).
-
-</Recall>
-
-<Recall q="A large export keeps the browser waiting and runs out of memory. Will a queue solve both?">
-
-A [queue](/laravel-performance/queues-for-slow-work) lets the browser receive a tracking number quickly. The worker still needs to [process the export in batches](/laravel-performance/large-datasets) to keep memory use under control.
-
-</Recall>
-
-<Recall q="What if starting Laravel takes up much of the request?">
-
-Check the [deployment caches](/laravel-performance/deployment-caches) first. If startup still takes a significant share of the time, learn how [Octane](/laravel-performance/octane) reuses the application and what must stay separate between requests.
-
-</Recall>
+| You notice that... | Start with |
+| --- | --- |
+| You don't know what is slow | [Finding slow code](/laravel-performance/finding-slow-code) |
+| More items on the page means more queries | [N+1 queries](/laravel-performance/n-plus-one-queries) |
+| One query is slow | [Adding indexes in migrations](/laravel-performance/indexes-in-migrations) |
+| An export or import runs out of memory | [Working through large datasets](/laravel-performance/large-datasets) |
+| The user waits for an email or a report | [Queues for slow work](/laravel-performance/queues-for-slow-work) |
+| The same result is calculated again and again | [Caching data](/laravel-performance/caching-data) |

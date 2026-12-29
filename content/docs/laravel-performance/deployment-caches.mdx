@@ -1,6 +1,6 @@
 ---
 title: Deployment caches
-description: Understand what Artisan prepares during deployment and diagnose stale settings, missing routes and workers running old code.
+description: Deployment caches are prepared files that let Laravel handle each request with less work.
 icon: Rocket
 level: beginner
 related:
@@ -9,106 +9,92 @@ related:
   - /laravel-performance/octane
 ---
 
-## In one line
+## Definition
 
-**Deployment caches** save prepared configuration, routes, event mappings and views so Laravel can reuse them across requests.
+**Deployment caches** are files that Laravel prepares once during a release, so it doesn't rebuild its config, routes, events and views while serving requests.
 
-## Why it matters
+**Think of it as** a restaurant that cuts the vegetables before it opens. Each order is then faster.
 
-Maya changes the public catalog's page size from 20 to 30 in the server's `.env` file. The next request still displays 20 courses. Clearing the cached course lists changes nothing.
+## Key points
 
-Two different things can be cached. The **application data** is the course list. The **configuration** controls how many courses the query asks for. To fix the page, first find which value is stale.
+`php artisan optimize` runs these four commands.
 
-## How it works
-
-### Match a symptom to a command
-
-`php artisan optimize` runs these standard tasks. Packages can add their own steps.
-
-| Artisan task | What it prepares |
+| Command | What it saves |
 | --- | --- |
-| `config:cache` | The resolved settings from the config files |
-| `route:cache` | The registered routes for the application |
-| `event:cache` | The discovered event and listener mappings |
-| `view:cache` | Blade templates compiled into PHP |
+| **`config:cache`** | All config files in one file |
+| **`route:cache`** | All registered routes |
+| **`event:cache`** | Which listeners belong to which events |
+| **`view:cache`** | Blade templates compiled to PHP |
 
-Use `php artisan about` to inspect the cache status. If a new endpoint returns 404, check `php artisan route:list` on the deployed release. If a new listener is missing, inspect `php artisan event:list`.
-
-### Follow a configuration value
-
-When Laravel builds the configuration cache, it evaluates the configuration files and saves the results. Once cached, normal requests and Artisan commands skip loading `.env`. Calls to `env()` can still see variables provided by the operating system.
-
-Read environment values inside the configuration files. In application code, ask for the resolved setting with `config()`.
+- **After `config:cache`, Laravel doesn't load `.env`.** Call `env()` only in config files, and use `config()` everywhere else.
+- **A change in `.env`, config or routes needs a new cache.**
+- **`optimize:clear` removes these files.** It also clears the default application cache.
+- **Workers keep old code in memory.** Reload queue workers and Octane after a release.
 
 ## Example
 
-This version of the catalog reads its page size from a setting. The deployment environment supplies `CATALOG_PAGE_SIZE=30`.
+Read a setting from `.env` in a config file, then use `config()` in the app.
 
-```php title="config/catalog.php"
-<?php
-
+```php title="config/blog.php"
 return [
-    'page_size' => (int) env('CATALOG_PAGE_SIZE', 20),
+    'posts_per_page' => (int) env('POSTS_PER_PAGE', 20),
 ];
 ```
 
-```php title="Catalog query"
-$pageSize = config('catalog.page_size');
-
-$courses = \App\Models\Course::query()
-    ->where('status', 'published')
-    ->orderBy('id')
-    ->simplePaginate($pageSize);
+```php title="PostController"
+$posts = Post::latest()->paginate(config('blog.posts_per_page'));
 ```
 
-Assume the current cached value is 20. After the new setting is in place, rebuild the configuration in the target environment and check the result.
-
-```bash
-php artisan config:cache
-php artisan config:show catalog
-```
-
-The resolved page size should now be **30**. If you [cache page results](/laravel-performance/caching-data) too, include the page size in those keys or invalidate the old pages.
-
-### Put it into a release
-
-For a full release, run `php artisan optimize` after the target environment and dependencies are ready. Activate the new release, then reload long-running services on hosts you manage.
-
-```bash title="After activation"
+```bash title="Deployment script"
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+php artisan optimize
 php artisan reload
 ```
 
-A [queue worker](/laravel/architecture/queues-and-jobs) or [Octane worker](/laravel-performance/octane) may still hold the previous code and configuration in memory. Use a process monitor to bring stopped processes back up. Verify a real catalog request and a background job after the release.
+`optimize` saves the current settings. `reload` tells queue workers and other long-running services to reload or stop. A process monitor such as Supervisor starts stopped ones again.
 
-## Common mistakes
+## When to use
 
-- **Building the cache with another environment's settings.** The resolved values travel with that file. Build it where the intended settings are available.
-- **Looking up `env()` in a controller.** A value that exists only in `.env` may disappear after configuration is cached.
-- **Clearing everything for one stale route.** Rebuild the route cache with `php artisan route:cache`. The broader `optimize:clear` also clears the default application cache.
-- **Keeping deployment caches during active local development.** Use targeted commands such as `config:clear` and `route:clear` when old prepared files hide changes.
+- On every production release.
+- On a staging server that should behave like production.
+
+## When not to use
+
+- During local development. Your config and route changes will seem to do nothing.
+- Before the server's real `.env` values are ready. The wrong values are saved.
+- To fix slow queries. Use an index or [cache the data](/laravel-performance/caching-data).
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Laravel does less work on each request | Every config or route change needs a new cache |
+| One command for all four caches | `env()` outside config files can return `null` |
+| No change to your app's features | Old cache files cause confusing bugs |
 
 ## Quick recall
 
-<Recall q="The page size changed in .env. Why might config still return 20?">
+<Recall q="What are deployment caches in Laravel?">
 
-The cached configuration still holds the previous value. Rebuild it after the deployment setting is available.
-
-</Recall>
-
-<Recall q="Which cache should you inspect if a new endpoint is missing from route:list?">
-
-Check the active release and its route registration, then rebuild the route cache if it's stale.
+Prepared files for config, routes, events and views, so Laravel does less work on each request.
 
 </Recall>
 
-<Recall q="The website shows 30 courses but a background export still uses the old setting. Why?">
+<Recall q="What does php artisan optimize do?">
 
-A long-running worker can retain the configuration it loaded at startup. Reload the service and verify its replacement.
+It caches the config, routes, events and views. Packages can add their own steps.
 
 </Recall>
 
-<Recall q="Why avoid optimize:clear just to refresh a view?">
+<Recall q="Why should you call env() only in config files?">
 
-It can also empty the default application cache. A targeted view rebuild avoids forcing unrelated data to reload.
+After the config is cached, Laravel doesn't load `.env`. A call to `env()` elsewhere can return `null`.
+
+</Recall>
+
+<Recall q="Why might a change in .env do nothing in production?">
+
+The app still uses the cached config. Run `php artisan config:cache` and reload the workers.
 
 </Recall>

@@ -1,6 +1,6 @@
 ---
 title: Builder
-description: Assemble a complex object in small steps. Reuse the same steps for different results.
+description: A creational pattern that builds a complex object step by step.
 icon: Hammer
 level: beginner
 related:
@@ -9,200 +9,130 @@ related:
   - /design-patterns/structural/composite
 ---
 
-## Intent
+## Definition
 
-Builder is a creational pattern that lets you **assemble a complex object step by step**. Different builders can follow the same steps and produce different results.
+**Builder** is a creational pattern. It builds a complex object **step by step**, and the same steps can create different results.
 
-Choose a size, add toppings and finish the order. One builder can turn those choices into a pizza and another into a kitchen ticket.
+**Think of it as** ordering a sandwich. You choose the bread, the filling and the sauce one at a time. At the end you get one finished sandwich.
 
-## Problem
+## Key points
 
-Your pizza shop takes orders online. At first a pizza only has a size: `new Pizza('large')`.
+- **Each step has a name**, so the code is easy to read.
+- **The last step returns the finished object.** It is often called `build()`.
+- **Steps often return `$this`**, so you can chain them. This is common, but the pattern doesn't require it.
+- **A director is optional.** It is a class that runs the same steps in a fixed order.
+- In Laravel: the query builder works in this style. You add `where()` and `orderBy()` step by step, and `get()` runs the finished query.
 
-Then customers want extra cheese. Then mushrooms, then olives, then a different sauce. Each wish becomes one more constructor parameter:
+**Remember:** choose, choose, choose, then build.
 
-```php
-$pizza = new Pizza('large', true, false, true, null);
-```
+## Example
 
-What does the second `true` mean? You have to open the class to find out. If you swap two values by mistake, the customer gets the wrong pizza and PHP shows no error.
-
-The more options an object has, the harder it is to read and write the line that creates it.
-
-## Solution
-
-Give every option its own method, and call only the ones you need:
-
-```php
-$pizza = (new PizzaBuilder('large'))->extraCheese()->topping('olives')->build();
-```
-
-`PizzaBuilder` is the **builder**. It remembers your choices until the pizza is ready.
-
-- Each step has a name, so you can read the order.
-- Here each step returns the builder so you can chain calls. The steps also work as separate calls.
-- `build()` is the last step. It creates the `Pizza`.
-
-Suppose the shop sells a house special. An optional **director** can run the recipe each time. The director knows **which steps** to call. The builder decides **what those steps produce**.
-
-| Same step | Pizza builder | Kitchen ticket builder |
-| --- | --- | --- |
-| Add olives | Adds a topping to the order | Writes "Add olives" on the ticket |
-| Finish | Returns a `Pizza` | Returns the cook's instructions |
-
-## Real-world analogy
-
-You book a trip on a travel site. You choose a flight, then maybe a hotel, then maybe a car. The site remembers your choices. When you press "confirm", you get one finished booking.
-
-The site is the builder, the confirm button is `build()`, and the booking is the `Pizza`.
-
-**To remember it:** make your choices one by one, then press confirm.
-
-## Structure
-
-```mermaid
-classDiagram
-  class PizzaBuilder {
-    +extraCheese() self
-    +topping(name) self
-    +build() Pizza
-  }
-  class Pizza {
-    +describe() string
-  }
-  PizzaBuilder ..> Pizza : creates
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Concrete builder | `PizzaBuilder` | Remembers the choices and creates the object |
-| Product | `Pizza` | The finished object |
-| Director | Not used here | An optional class that runs the same steps for a common order |
-
-## PHP example
-
-Here `Pizza` keeps its toppings in one list, so a new topping doesn't need a new parameter.
+An email needs a recipient and a subject. The copy address and the attachments are optional.
 
 ```php title="builder.php"
 <?php
 
 declare(strict_types=1);
 
-final readonly class Pizza
+final readonly class Email
 {
     public function __construct(
-        private string $size,
-        private bool $extraCheese,
-        private array $toppings,
+        public string $to,
+        public string $subject,
+        public ?string $cc,
+        public array $attachments,
     ) {}
-
-    public function describe(): string
-    {
-        $cheese = $this->extraCheese ? 'extra cheese' : 'normal cheese';
-
-        return "$this->size pizza, $cheese, toppings: " . implode(', ', $this->toppings);
-    }
 }
 
-final class PizzaBuilder
+final class EmailBuilder
 {
-    private bool $extraCheese = false;
-    private array $toppings = [];
+    private ?string $cc = null;
+    private array $attachments = [];
 
-    public function __construct(private string $size) {}
+    public function __construct(private string $to, private string $subject) {}
 
-    public function extraCheese(): self
+    public function cc(string $address): self
     {
-        $this->extraCheese = true;
-        return $this; // So you can call the next step directly.
-    }
+        $this->cc = $address;
 
-    public function topping(string $name): self
-    {
-        $this->toppings[] = $name;
         return $this;
     }
 
-    public function build(): Pizza
+    public function attach(string $file): self
     {
-        return new Pizza($this->size, $this->extraCheese, $this->toppings);
+        $this->attachments[] = $file;
+
+        return $this;
+    }
+
+    public function build(): Email
+    {
+        return new Email($this->to, $this->subject, $this->cc, $this->attachments);
     }
 }
 
-$pizza = (new PizzaBuilder('large'))->extraCheese()->topping('olives')->build();
-echo $pizza->describe(), "\n";
+$email = (new EmailBuilder('sara@example.com', 'Your invoice'))
+    ->attach('invoice.pdf')
+    ->attach('terms.pdf')
+    ->build();
 
-$builder = new PizzaBuilder('small');
-foreach (['mushrooms', 'onions'] as $name) {
-    $builder->topping($name);
-}
-echo $builder->build()->describe(), "\n";
+echo "$email->subject to $email->to\n";
+echo 'Files: ', implode(', ', $email->attachments), "\n";
 ```
 
 ```text title="Output"
-large pizza, extra cheese, toppings: olives
-small pizza, normal cheese, toppings: mushrooms, onions
+Your invoice to sara@example.com
+Files: invoice.pdf, terms.pdf
 ```
 
-The first order reads like a sentence. The second one adds its toppings in a loop, and the `Pizza` is created only when all of them are known.
+The builder collects the choices. The `Email` is created only when you call `build()`, and you can skip the steps you don't need, such as `cc()`. This is the short, common form. To get different kinds of results from the same steps, write several builders that share one interface.
 
 ## When to use
 
 - An object has many optional parts.
-- You get the parts one at a time, from a loop or a form.
-- Several products follow the same recipe, or you want to check the choices together in `build()`.
+- You get the parts one at a time, such as from a loop or a form.
+- The same steps should create different kinds of result.
 
-If the only problem is reading the arguments, try PHP's named arguments and defaults first, as in `new Pizza(size: 'large', extraCheese: true, toppings: ['olives'])`.
+## When not to use
 
-## How to implement
-
-1. Create a builder class, and put the required values in its constructor.
-2. Give every optional value a default in the builder.
-3. Give each step a name. Return `$this` if you want to chain calls.
-4. Add `build()` to check the choices and return the finished product. Start each order with a fresh builder or reset it.
-5. If several builders follow the same recipe, give them a shared interface for the steps. A director can then run the recipe with any of them.
+- The object has only a few values. Use a normal constructor.
+- You only want readable arguments. PHP named arguments with default values are enough.
+- You need a copy of an object you already have. Use [Prototype](/design-patterns/creational/prototype).
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| You can collect options over time | Reusing a builder can carry toppings into the next order |
-| One recipe can work with several builders | Each extra builder must support the recipe's steps |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Builder** | Makes **one** object in several steps |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Supplies a matching family, with a separate call for each product |
-| [Prototype](/design-patterns/creational/prototype) | Starts with a copy of a finished object |
+| --- | --- |
+| No long constructor call full of `null` and `true` | One more class to write |
+| You can check all the choices in `build()` | New options must be added to the builder too |
+| The finished object can be read-only | Reusing a builder can carry over old choices |
 
 ## Quick recall
 
-<Recall q="The house special always has the same toppings. What can a director do?">
+<Recall q="What is the Builder pattern?">
 
-It can run the same steps on a pizza builder and a ticket builder. Each builder turns those steps into its own result.
-
-</Recall>
-
-<Recall q="Why do extraCheese() and topping() return $this?">
-
-So you can chain calls. That is a convenience. A builder can also have methods that return nothing.
+A creational pattern that builds a complex object step by step. The same steps can create different results.
 
 </Recall>
 
-<Recall q="When is the Pizza created?">
+<Recall q="What is the difference between Builder and Abstract Factory?">
 
-Only when you call `build()`. Before that, `PizzaBuilder` just remembers the choices.
+Builder creates one complex object in several steps and returns it at the end. Abstract Factory creates a family of matching objects and returns each one right away.
 
 </Recall>
 
-<Recall q="Which PHP feature often makes a builder unnecessary?">
+<Recall q="When should you use a Builder?">
 
-Named arguments with default values.
+When an object has many optional parts, or when you collect its parts over time.
+
+</Recall>
+
+<Recall q="Which PHP feature often makes a Builder unnecessary?">
+
+Named arguments with default values. They make a call with many options easy to read.
 
 </Recall>
 
 ## Further reading
 
-A car and its manual can follow the same assembly steps. One builder fits an engine while another writes the engine instructions. [Refactoring.Guru’s Builder example](https://refactoring.guru/design-patterns/builder)
+- [Builder on Refactoring.Guru](https://refactoring.guru/design-patterns/builder)

@@ -1,6 +1,6 @@
 ---
 title: Inheritance
-description: A class can extend another one, taking over its properties and methods and changing what differs.
+description: A child class gets the properties and methods of a parent class and can add or change them.
 icon: GitFork
 level: beginner
 related:
@@ -9,144 +9,117 @@ related:
   - /solid/liskov-substitution
 ---
 
-## In one line
+## Definition
 
-A child class starts with what its parent class has, then adds or replaces parts.
+**Inheritance** lets one class (the **child**) get the properties and methods of another class (the **parent**). The child can add new ones or change what it got.
 
-## Why it matters
+**Think of it as** a family recipe. You start with your parent's recipe, keep most of it and change a few steps.
 
-A VIP ticket for a concert is a normal ticket with a lounge and a higher price. If you copy the ticket class to make a VIP version, every fix has to be made twice.
+## Key points
 
-With inheritance, you write only the difference.
+- **Use `extends`.** The child can use the parent's `public` and `protected` members, but not its `private` ones.
+- **Overriding** means the child writes its own version of a parent method. `parent::` calls the original.
+- **Check the "is a" rule.** A dog **is an** animal, so `Dog` can extend `Animal`.
+- **`final`** stops a class from being extended or a method from being overridden.
 
-## How it works
-
-- `class VipTicket extends Ticket` makes `VipTicket` a **child** of `Ticket`, its **parent**.
-- The child can use the parent's public and protected properties and methods.
-- The child can **override** a method: declare it again with a new body.
-- `parent::` calls the parent's version, as in `parent::describe()`.
-- In PHP, a class can have only one direct parent.
-
-Use it when the child **is a** kind of the parent. A VIP ticket is a ticket, so it must work wherever a ticket works.
-
-### Types of inheritance
-
-Imagine the concert also offers student tickets and a special VIP ticket with backstage access. Each arrow points to the direct parent.
-
-```mermaid
-classDiagram
-  Ticket <|-- VipTicket
-  Ticket <|-- StudentTicket
-  VipTicket <|-- BackstageTicket
-```
-
-| Type | How to spot it |
-| --- | --- |
-| Single | One direct parent. `VipTicket` extends `Ticket`. |
-| Multilevel | A chain. `BackstageTicket` extends `VipTicket`, which extends `Ticket`. |
-| Hierarchical | Several children share a parent. `VipTicket` and `StudentTicket` both extend `Ticket`. |
-| Hybrid | Two or more patterns combine. The diagram shows a branch at `Ticket` and a chain down to `BackstageTicket`. |
-| Multiple | One child has several direct parents. PHP would reject a `VipTicket` that extends both `Ticket` and `LoungePass`. |
-
-PHP allows the hybrid example because each child still has just one direct parent. A class can implement several [interfaces](/oop/building-blocks/interfaces) to promise different behaviors and use [traits](/oop/building-blocks/traits) to share code. Neither adds a parent class.
+| Type | Meaning | In PHP? |
+| --- | --- | --- |
+| **Single** | One child, one parent | Yes |
+| **Multilevel** | A chain: child, parent, grandparent | Yes |
+| **Hierarchical** | Several children share one parent | Yes |
+| **Multiple** | One child has several direct parents | No. Use interfaces and traits |
 
 ## Example
 
-```php title="tickets.php"
+```php title="employees.php"
 <?php
 
 declare(strict_types=1);
 
-class Ticket
+class Employee
 {
     public function __construct(
-        protected string $event,
-        protected int $price,
+        protected string $name,
+        protected int $salary,
     ) {}
 
-    public function price(): int
+    public function pay(): int
     {
-        return $this->price;
+        return $this->salary;
     }
 
     public function describe(): string
     {
-        return "{$this->event} for {$this->price()} euros";
+        return "{$this->name} earns {$this->pay()}";
     }
 }
 
-class VipTicket extends Ticket
+class Manager extends Employee
 {
-    public function __construct(string $event, int $price, private string $lounge)
+    public function __construct(string $name, int $salary, private int $bonus)
     {
-        parent::__construct($event, $price);
+        parent::__construct($name, $salary);
     }
 
-    public function price(): int
+    public function pay(): int
     {
-        return $this->price * 2;
-    }
-
-    public function describe(): string
-    {
-        return parent::describe() . ", with access to {$this->lounge}";
+        return parent::pay() + $this->bonus;
     }
 }
 
-$normal = new Ticket('Jazz Night', 40);
-$vip = new VipTicket('Jazz Night', 40, 'the Blue Lounge');
-
-echo $normal->describe(), "\n";
-echo $vip->describe(), "\n";
+echo (new Employee('Omar', 3000))->describe(), "\n";
+echo (new Manager('Sara', 3000, 500))->describe(), "\n";
 ```
 
 ```text title="Output"
-Jazz Night for 40 euros
-Jazz Night for 80 euros, with access to the Blue Lounge
+Omar earns 3000
+Sara earns 3500
 ```
 
-The parent's `describe()` gives 80 for the VIP ticket. `$this` is a `VipTicket`, so `$this->price()` runs the child's version.
+`Manager` gets `describe()` for free and overrides only `pay()`. It calls `parent::__construct()` because PHP doesn't do that for you when the child has its own constructor.
 
-## Trade-offs
+## When to use
 
-- You write shared code once, but the child depends on how the parent works. A change in the parent can break every child.
-- Deep chains are hard to follow. One or two levels is usually enough.
-- To reuse code without an "is a" relation, let one object [use another](/oop/relationships/composition-over-inheritance) instead.
-- Write `final class` when a class isn't meant to be extended.
+- The child really is a kind of the parent.
+- The child can be used everywhere the parent can.
+- The parent was made to be extended, such as a framework's base class.
 
-## Common mistakes
+## When not to use
 
-- **Extending only to reuse a method.** An `Invoice` isn't a kind of `PdfWriter`, so it shouldn't extend it. Let it use a `PdfWriter` object.
-- **Forgetting `parent::__construct()`.** PHP doesn't call it for you when the child has its own constructor, so the parent's properties stay unset.
+- You only want to reuse some code. Use [composition](/oop/relationships/composition-over-inheritance), where one object uses another.
+- The child would have to disable or ignore some parent methods.
+- The classes only share method names, not code. Use an interface.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Shared code is written once | A change in the parent can break its children |
+| A child only contains what is different | Only one direct parent in PHP |
+| Children can be used as the parent type | Long chains are hard to follow |
 
 ## Quick recall
 
-<Recall q="Which question tells you whether inheritance fits?">
+<Recall q="What is inheritance?">
 
-Is the child a kind of the parent, and does it work everywhere the parent works? If not, use another object instead of extending.
-
-</Recall>
-
-<Recall q="A parent method calls $this->price(), and the child overrides price(). Which version runs for a child object?">
-
-The child's version, because `$this` is the child object.
+A child class gets the properties and methods of a parent class. It can add new ones or override what it got.
 
 </Recall>
 
-<Recall q="What must a child with its own constructor usually do?">
+<Recall q="How do you know if inheritance fits?">
 
-Call `parent::__construct()`, so that the parent's properties get their values.
-
-</Recall>
-
-<Recall q="VipTicket and StudentTicket both extend Ticket. Which type of inheritance is this?">
-
-Hierarchical. The two classes are siblings. If `StudentTicket` extended `VipTicket` instead, the three classes would form a multilevel chain.
+The child must be a kind of the parent ("is a") and must work everywhere the parent works.
 
 </Recall>
 
-<Recall q="Can a PHP class have a parent and a grandparent?">
+<Recall q="Does PHP support multiple inheritance?">
 
-Yes. That's multilevel inheritance. PHP limits the number of direct parents to one, so a class can't extend two classes at once.
+No. A class has only one direct parent. It can implement several interfaces and use several traits.
+
+</Recall>
+
+<Recall q="What is the main drawback of inheritance?">
+
+The child depends closely on the parent, so a change in the parent can break its children.
 
 </Recall>

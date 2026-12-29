@@ -1,6 +1,6 @@
 {
   "title": "Security and testing",
-  "description": "Sign users in, restrict course edits to the instructor and test both outcomes.",
+  "description": "Check who the user is, decide what they may do and test that your app works.",
   "pages": [
     "authentication",
     "authorization",

@@ -1,6 +1,6 @@
 {
   "title": "The four principles",
-  "description": "The ideas that the rest of OOP builds on.",
+  "description": "Encapsulation, abstraction, inheritance and polymorphism: the four main ideas of OOP.",
   "pages": [
     "encapsulation",
     "abstraction",

@@ -1,6 +1,6 @@
 ---
 title: Observer
-description: A publisher notifies its subscribers when an event happens. Each subscriber decides how to react.
+description: A behavioral pattern where one object automatically notifies its subscribers when something happens.
 icon: Rss
 level: beginner
 related:
@@ -9,210 +9,133 @@ related:
   - /design-patterns/behavioral/command
 ---
 
-## Intent
+## Definition
 
-Observer is a behavioral pattern that lets objects **subscribe to events** and receive updates when they happen.
+**Observer** is a behavioral pattern where one object keeps a list of subscribers and notifies them automatically when something happens.
 
-When a video channel publishes a new video, one listener sends an email and another sends a phone alert.
+**Think of it as** subscribing to a newsletter. Every subscriber gets each new issue, and you can unsubscribe at any time.
 
-## Problem
+## Key points
 
-Sara keeps checking a video channel for a new upload. She asks for an email alert. Omar wants a phone message, so you put both calls in `publish()`.
+- **The publisher** (also called the **subject**) sends the news. **The subscribers** (also called **observers**) react to it.
+- **One publisher can have many subscribers.** It knows only their shared interface, not their classes.
+- **Observer doesn't mean asynchronous.** In the basic pattern, the publisher calls each subscriber and waits for it to finish.
 
-```php
-class VideoChannel
-{
-    public function publish(string $title): void
-    {
-        echo "New video: $title\n";
-        $this->saraEmail->send($title);
-        $this->omarPhone->send($title);
-    }
-}
-```
+In Laravel: events and listeners use this idea. You dispatch an event, and Laravel calls the listeners registered for it.
 
-Next week Omar leaves and three other people join. Every change to the audience means editing `VideoChannel`.
+**Remember:** something happened, so tell everyone who subscribed.
 
-## Solution
+## Example
 
-The channel is the **publisher**, also called the **subject**. It keeps a list of subscribers, also called **observers** or **listeners**. When a video goes live, the channel calls the same method on each subscriber.
+When an order is paid, the email and stock parts of a shop both react.
 
-```php
-foreach ($this->subscribers as $subscriber) {
-    $subscriber->newVideo($title);
-}
-```
-
-`subscribe()` adds a listener and `unsubscribe()` removes it. The channel only needs to know that each listener understands `newVideo()`.
-
-What should travel with the alert? Here, both listeners need the title, so the channel sends it directly. If each needs different details, the channel could pass the video object and let each listener read what it needs.
-
-## Real-world analogy
-
-A smoke detector goes off in an office. The doors unlock, the lights turn on and the lift stops. The detector only raises the alarm. Each device does its own job.
-
-The detector is `VideoChannel`, and each connected device is a subscriber.
-
-**To remember it:** one alarm goes off, and every connected device reacts.
-
-## Structure
-
-```mermaid
-classDiagram
-  class VideoChannel {
-    -subscribers
-    +subscribe(Subscriber)
-    +unsubscribe(Subscriber)
-    +publish(title)
-  }
-  class Subscriber {
-    <<interface>>
-    +newVideo(title)
-  }
-  VideoChannel o--> Subscriber : tells
-  Subscriber <|.. EmailSubscriber
-  Subscriber <|.. PhoneSubscriber
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Subject or publisher | `VideoChannel` | Keeps the list and tells everyone on it |
-| Observer | `Subscriber` | The interface with the method that the channel calls |
-| Concrete observers | `EmailSubscriber`, `PhoneSubscriber` | React in their own way |
-
-## PHP example
-
-```php title="observer.php"
+```php title="order.php"
 <?php
 
 declare(strict_types=1);
 
-interface Subscriber
+interface OrderObserver
 {
-    public function newVideo(string $title): void;
+    public function paid(int $orderId): void;
 }
 
-final class EmailSubscriber implements Subscriber
+final class SendReceipt implements OrderObserver
 {
-    public function newVideo(string $title): void
+    public function paid(int $orderId): void
     {
-        echo "Email: watch $title\n";
-    }
-}
-
-final class PhoneSubscriber implements Subscriber
-{
-    public function newVideo(string $title): void
-    {
-        echo "Phone: watch $title\n";
+        echo "Email: receipt for order $orderId\n";
     }
 }
 
-final class VideoChannel
+final class UpdateStock implements OrderObserver
 {
-    /** @var Subscriber[] */
-    private array $subscribers = [];
-
-    public function subscribe(Subscriber $subscriber): void
+    public function paid(int $orderId): void
     {
-        $this->subscribers[] = $subscriber;
+        echo "Stock: updated for order $orderId\n";
+    }
+}
+
+final class Order
+{
+    /** @var list<OrderObserver> */
+    private array $observers = [];
+
+    public function __construct(private int $id) {}
+
+    public function subscribe(OrderObserver $observer): void
+    {
+        $this->observers[] = $observer;
     }
 
-    public function unsubscribe(Subscriber $subscriber): void
+    public function pay(): void
     {
-        $key = array_search($subscriber, $this->subscribers, true);
-        if ($key !== false) {
-            unset($this->subscribers[$key]);
-        }
-    }
-
-    public function publish(string $title): void
-    {
-        echo "New video: $title\n";
-        foreach ($this->subscribers as $subscriber) {
-            $subscriber->newVideo($title);
+        echo "Order $this->id is paid\n";
+        foreach ($this->observers as $observer) {
+            $observer->paid($this->id);
         }
     }
 }
 
-$channel = new VideoChannel();
-$phone = new PhoneSubscriber();
-$channel->subscribe(new EmailSubscriber());
-$channel->subscribe($phone);
-$channel->publish('PHP basics');
-
-$channel->unsubscribe($phone);
-$channel->publish('PHP arrays');
+$order = new Order(7);
+$order->subscribe(new SendReceipt());
+$order->subscribe(new UpdateStock());
+$order->pay();
 ```
 
 ```text title="Output"
-New video: PHP basics
-Email: watch PHP basics
-Phone: watch PHP basics
-New video: PHP arrays
-Email: watch PHP arrays
+Order 7 is paid
+Email: receipt for order 7
+Stock: updated for order 7
 ```
 
-Both listeners hear about the first video. The phone listener unsubscribes, so only the email listener hears about the second. The code in `publish()` stays the same.
+`Order` doesn't know about emails or stock. To add an SMS, write a new observer and subscribe it.
 
 ## When to use
 
-- Several independent actions follow the same event.
-- The audience changes while the program runs, or some listeners only need updates for a short time.
-- You want to let other developers add reactions without changing the publisher.
+- One change must trigger several independent reactions.
+- The list of reactions can grow or change while the program runs.
+- The publisher shouldn't depend on the classes that react.
 
-Skip it if there is only one reaction and it must always happen. A direct method call is simpler.
+## When not to use
 
-## How to implement
-
-1. Name the event and decide what data a listener needs.
-2. Put the notification method in an interface, such as `Subscriber`.
-3. Give the publisher a list with methods to add and remove listeners.
-4. Call each listener through the interface when the event happens.
-5. Write a class for each reaction. Register the listeners you need and remove them when their work ends.
+- There is one reaction and it is always needed. Call it directly.
+- The reactions must run in a strict order. Write the steps in one place.
+- The publisher needs a result back. Use a normal method call.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| You add a reaction without editing the subject | It is harder to see everything that one event causes |
-| Observers can join and leave at any time | In this loop, an uncaught exception stops later notifications |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Observer** | A publisher announces an event. Each listener decides how to react |
-| [Mediator](/design-patterns/behavioral/mediator) | A central object coordinates what several components do next |
-| [Chain of Responsibility](/design-patterns/behavioral/chain-of-responsibility) | A request goes from one object to the next, and any of them can stop it |
-| [Command](/design-patterns/behavioral/command) | Turns one action into an object, so you can run it later or undo it |
+| --- | --- |
+| Add a reaction without changing the publisher | Harder to see everything that one event causes |
+| Publisher and subscribers are loosely connected | A slow or failing subscriber can affect the others |
+| Subscribers can join or leave at any time | Forgotten subscribers can stay in memory and keep reacting |
 
 ## Quick recall
 
-<Recall q="What does Observer do, in one sentence?">
+<Recall q="What is the Observer pattern?">
 
-A publisher sends an event to its current subscribers through a shared interface.
-
-</Recall>
-
-<Recall q="In the example, which object is the subject and which are the observers?">
-
-`VideoChannel` is the subject. `EmailSubscriber` and `PhoneSubscriber` are the observers.
+A behavioral pattern where one object notifies its subscribers automatically when something happens.
 
 </Recall>
 
-<Recall q="How would you count every upload without editing VideoChannel?">
+<Recall q="What is the difference between Observer and Mediator?">
 
-Write a `Subscriber` that increments a counter in `newVideo()`, then subscribe it to the channel.
+In Observer, a publisher announces an event and each subscriber decides how to react. A mediator holds the rules and coordinates the objects itself.
 
 </Recall>
 
-<Recall q="What happens if the email listener throws an exception in this example?">
+<Recall q="Does Observer run in the background?">
 
-The loop stops before it reaches the phone listener because nothing catches the exception.
+Not by itself. In the basic pattern, the publisher calls the subscribers one by one and waits.
+
+</Recall>
+
+<Recall q="What is the main drawback of Observer?">
+
+The flow is harder to follow, because the publisher's code doesn't show who will react.
 
 </Recall>
 
 ## Further reading
 
-A text editor can notify a logger when a file opens and an email service when it gets saved. Each subscribes to a different event. [Refactoring.Guru’s Observer example](https://refactoring.guru/design-patterns/observer)
+- [Observer on Refactoring.Guru](https://refactoring.guru/design-patterns/observer)

@@ -1,6 +1,6 @@
 {
   "title": "Foundations",
-  "description": "What objects are and how to write a class.",
+  "description": "Classes, objects, constructors, visibility and static members.",
   "pages": [
     "classes-and-objects",
     "constructors-and-destructors",

@@ -1,6 +1,6 @@
 ---
 title: Service providers
-description: Decide what belongs in register and what belongs in boot by wiring a course counter and a model observer.
+description: The classes where you register services and set up your Laravel application at startup.
 icon: Plug
 level: intermediate
 related:
@@ -9,109 +9,93 @@ related:
   - /laravel/architecture/observers
 ---
 
-## In one line
+## Definition
 
-A **service provider** sets up part of an application. Its `register()` method tells Laravel how to build services, and `boot()` connects features that use them.
+A **service provider** is a class that sets up part of a Laravel application when it starts. It registers services and connects features.
 
-## Why it matters
+**Think of it as** the setup crew before a concert. They connect everything before the show begins, but they don't perform.
 
-The school needs two things to happen consistently.
+## Key points
 
-- Every controller asking for an enrollment counter should get the same **kind** of counter.
-- Every time someone saves a course, extra spaces around the title should disappear.
-
-A provider gives both decisions a home. The controller can ask for a counter, and a [model observer](/laravel/architecture/observers) can tidy titles even when a console command creates the course.
-
-## How it works
-
-### Container or provider?
-
-The [container](/laravel/core/service-container) builds an object when something needs it. The **provider** gives the container instructions at startup. Registering a counter leaves the counting until someone calls it.
-
-| Method | Question it answers | Course example |
+| Method | Purpose | Typical content |
 | --- | --- | --- |
-| `register()` | How do we build it? | Choose the database counter |
-| `boot()` | What needs connecting? | Attach the observer to the course model |
+| `register()` | Tell the container how to build things | `bind()`, `singleton()` |
+| `boot()` | Set things up after all providers are registered | Observers, gates, rate limiters |
 
-Suppose the app starts with two providers A and B. Laravel calls `register()` on A and B before calling `boot()` on either. That lets A's boot method use a service registered by B. A provider that only supplies bindings can also defer loading until one of its services is needed.
+- **At startup, all `register()` methods run before any `boot()` method.** So `boot()` can safely use services from other providers.
+- **`AppServiceProvider` already exists.** Start there.
+- **Your own providers are listed** in `bootstrap/providers.php`. `php artisan make:provider` adds a new one for you.
 
-### Choose where to put it
-
-Start in `app/Providers/AppServiceProvider.php`. When course setup grows, move the related lines to their own provider.
-
-```bash
-php artisan make:provider CourseServiceProvider
-```
-
-The command adds the new class to `bootstrap/providers.php`. If you create a provider by hand, add it to that list yourself. Register each piece of setup in just one provider.
+| | Service container | Service provider |
+| --- | --- | --- |
+| **What it does** | Creates objects | Gives the container its instructions |
+| **When it works** | When an object is needed | When the application starts |
 
 ## Example
 
-Here the school still uses one provider. The counter implements `total(Course $course)`. The observer's `saving()` method trims the title.
+This provider chooses a payment class and connects an observer.
 
 ```php title="app/Providers/AppServiceProvider.php"
-<?php
-
-namespace App\Providers;
-
-use App\Contracts\EnrollmentCounter;
-use App\Models\Course;
-use App\Observers\CourseObserver;
-use App\Services\DatabaseEnrollmentCounter;
-use Illuminate\Support\ServiceProvider;
-
 class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->app->bind(
-            EnrollmentCounter::class,
-            DatabaseEnrollmentCounter::class
-        );
+        $this->app->bind(PaymentGateway::class, StripeGateway::class);
     }
 
     public function boot(): void
     {
-        Course::observe(CourseObserver::class);
+        Post::observe(PostObserver::class);
     }
 }
 ```
 
-Follow the two paths after startup.
+No payment is made and no post is saved at startup. The provider only prepares the [container](/laravel/core/service-container) and the [observer](/laravel/architecture/observers) for later.
 
-1. **Maya saves a course.** Eloquent fires the `saving` event. The observer changes `"  SQL Basics  "` to `"SQL Basics"` before the row is written.
-2. **Lina views the course.** The container builds the controller and supplies a `DatabaseEnrollmentCounter`. The controller calls `total()` to get the current count.
+## When to use
 
-Neither action takes place just because Laravel started.
+- You need to bind an interface to a class.
+- You need to register observers, gates or rate limiters.
+- You are writing a package that must connect to Laravel.
+- `AppServiceProvider` is getting long, and one group of setup lines belongs together.
 
-## Common mistakes
+## When not to use
 
-- **Resolving another provider's service in `register()`.** That provider may still be waiting its turn. Register a factory or use the service in `boot()`.
-- **Registering the same observer twice.** Choose either `Course::observe()` or the model's `ObservedBy` attribute. Doing both can run the handler twice.
-- **Reading all courses in `boot()`.** Artisan commands also start the application. Even the first migration could try to read a table that doesn't exist yet.
+- **For business logic.** Put it in a [service class](/laravel/architecture/service-layer).
+- **For slow work such as queries or API calls.** Providers normally run on every request and Artisan command.
+- **For one route's check.** Use [middleware](/laravel/core/middleware).
+- **For a concrete class with no special setup.** The container can build it without help.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Setup code has one clear home | Slow code here slows the whole application |
+| Packages can connect themselves to your app | Setup is far from the code that uses it |
+| A feature's setup can be kept together | Using a service in `register()` can fail if it isn't registered yet |
 
 ## Quick recall
 
-<Recall q="Which method should say what an EnrollmentCounter means?">
+<Recall q="What is a service provider?">
 
-`register()`. It adds a binding so the container can resolve the interface when a controller needs it.
-
-</Recall>
-
-<Recall q="Does starting the app count the students on every course?">
-
-No. The provider records how to create a counter. The query runs when the controller calls `total()`.
+A class that sets up part of a Laravel application at startup, such as bindings and observers.
 
 </Recall>
 
-<Recall q="Why can the observer be connected in boot even if it depends on another provider's services?">
+<Recall q="What is the difference between the service container and a service provider?">
 
-Laravel has finished registering the startup providers, so their bindings are available.
+The container creates objects when they are needed. A provider runs at startup and tells the container how to create them.
 
 </Recall>
 
-<Recall q="A new provider you created by hand seems to do nothing. What should you check?">
+<Recall q="What is the difference between register and boot?">
 
-Look for the provider's class in `bootstrap/providers.php`. A class file alone doesn't tell Laravel to load it.
+`register()` adds bindings to the container. `boot()` runs after all providers are registered, so it can use their services.
+
+</Recall>
+
+<Recall q="Why should you avoid database queries in a provider?">
+
+Providers normally run on every request and command. A query there slows everything, and it can fail before the tables exist.
 
 </Recall>

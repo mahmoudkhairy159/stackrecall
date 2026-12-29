@@ -1,50 +1,33 @@
 ---
 title: SOLID
-description: Five principles for object-oriented code that stays easy to change.
+description: Five principles for object-oriented code that is easy to change.
 icon: Columns3
-template: concept
+template: topic
 ---
 
-All five principles answer one question: **how do I change this code without breaking something else?** Each letter handles a different cause of trouble.
+**SOLID** is a set of five principles that help you write classes that are easy to understand, change and test.
 
 | | Principle | In plain words | Think of |
 | --- | --- | --- | --- |
-| **S** | [Single Responsibility](/solid/single-responsibility) | A class does one thing, so it has one reason to change | One boss per employee |
-| **O** | [Open/Closed](/solid/open-closed) | A class is open for extension but closed for modification: add to it without editing it | A new game for a console |
-| **L** | [Liskov Substitution](/solid/liskov-substitution) | Every child class can replace its parent class | A substitute teacher |
-| **I** | [Interface Segregation](/solid/interface-segregation) | A class is not forced to depend on methods it doesn't use | A remote with only your buttons |
-| **D** | [Dependency Inversion](/solid/dependency-inversion) | Depend on abstractions, such as interfaces, not on concrete classes | A job description |
-
-### One example for all five
-
-An app adds up the areas of shapes. Each principle fixes a different problem in it:
-
-| | The problem | The fix |
-| --- | --- | --- |
-| **S** | `AreaCalculator` adds up the areas and also prints the page | Move the printing to its own class |
-| **O** | Its `sum()` has an `if` for every kind of shape | Give each shape its own `area()`, so a new shape is a new class |
-| **L** | `VolumeCalculator` extends it, but its `sum()` returns a list, not a number | Return a number, as the parent does |
-| **I** | `Shape` gets a `volume()` method, so a flat `Square` needs one too | Put `volume()` in a separate interface for solid shapes |
-| **D** | The app loads its shapes directly from a `MySqlShapes` class | Ask for a `ShapeSource` interface, and let `MySqlShapes` implement it |
-
-The definitions and the idea of one shape example come from [DigitalOcean's SOLID article](https://www.digitalocean.com/community/conceptual-articles/s-o-l-i-d-the-first-five-principles-of-object-oriented-design), which shows the code step by step.
+| **S** | [Single Responsibility](/solid/single-responsibility) | A class has only one reason to change | One boss per employee |
+| **O** | [Open/Closed](/solid/open-closed) | Add new behaviour without editing working code | A new game for a console |
+| **L** | [Liskov Substitution](/solid/liskov-substitution) | A child class can replace its parent without breaking anything | A substitute teacher |
+| **I** | [Interface Segregation](/solid/interface-segregation) | Don't force a class to depend on methods it doesn't use | A remote with only your buttons |
+| **D** | [Dependency Inversion](/solid/dependency-inversion) | Depend on interfaces, not on concrete classes | A wall socket that fits any device |
 
 ### Which one do I need?
-
-Start from what you see in the code:
 
 | You notice that... | Look at |
 | --- | --- |
 | A change for one team broke something for another team | **S** |
 | Each new case adds another `if` to the same method | **O** |
 | A child class throws "not supported", or callers check `instanceof` | **L** |
-| A class has empty methods or made-up return values, only to satisfy an interface | **I** |
+| A class has empty methods, only to satisfy an interface | **I** |
 | Changing a vendor or database means editing your business rules | **D** |
 
-### Easy to mix up
+### When to use SOLID
 
-- **S and I:** S asks who requests changes to a class. I asks which methods its users have to know about.
-- **L and I:** L says a class must keep the promises it makes. I makes the promises small enough to keep.
-- **O and D:** both often use an interface. O uses it so you can add new cases. D uses it so your rules don't depend on a technical detail. Following D often makes O easier.
+- **Use it** when code is large, changes often or is shared by several people.
+- **Don't force it** on small scripts or code that rarely changes. Extra classes and interfaces have a cost too.
 
-These are guidelines, not laws. Use one when you feel the problem it solves. In small code that rarely changes, the simple version is often better.
+Want more? Read [DigitalOcean's SOLID article](https://www.digitalocean.com/community/conceptual-articles/s-o-l-i-d-the-first-five-principles-of-object-oriented-design).

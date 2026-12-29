@@ -1,6 +1,6 @@
 ---
 title: Authorization
-description: Use gates and policies to decide who can change a course, and tell a 401 response from a 403.
+description: The process of deciding what a user is allowed to do, using gates and policies in Laravel.
 icon: ShieldCheck
 level: intermediate
 related:
@@ -9,116 +9,99 @@ related:
   - /laravel/security/testing
 ---
 
-## In one line
+## Definition
 
-**Authorization** decides whether a user may perform a particular action on a particular resource.
+**Authorization** is the process of deciding whether a user is allowed to do something. It answers the question "What may you do?"
 
-## Why it matters
+**Think of it as** a hotel key card. Reception already knows who you are, but your card opens only your own room.
 
-Lina and Maya can both sign in and view SQL Basics. Maya teaches the course. Lina takes it. Only Maya should be able to rename it.
+## Key points
 
-Both pass [authentication](/laravel/security/authentication). To decide who can edit, the app has to compare the signed-in user with the instructor on **this course**.
+- **[Authentication](/laravel/security/authentication) usually comes first.** It finds out who the user is. Authorization then checks what that user may do.
+- **401 or 403?** 401 means "please log in". 403 means "you may not do this".
 
-## How it works
+Laravel has two places for the rules.
 
-### Choose where the rule lives
-
-| Tool | Good fit | Example |
+| | Gate | Policy |
 | --- | --- | --- |
-| Gate | A named action across the app | Open the school reports page |
-| Policy | A group of actions for a model | View, update or delete a course |
+| **What it is** | A named rule, usually a closure | A class with one method per action |
+| **Best for** | An action without a model | Actions on one model |
+| **Example** | Open the reports page | View, update or delete a post |
 
-Define a named gate with `Gate::define()` in a [provider's](/laravel/core/service-providers) `boot()` method. For course actions, run `php artisan make:policy CoursePolicy --model=Course`. With the usual names and directories, Laravel discovers `App\Policies\CoursePolicy` for `App\Models\Course`.
-
-### Choose how to ask
-
-- `$user->can('update', $course)` returns a boolean. Use it to decide whether to show an Edit button.
-- `Gate::authorize('update', $course)` stops execution on denial. The default response is **403**.
-- `->can('update', 'course')` on a route checks the bound course before the action runs.
-
-Writing the policy makes the rule available. The route or controller still needs to call it.
+**Remember:** a gate is one rule. A policy is a group of rules for one model.
 
 ## Example
 
-SQL Basics is course 10 and has `instructor_id` 7. Our [Course model](/laravel/eloquent/models) reads that ID as an integer.
+Only the author can edit a post, and only admins can open the reports page.
 
-```php title="app/Policies/CoursePolicy.php"
-<?php
-
-namespace App\Policies;
-
-use App\Models\Course;
-use App\Models\User;
-
-class CoursePolicy
+```php title="app/Policies/PostPolicy.php"
+class PostPolicy
 {
-    public function update(User $user, Course $course): bool
+    public function update(User $user, Post $post): bool
     {
-        return $course->instructor_id === $user->id;
+        return $user->id === $post->user_id;
     }
 }
 ```
 
-The route uses [model binding](/laravel/core/routing) to look up the course. Its `can` check sends that model and the signed-in user to the policy.
-
-```php title="routes/web.php"
-<?php
-
-use App\Models\Course;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
-
-Route::patch('/courses/{course}', function (Request $request, Course $course) {
-    $data = $request->validate([
-        'title' => ['required', 'string', 'max:120'],
-    ]);
-
-    $course->update($data);
-
-    return response()->json(['title' => $course->title]);
-})->whereNumber('course')->middleware('auth')->can('update', 'course');
+```php title="AppServiceProvider, inside boot()"
+Gate::define('view-reports', fn (User $user) => $user->is_admin);
 ```
 
-For requests expecting JSON, with the usual web CSRF checks satisfied, compare these outcomes.
+```php title="Checking the rules"
+Gate::authorize('update', $post);  // Policy: stops with 403 if denied
+Gate::authorize('view-reports');   // Gate
 
-| Request for course 10 | Result | Reason |
+if ($user->can('update', $post)) {
+    // Show the Edit button
+}
+```
+
+Laravel sees that `$post` is a `Post`, so it finds `PostPolicy` by its name.
+
+## When to use
+
+- **Gate:** for a general action, such as opening an admin page.
+- **Policy:** when a model has rules for viewing, updating or deleting it.
+- **Every request that reads or changes private data**, even if the button is hidden.
+
+## When not to use
+
+- **To check only that someone is logged in.** The `auth` middleware is enough.
+- **To check form values.** Use [validation](/laravel/core/validation).
+- **To filter a long list.** Add a `where()` to the query. Don't load every row and check each one.
+
+## Pros and cons
+
+| | Pros | Cons |
 | --- | --- | --- |
-| Guest sends a title | 401 | Sign-in required |
-| Lina, user 1, sends a title | 403 | She isn't the instructor |
-| Maya, user 7, sends an empty title | 422 | The policy passed, [validation](/laravel/core/validation) failed |
-| Maya sends a valid title | 200 | The title is saved |
+| **Gate** | Very quick to write | Many gates in one file become messy |
+| **Policy** | Keeps a model's rules together | One more class for each model |
 
-**Memory tip.** Who are you? May you do it? Is the input valid? Those are three different checks.
-
-## Common mistakes
-
-- **Hiding the button as the only check.** Enforce the rule on the server for every way to update the course.
-- **Taking the instructor ID from the form.** Compare the current user with the instructor already stored on the course.
-- **Assuming a policy filters a list.** An update check applies to one course. An instructor dashboard also needs a query limited to that instructor's courses.
-- **Checking only successful edits.** [Test the denied request](/laravel/security/testing) and confirm the original title survives.
+Both protect nothing until your code calls them.
 
 ## Quick recall
 
-<Recall q="Why does Lina receive 403 even though she can sign in?">
+<Recall q="What is authorization?">
 
-The app knows her identity, but her ID doesn't match the course's instructor ID.
-
-</Recall>
-
-<Recall q="What does the second argument in the route's can check refer to?">
-
-It names the `course` route parameter. Laravel passes the bound `Course` object to the policy.
+Deciding whether a user is allowed to do a certain action.
 
 </Recall>
 
-<Recall q="Where would you put the rule for opening a school-wide reports page?">
+<Recall q="What is the difference between a gate and a policy?">
 
-A named gate is a good fit. A policy is useful when several actions belong to one model.
+A gate is a single named rule, good for general actions. A policy is a class that groups the rules for one model.
 
 </Recall>
 
-<Recall q="Maya gets a 422 response for an empty title. Did her permission check fail?">
+<Recall q="What is the difference between a 401 and a 403 response?">
 
-No. The route accepted Maya as the instructor. The title failed validation.
+401 means the user isn't logged in. 403 means the server refuses the action, usually because the user doesn't have permission.
+
+</Recall>
+
+<Recall q="Why isn't hiding a button enough?">
+
+A user can still send the request directly. The server must check the permission every time.
 
 </Recall>

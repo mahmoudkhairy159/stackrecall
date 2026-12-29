@@ -1,6 +1,6 @@
 {
   "title": "Angular CLI",
-  "description": "Create, run, build and update a project from the terminal.",
+  "description": "Commands to create, run, build and update an Angular project.",
   "pages": [
     "cli-overview",
     "workspace-structure",

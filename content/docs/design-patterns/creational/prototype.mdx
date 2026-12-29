@@ -1,6 +1,6 @@
 ---
 title: Prototype
-description: Copy a ready-made object and change only what differs. The object itself handles how its parts are copied.
+description: A creational pattern that creates new objects by copying an existing one.
 icon: Copy
 level: intermediate
 related:
@@ -9,197 +9,117 @@ related:
   - /design-patterns/behavioral/memento
 ---
 
-## Intent
+## Definition
 
-Prototype is a creational pattern that lets you **copy a ready-made object** without knowing its exact class or how to build it.
+**Prototype** is a creational pattern. It creates new objects by **copying an existing object**, called the prototype, instead of building each one from zero.
 
-Last week's shopping list is the prototype. Clone it to get a separate list for this week, then edit the quantities.
+**Think of it as** photocopying a filled-in form. You copy last month's form and change only the date.
 
-## Problem
+## Key points
 
-Your app keeps a weekly shopping list. Most weeks are almost the same, so users want a "duplicate" button. You copy the list by hand:
+- **PHP has it built in.** `clone $object` makes the copy.
+- **`__clone()` runs on the new copy.** Use it to clone inner objects or to reset values such as an ID.
+- In Laravel: `$post->replicate()` copies an Eloquent model into a new, unsaved one, without its primary key and timestamps.
 
-```php
-$copy = new ShoppingList($list->items);
-```
-
-This works at first. Then two things go wrong:
-
-- **A field is forgotten.** Later you add a `shop` field with a default value. The copy gets the default, not the shop of the first list.
-- **The copy changes the original.** Each item is an object, and both lists hold the same item objects. If you set milk to 5 in the copy, last week's list also says 5.
-
-Copying by hand forgets things, and the two lists are still connected.
-
-## Solution
-
-Ask PHP for a copy.
-
-```php
-$copy = clone $list;
-```
-
-The caller only needs to know that the object can be cloned. The class decides how to handle its own fields, even private ones.
-
-| PHP code | What happens when you change a quantity? |
+| Code | Result |
 | --- | --- |
-| `$copy = $list` | Both names point to the same list. Both show the change. |
-| `$copy = clone $list` with no `__clone()` | The lists are separate but share their items. Both show the change. This is a **shallow copy**. |
-| `clone` with the `__clone()` below | The new list gets its own items. Only the copy changes. |
+| `$b = $a` | Two names for the same object |
+| `$b = clone $a` | A new object, but inner objects are shared (**shallow copy**) |
+| `clone` with inner objects cloned in `__clone()` | A new object with its own inner objects (**deep copy**) |
 
-PHP calls `__clone()` on the new object after the shallow copy. Use it to copy the parts that should change independently.
+## Example
 
-## Real-world analogy
-
-You fill in the same order form every month. You photocopy last month's form and change only the date. You don't write everything again, and last month's form stays as it was.
-
-Last month's form is the first list, and the photocopier is `clone`.
-
-**To remember it:** photocopy the old form, then change the date.
-
-## Structure
-
-```mermaid
-classDiagram
-  class ShoppingList {
-    +string shop
-    +Item[] items
-    +show()
-    +__clone()
-  }
-  class Item {
-    +string name
-    +int quantity
-  }
-  ShoppingList o-- Item : has many
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Prototype | `ShoppingList` | The object that can be copied |
-| Clone method | `clone` and `__clone()` | Make the copy and give it its own items |
-| Client | The code with `clone $lastWeek` | Asks for a copy and changes it |
-
-Books often add an interface with a `clone()` method. PHP has `clone` built in, so a small example doesn't need one.
-
-## PHP example
+A new invoice is almost the same as the last one. Copy it and change the city.
 
 ```php title="prototype.php"
 <?php
 
 declare(strict_types=1);
 
-final class Item
+final class Address
 {
-    public function __construct(
-        public string $name,
-        public int $quantity,
-    ) {}
+    public function __construct(public string $city) {}
 }
 
-final class ShoppingList
+final class Invoice
 {
-    /** @param Item[] $items */
     public function __construct(
-        public array $items,
-        public string $shop = 'any shop',
+        public ?int $id,
+        public string $customer,
+        public Address $address,
     ) {}
 
-    // PHP calls this on the new copy, right after "clone".
     public function __clone(): void
     {
-        foreach ($this->items as $key => $item) {
-            $this->items[$key] = clone $item;
-        }
-    }
-
-    public function show(string $title): void
-    {
-        echo "$title ($this->shop)\n";
-        foreach ($this->items as $item) {
-            echo "- $item->name: $item->quantity\n";
-        }
+        $this->id = null; // The copy is a new invoice.
+        $this->address = clone $this->address;
     }
 }
 
-$lastWeek = new ShoppingList([new Item('Milk', 2), new Item('Bread', 1)], 'Corner Market');
+$first = new Invoice(1, 'Sara', new Address('Cairo'));
 
-$thisWeek = clone $lastWeek;
-$thisWeek->items[0]->quantity = 5;
+$second = clone $first;
+$second->address->city = 'Giza';
 
-$lastWeek->show('Last week');
-$thisWeek->show('This week');
+echo "First: $first->customer, {$first->address->city}\n";
+echo "Second: $second->customer, {$second->address->city}\n";
+echo 'Second ID: ', $second->id ?? 'none', "\n";
 ```
 
 ```text title="Output"
-Last week (Corner Market)
-- Milk: 2
-- Bread: 1
-This week (Corner Market)
-- Milk: 5
-- Bread: 1
+First: Sara, Cairo
+Second: Sara, Giza
+Second ID: none
 ```
 
-The copy keeps the shop, but only this week's milk quantity rises to 5. Without `__clone()`, both lists would show 5.
+The copy keeps the customer but has its own address. Without the clone inside `__clone()`, both invoices would show Giza.
 
 ## When to use
 
-- Users duplicate things, such as lists, documents or projects.
 - A new object is almost the same as one you already have.
-- You have several useful starting points. A **prototype registry** can be as simple as a list of presets by name. For example, `clone $presets['weekly']` starts an order without changing the saved list.
-- The caller receives an object through an interface and doesn't know which constructor to call.
+- Creating the object is slow or needs many steps, and copying it is cheaper.
+- You have an object but don't know its exact class, and you need another like it.
 
-Skip it if the object is small and easy to create. A normal `new` is clearer.
+## When not to use
 
-## How to implement
-
-1. Copy the object with `clone`.
-2. Look for fields that hold objects.
-3. In `__clone()`, copy the parts that belong to the new object. Keep references to anything the copies should share.
-4. Reset what the copy must not keep, such as its ID.
-5. Test it: change the copy, and check that the original stays the same.
+- The object is small and easy to create. `new` is clearer.
+- The object holds something that shouldn't be copied, such as an open file or a connection.
+- Objects point to each other in a circle. A correct deep copy is hard to write.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| The caller can copy a preset without knowing its class | A copied ID or date can be wrong for the new object |
-| Each class owns its copying rules | If two objects point back to each other, blindly cloning both can loop forever |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Prototype** | Copies an object that already exists |
-| [Factory Method](/design-patterns/creational/factory-method) | A subclass chooses which product to supply. It can even supply a clone |
-| [Builder](/design-patterns/creational/builder) | Builds a new object step by step |
-| [Memento](/design-patterns/behavioral/memento) | Saves an object's state, to go back to it later |
+| --- | --- |
+| No need to repeat the setup | Shared inner objects cause surprising bugs |
+| Works without knowing the concrete class | Deep copies need extra code |
+| Ready-made objects can act as templates | IDs and dates may need a reset |
 
 ## Quick recall
 
-<Recall q="What does Prototype do, in one sentence?">
+<Recall q="What is the Prototype pattern?">
 
-It gives the caller a new object by copying one that's already set up.
-
-</Recall>
-
-<Recall q="What does clone do with a field that holds an object?">
-
-It doesn't copy that object. The original and the copy both use the same one.
+A creational pattern that creates new objects by copying an existing object.
 
 </Recall>
 
-<Recall q="Why does ShoppingList need __clone()?">
+<Recall q="What is the difference between a shallow copy and a deep copy?">
 
-To clone every `Item`. Then a change in the new list doesn't change the old list.
+A shallow copy shares the inner objects with the original. A deep copy has its own copies of them.
 
 </Recall>
 
-<Recall q="Your app offers weekly and holiday lists. Do you need a subclass for each preset?">
+<Recall q="What is __clone() for in PHP?">
 
-No. Store two ready-made lists by name and clone the one the customer chooses. The original stays ready for the next order.
+PHP calls it on the new copy after cloning. Use it to clone inner objects and reset values such as an ID.
+
+</Recall>
+
+<Recall q="What is the difference between Prototype and Factory Method?">
+
+Prototype copies an object that already exists and needs no subclasses. Factory Method lets a subclass decide which class to create.
 
 </Recall>
 
 ## Further reading
 
-A drawing tool duplicates a selection of shapes. It can ask each shape for a copy without learning how to build every kind of shape. [Refactoring.Guru’s Prototype example](https://refactoring.guru/design-patterns/prototype)
+- [Prototype on Refactoring.Guru](https://refactoring.guru/design-patterns/prototype)

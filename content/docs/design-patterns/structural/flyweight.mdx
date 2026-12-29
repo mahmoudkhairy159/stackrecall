@@ -1,6 +1,6 @@
 ---
 title: Flyweight
-description: Save memory by sharing repeated data across many objects and keeping each object's own details separate.
+description: A structural pattern that saves memory by sharing repeated data between many objects.
 icon: Feather
 level: advanced
 related:
@@ -9,208 +9,124 @@ related:
   - /design-patterns/structural/composite
 ---
 
-## Intent
+## Definition
 
-Flyweight is a structural pattern that **saves memory by sharing repeated, unchanging data** across many objects.
+**Flyweight** is a structural pattern. It **saves memory by sharing the data that many objects have in common**, instead of keeping a copy in each one.
 
-The map still has 3,000 pins. If it uses just three designs, it only needs three icon objects.
+**Think of it as** a classroom with one poster on the wall. Every student uses the same poster, and each one keeps only their own notes.
 
-## Problem
+## Key points
 
-Your app shows a map with pins for cafés, hotels and museums. Each pin has a position and an icon:
+| Kind of data | Meaning | Example |
+| --- | --- | --- |
+| **Intrinsic state** | The same for many objects, so it is shared | The name and picture of a tree type |
+| **Extrinsic state** | Different for each object, so it stays outside | The position of each tree |
 
-```php
-class Pin
-{
-    private string $image;
+- **The flyweight is the shared object.** It must not change, because many objects use it.
+- **A factory usually keeps the shared objects.** It returns an existing one or creates it the first time.
 
-    public function __construct(public int $x, public int $y, string $kind)
-    {
-        $this->image = file_get_contents("$kind.png");
-    }
-}
-```
+**Remember:** share what repeats, keep what differs.
 
-With 20 pins, this is fine. Then the map grows to 3,000 pins. Each pin loads its own copy of the image, but there are only three different images.
+## Example
 
-The same three images fill the memory again and again.
-
-## Solution
-
-Move the image to its own class, and let the pins share it:
-
-```php
-$first = new Pin(10, 20, $cafeIcon);
-$second = new Pin(30, 40, $cafeIcon);
-```
-
-- **Intrinsic state** belongs to the shared object, or **flyweight**. Every café uses the same icon.
-- **Extrinsic state** depends on where you use it. Each `Pin` keeps its own coordinates and a reference to the icon.
-- An `IconFactory` keeps a **cache** of icons keyed by kind. Ask for `cafe` twice and you get the same object back.
-
-Imagine moving one café. Change the coordinates on that pin. If the icon stored the coordinates, moving one café would move them all.
-
-## Real-world analogy
-
-In a classroom, one poster hangs on the wall. All the students look at the same poster, so nobody needs their own copy. Each student has only their own notebook.
-
-The poster is an `Icon`, a student is a `Pin`, and the notebook is the pin's position.
-
-**To remember it:** one poster on the wall for the whole class.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Pin {
-    +int x
-    +int y
-    +Icon icon
-  }
-  class Icon {
-    +string kind
-  }
-  class IconFactory {
-    -Icon[] icons
-    +get(kind) Icon
-  }
-  Pin "many" --> "1" Icon : shares
-  IconFactory o--> Icon : keeps one of each kind
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Flyweight | `Icon` | Holds the data that is the same |
-| Context | `Pin` | Holds its own data and a link to an icon |
-| Flyweight factory | `IconFactory` | Creates each icon once and returns it again |
-| Intrinsic state | The image | The data that is shared |
-| Extrinsic state | `x` and `y` | The data that is different for each pin |
-
-## PHP example
+A game draws a forest. Thousands of trees use the same two tree types.
 
 ```php title="flyweight.php"
 <?php
 
 declare(strict_types=1);
 
-// The shared object. It never changes.
-final readonly class Icon
+// The flyweight: shared and read-only
+final readonly class TreeType
 {
-    public function __construct(public string $kind)
+    public function __construct(public string $name, public string $picture) {}
+}
+
+final class TreeTypeFactory
+{
+    /** @var array<string, TreeType> */
+    private array $types = [];
+
+    public function get(string $name): TreeType
     {
-        // A real app would load the image here.
-        echo "Loading $kind.png\n";
+        return $this->types[$name] ??= new TreeType($name, "$name.png");
+    }
+
+    public function count(): int
+    {
+        return count($this->types);
     }
 }
 
-final class IconFactory
+final readonly class Tree
 {
-    /** @var array<string, Icon> */
-    private array $icons = [];
-
-    public function get(string $kind): Icon
-    {
-        if (!isset($this->icons[$kind])) {
-            $this->icons[$kind] = new Icon($kind);
-        }
-
-        return $this->icons[$kind];
-    }
+    public function __construct(public int $x, public int $y, public TreeType $type) {}
 }
 
-final class Pin
-{
-    public function __construct(
-        public int $x,
-        public int $y,
-        public Icon $icon,
-    ) {}
+$factory = new TreeTypeFactory();
+$forest = [];
+
+for ($i = 0; $i < 1000; $i++) {
+    $forest[] = new Tree($i, 10, $factory->get('oak'));
+    $forest[] = new Tree($i, 20, $factory->get('pine'));
 }
 
-$factory = new IconFactory();
-$pins = [];
-
-for ($i = 1; $i <= 1000; $i++) {
-    $pins[] = new Pin($i, 10, $factory->get('cafe'));
-    $pins[] = new Pin($i, 20, $factory->get('hotel'));
-    $pins[] = new Pin($i, 30, $factory->get('museum'));
-}
-
-echo 'Pins on the map: ' . count($pins) . "\n";
+echo 'Trees: ', count($forest), "\n";
+echo 'Tree types in memory: ', $factory->count(), "\n";
 ```
 
 ```text title="Output"
-Loading cafe.png
-Loading hotel.png
-Loading museum.png
-Pins on the map: 3000
+Trees: 2000
+Tree types in memory: 2
 ```
 
-The three `Loading` lines show when the example would read each image. All 1,000 café pins point to the same `Icon`. Its `readonly` property keeps one pin from changing the kind for all the others.
+Each tree has its own position. The name and picture are stored in only two shared objects.
 
 ## When to use
 
-- You keep a very large number of objects in memory at the same time.
-- Most of their data is the same.
-- You have measured the memory, and it is a real problem.
+- The program keeps a very large number of objects in memory at once.
+- Most of their data repeats and can be shared safely.
+- You measured the memory, and it is a real problem.
 
-Skip it if you have only a few objects. Loading fewer objects at a time is often simpler.
+## When not to use
 
-## How to implement
-
-1. Find the repeated fields that take up most of the memory.
-2. Move them into an immutable object such as `Icon`.
-3. Choose a key that identifies each distinct icon. Have the factory look up the key before creating an icon.
-4. Keep each pin's coordinates alongside its reference to the icon. If the icon needs them to draw, pass them into `draw($x, $y)`.
+- You have only a few objects. The saving is too small.
+- Most of the data is different in each object.
+- You can load fewer objects at a time, such as with pagination. That is simpler.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| Much less memory when a lot of data repeats | The data is split over two classes |
-| Shared data is loaded once | Looking up or recalculating data can cost extra time |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Flyweight** | Reuses **one object per distinct set of shared data** |
-| [Singleton](/design-patterns/creational/singleton) | Restricts a class to a single instance |
-| [Factory Method](/design-patterns/creational/factory-method) | Lets subclasses choose a product. Here `IconFactory` looks up icons by key |
-| [Composite](/design-patterns/structural/composite) | Organizes objects into a tree. Repeated leaves can be flyweights |
+| --- | --- |
+| Much less memory when large data repeats | The data is split, so the code is harder to read |
+| Shared data is created only once | Looking up shared objects takes some time |
 
 ## Quick recall
 
-<Recall q="What does Flyweight do, in one sentence?">
+<Recall q="What is the Flyweight pattern?">
 
-It lets many objects share the data that is the same, so they use less memory.
-
-</Recall>
-
-<Recall q="In the example, what is shared and what is not?">
-
-The `Icon` is shared. The position, `x` and `y`, belongs to each `Pin`.
+A structural pattern that saves memory by sharing the data that many objects have in common.
 
 </Recall>
 
-<Recall q="What does IconFactory do?">
+<Recall q="What is the difference between intrinsic and extrinsic state?">
 
-It creates each icon once. When you ask for the same kind again, it returns the same object.
-
-</Recall>
-
-<Recall q="Why must a shared icon never change?">
-
-Many pins use it, so a change would show on all of them.
+Intrinsic state is the same for many objects and is shared. Extrinsic state is different for each object and stays outside the shared one.
 
 </Recall>
 
-<Recall q="Cafés now have red and blue icons. What key should the factory use?">
+<Recall q="What is the difference between Flyweight and Singleton?">
 
-Include both kind and colour, such as `cafe-red` and `cafe-blue`. Leave out the coordinates so cafés at different addresses can still share an icon.
+A singleton class has only one instance. A flyweight class can have many, one for each different set of shared data.
+
+</Recall>
+
+<Recall q="Why should a flyweight never change?">
+
+Many objects use the same instance, so one change would affect all of them.
 
 </Recall>
 
 ## Further reading
 
-Picture a forest in a drawing app. Every tree has its own position, but thousands can share the same texture. [Refactoring.Guru’s Flyweight example](https://refactoring.guru/design-patterns/flyweight)
+- [Flyweight on Refactoring.Guru](https://refactoring.guru/design-patterns/flyweight)

@@ -1,6 +1,6 @@
 ---
 title: Bridge
-description: Separate what an object does from how it does it, so you can change either side independently.
+description: A structural pattern that splits a class into two parts that can change independently.
 icon: Cable
 level: advanced
 related:
@@ -9,202 +9,121 @@ related:
   - /design-patterns/creational/abstract-factory
 ---
 
-## Intent
+## Definition
 
-Bridge is a structural pattern that lets **an abstraction and its implementation evolve independently** by connecting them through an interface.
+**Bridge** is a structural pattern. It **separates an abstraction from its implementation**, so both can change independently. In plain words, it separates **what** something does from **how** it is done.
 
-An alert decides what to say. A sender decides how to deliver it. You can pair any alert with any sender.
+**Think of it as** a remote control and a device. A basic or an advanced remote can work with a TV or a radio. You can change either side.
 
-## Problem
+## Key points
 
-Your app sends alerts. An alert can be normal or urgent. It can go by email or by SMS. You write one class for each pair:
+- **The abstraction** is the side your code uses, such as a type of message.
+- **The implementation** is the side that does the low-level work, such as sending by email.
+- **The bridge is the link between them.** The abstraction holds an implementation object. This is composition, not inheritance.
+- **It keeps the number of classes small.** With one class for every pair, four message types and three channels need 12 classes. With Bridge, they need 4 + 3.
 
-```php
-class NormalEmailAlert {}
-class NormalSmsAlert {}
-class UrgentEmailAlert {}
-class UrgentSmsAlert {}
-```
+**Remember:** add, don't multiply.
 
-Then you add WhatsApp, and you need two more classes. Then you add a third kind of alert, and you need three more. That makes nine.
+## Example
 
-Every new choice on one side means a new class for each choice on the other side.
-
-## Solution
-
-Give the alert a sender when you create it.
-
-```php
-$alert = new UrgentAlert(new SmsSender());
-```
-
-The two sides have different jobs.
-
-- The **abstraction** is the part the app uses. `UrgentAlert` adds an urgent label to the message.
-- The **implementation** does the delivery. Both `EmailSender` and `SmsSender` understand `deliver()`.
-
-The alert's reference to its sender is the **bridge**. These names describe roles. An abstraction can be an ordinary PHP class, even though this example uses an abstract one.
-
-With three alert types and three delivery channels, you write **3 + 3 concrete classes**. Those six classes give you all **3 × 3 = 9 combinations**.
-
-## Real-world analogy
-
-A lamp and a light bulb are made separately. You can buy a new lamp and keep the bulb, or buy a new bulb and keep the lamp. They only need the same screw size.
-
-The lamp is `Alert`, the bulb is a sender such as `SmsSender`, and the screw size is the `Sender` interface.
-
-**To remember it:** change the lamp or change the bulb. Keep the same fitting.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Alert {
-    <<abstract>>
-    #Sender sender
-    +send(text)*
-  }
-  class Sender {
-    <<interface>>
-    +deliver(text)
-  }
-  Alert <|-- NormalAlert
-  Alert <|-- UrgentAlert
-  Alert o--> Sender : the bridge
-  Sender <|.. EmailSender
-  Sender <|.. SmsSender
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Abstraction | `Alert` | Holds a sender and gives it the work |
-| Refined abstractions | `NormalAlert`, `UrgentAlert` | The kinds of alert |
-| Implementation | `Sender` | The interface of the second group |
-| Concrete implementations | `EmailSender`, `SmsSender` | The ways to send |
-
-## PHP example
+A message can be normal or urgent. It can also go by email or SMS. These are two separate choices.
 
 ```php title="bridge.php"
 <?php
 
 declare(strict_types=1);
 
-interface Sender
+// Implementation: how to send
+interface Channel
 {
     public function deliver(string $text): void;
 }
 
-final class EmailSender implements Sender
+final class EmailChannel implements Channel
 {
-    public function deliver(string $text): void
-    {
-        echo "Email: $text\n";
-    }
+    public function deliver(string $text): void { echo "Email: $text\n"; }
 }
 
-final class SmsSender implements Sender
+final class SmsChannel implements Channel
 {
-    public function deliver(string $text): void
-    {
-        echo "SMS: $text\n";
-    }
+    public function deliver(string $text): void { echo "SMS: $text\n"; }
 }
 
-abstract class Alert
+// Abstraction: what to send
+abstract class Message
 {
-    // The bridge: every alert holds a sender.
-    public function __construct(protected Sender $sender) {}
+    public function __construct(protected Channel $channel) {} // The bridge
 
     abstract public function send(string $text): void;
 }
 
-final class NormalAlert extends Alert
+final class NormalMessage extends Message
 {
-    public function send(string $text): void
-    {
-        $this->sender->deliver($text);
-    }
+    public function send(string $text): void { $this->channel->deliver($text); }
 }
 
-final class UrgentAlert extends Alert
+final class UrgentMessage extends Message
 {
-    public function send(string $text): void
-    {
-        $this->sender->deliver("URGENT! $text");
-    }
+    public function send(string $text): void { $this->channel->deliver("URGENT! $text"); }
 }
 
-(new NormalAlert(new EmailSender()))->send('The backup is done.');
-(new UrgentAlert(new EmailSender()))->send('The disk is full.');
-(new UrgentAlert(new SmsSender()))->send('The disk is full.');
+(new NormalMessage(new EmailChannel()))->send('The backup is done.');
+(new UrgentMessage(new SmsChannel()))->send('The disk is full.');
 ```
 
 ```text title="Output"
 Email: The backup is done.
-Email: URGENT! The disk is full.
 SMS: URGENT! The disk is full.
 ```
 
-`UrgentAlert` is written once and works with both senders. It doesn't know which one it has.
+Any message works with any channel. A new channel is one new class, and no message class changes.
 
 ## When to use
 
-- A class varies in two separate ways, and you are writing a class for every pair.
-- You expect new choices on both sides.
-- You want to choose the pair while the program runs.
+- A class varies in two independent ways, and you expect both to grow.
+- You are writing one class for every pair, such as `UrgentEmail` and `UrgentSms`.
+- You want to choose the implementation while the program runs.
 
-Skip it if only one side varies. One interface with a few classes is enough.
+## When not to use
 
-## How to implement
-
-1. Identify two choices that can vary independently, such as urgency and delivery channel.
-2. Give the app a high-level operation such as `Alert::send()`.
-3. Put the work every channel can do in a small interface such as `Sender`. Implement it for each channel.
-4. Let each alert prepare its message and call the sender's `deliver()`.
-5. Choose the pair when you build the alert. The rest of the app only calls `send()`.
+- Only one side varies. One interface with a few classes is enough.
+- The two sides depend heavily on each other and can't change separately.
+- You need to connect existing classes that don't fit. Use [Adapter](/design-patterns/structural/adapter).
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| A new choice needs one new class | More classes when there are only a few pairs |
-| You can combine any two sides | You must follow two groups to read the code |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Bridge** | Lets **two groups** grow independently, such as alerts and channels |
-| [Strategy](/design-patterns/behavioral/strategy) | Offers different algorithms for one task, such as choosing the cheapest delivery channel |
-| [Adapter](/design-patterns/structural/adapter) | Joins classes that already exist and don't fit |
-| [Abstract Factory](/design-patterns/creational/abstract-factory) | Creates compatible sets of objects. It can choose a valid pair for a Bridge |
+| --- | --- |
+| Each side can grow without changing the other | More interfaces and structure at the start |
+| Avoids one class for every pair | Harder to understand at first |
+| You can combine the sides freely | Little benefit when there are only a few pairs |
 
 ## Quick recall
 
-<Recall q="What does Bridge do, in one sentence?">
+<Recall q="What is the Bridge pattern?">
 
-It lets two parts change independently by having one use the other through an interface.
-
-</Recall>
-
-<Recall q="In the example, what is the bridge?">
-
-The `$sender` that every `Alert` holds. It links the alerts to the senders.
+A structural pattern that separates an abstraction from its implementation, so both can change independently.
 
 </Recall>
 
-<Recall q="What is the sign that you need Bridge?">
+<Recall q="What is the difference between Bridge and Adapter?">
 
-You are writing a class for every pair, such as `UrgentEmailAlert` and `UrgentSmsAlert`.
+Bridge is usually planned early to let two sides grow separately. Adapter is usually added later to make existing classes work together.
 
 </Recall>
 
-<Recall q="You have four alert types. How many classes do you add to support WhatsApp for all four?">
+<Recall q="What is the sign that you may need Bridge?">
 
-One, `WhatsAppSender`. Once it implements `Sender`, every alert can call its `deliver()` method.
+You are writing one subclass for every combination of two choices, and the number of classes grows fast.
+
+</Recall>
+
+<Recall q="Does Bridge use inheritance or composition to connect the two sides?">
+
+Composition. The abstraction holds an implementation object and passes work to it.
 
 </Recall>
 
 ## Further reading
 
-A basic remote and an advanced remote can both control a TV or a radio. Adding a mute button changes the remote side. [Refactoring.Guru’s Bridge example](https://refactoring.guru/design-patterns/bridge)
+- [Bridge on Refactoring.Guru](https://refactoring.guru/design-patterns/bridge)

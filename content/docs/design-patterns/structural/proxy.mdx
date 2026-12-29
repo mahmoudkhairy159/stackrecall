@@ -1,6 +1,6 @@
 ---
 title: Proxy
-description: Give callers a stand-in with the same interface that decides when a request reaches the real object.
+description: A structural pattern that puts a stand-in in front of an object to control access to it.
 icon: ShieldCheck
 level: intermediate
 related:
@@ -9,199 +9,122 @@ related:
   - /design-patterns/structural/facade
 ---
 
-## Intent
+## Definition
 
-Proxy is a structural pattern that **controls access to an object** through a stand-in with the same interface.
+**Proxy** is a structural pattern. It provides **a stand-in for another object to control access to it**. The stand-in has the same interface as the real object.
 
-The page calls `open()` on an album. The proxy checks the visitor before asking the real album to show the photos.
+**Think of it as** a bank card. It stands in for the money in your account, and you need the right PIN before you can use it.
 
-## Problem
+## Key points
 
-Your app has photo albums, and anyone can open them. Then a user asks for a private album that only friends may open. You add a check to the profile page:
+The proxy receives the call first. It then decides if, when and how to call the real object.
 
-```php
-if (in_array($visitor, $friends, true)) {
-    $album->open($visitor);
-}
-```
+| Type | What it does |
+| --- | --- |
+| **Protection proxy** | Checks permission first |
+| **Virtual proxy** | Creates a heavy object only when it is needed (lazy loading) |
+| **Caching proxy** | Saves results and returns them again |
+| **Remote proxy** | Makes an object on another server look local |
 
-But the search page also opens albums, and so does the page for shared links. Each one needs the same check.
+In Laravel: `Cache::memo()` puts a caching proxy in front of a cache store. Repeated reads of a key in the same request come from memory.
 
-If you forget the check on one page, strangers see private photos.
+**Remember:** same interface, controlled access.
 
-## Solution
+## Example
 
-Put the check in a class that looks the same as the album:
-
-```php
-$album = new FriendsOnlyAlbum(new PhotoAlbum(), ['Omar', 'Lina']);
-$album->open('Omar');
-```
-
-`FriendsOnlyAlbum` is the **proxy**: an object that stands in front of the real one.
-
-- It has the same method as the real album, `open()`.
-- It checks the visitor first.
-- It calls the real album only if the visitor is a friend.
-
-Give each page the proxy as its `Album`. A page that receives the real album directly would skip the check.
-
-## Real-world analogy
-
-You call a director, and the assistant answers the phone. The assistant asks who you are. Then they connect you to the director, or they say no.
-
-The assistant is `FriendsOnlyAlbum`, and the director is `PhotoAlbum`.
-
-**To remember it:** the assistant answers the director's phone.
-
-## Structure
-
-```mermaid
-classDiagram
-  class Album {
-    <<interface>>
-    +open(visitor)
-  }
-  class PhotoAlbum {
-    +open(visitor)
-  }
-  class FriendsOnlyAlbum {
-    -Album album
-    -string[] friends
-    +open(visitor)
-  }
-  Album <|.. PhotoAlbum
-  Album <|.. FriendsOnlyAlbum
-  FriendsOnlyAlbum --> Album : checks, then calls
-```
-
-| Name in books | Here | What it does |
-|---|---|---|
-| Subject | `Album` | The interface of both classes |
-| Real subject | `PhotoAlbum` | Shows the photos |
-| Proxy | `FriendsOnlyAlbum` | Checks first, then calls the real album |
-
-## PHP example
+Only an admin may read a report. The proxy checks this before it calls the real object.
 
 ```php title="proxy.php"
 <?php
 
 declare(strict_types=1);
 
-interface Album
+interface Report
 {
-    public function open(string $visitor): void;
+    public function read(): string;
 }
 
-final class PhotoAlbum implements Album
+final class SalesReport implements Report
 {
-    public function open(string $visitor): void
+    public function read(): string
     {
-        echo "Showing the photos to $visitor\n";
+        return 'Sales: 5000 euros';
     }
 }
 
-final class FriendsOnlyAlbum implements Album
+final class ProtectedReport implements Report
 {
-    /** @param string[] $friends */
-    public function __construct(
-        private Album $album,
-        private array $friends,
-    ) {}
+    public function __construct(private Report $report, private string $role) {}
 
-    public function open(string $visitor): void
+    public function read(): string
     {
-        if (!in_array($visitor, $this->friends, true)) {
-            echo "Sorry $visitor, this album is for friends only\n";
-            return;
+        if ($this->role !== 'admin') {
+            return 'Access denied';
         }
 
-        $this->album->open($visitor);
+        return $this->report->read();
     }
 }
 
-$album = new FriendsOnlyAlbum(new PhotoAlbum(), ['Omar', 'Lina']);
+$report = new SalesReport();
 
-$album->open('Omar');
-$album->open('Victor');
+echo 'Admin: ', (new ProtectedReport($report, 'admin'))->read(), "\n";
+echo 'Guest: ', (new ProtectedReport($report, 'guest'))->read(), "\n";
 ```
 
 ```text title="Output"
-Showing the photos to Omar
-Sorry Victor, this album is for friends only
+Admin: Sales: 5000 euros
+Guest: Access denied
 ```
 
-Only Omar's call reached `PhotoAlbum`. The names here stand in for users the app has already identified.
+The guest's call never reaches `SalesReport`. The report class has no permission code in it.
 
 ## When to use
 
-Different proxies make different decisions about a request.
+- You must check permission before an object is used.
+- An object is slow to create, and it isn't always needed.
+- The same slow call is made again and again, and its result can be cached.
 
-| Kind | What the proxy does |
-|---|---|
-| Protection | Checks whether the caller may open the album |
-| Virtual | Waits until the first call to create an expensive photo viewer |
-| Caching | Reuses a saved result, such as a thumbnail, while it is still valid |
-| Remote | Makes a call to another server look like a local method call |
+## When not to use
 
-If the real class already handles the rule in one place, an extra wrapper may add little.
-
-## How to implement
-
-1. Define the interface callers use, such as `Album`.
-2. Have both the real object and the proxy implement it.
-3. Give the proxy the real object, or a way to create it later if loading it is expensive.
-4. Decide when to forward each call. A protection proxy checks permission. A caching proxy looks for a saved result.
-5. Give callers the proxy through the shared interface.
+- The rule is simple, and you own the class. Put it there.
+- Your framework already does the job, such as with middleware or policies for access.
+- You want to add optional features in layers. Use [Decorator](/design-patterns/structural/decorator).
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| The check is written once | One more class to read |
-| A virtual proxy avoids work for objects nobody uses | The first call can take longer |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Proxy** | Keeps the interface and **controls access** |
-| [Decorator](/design-patterns/structural/decorator) | Adds behaviour in layers, such as putting a border around a photo |
-| [Adapter](/design-patterns/structural/adapter) | Changes the interface of a class, so it fits your code |
-| [Facade](/design-patterns/structural/facade) | Offers a simpler interface to a group of services |
+| --- | --- |
+| Controls access without changing the real class | One more class and one more call |
+| Can save time with caching or lazy loading | A caching proxy can return old data |
+| Callers use the same interface as before | Can hide slow work, such as a network call |
 
 ## Quick recall
 
-<Recall q="What does Proxy do, in one sentence?">
+<Recall q="What is the Proxy pattern?">
 
-It puts a stand-in with the same interface in front of an object, to control access to it.
-
-</Recall>
-
-<Recall q="What happens when a stranger opens the album?">
-
-`FriendsOnlyAlbum` says no, and `PhotoAlbum` is never called.
+A structural pattern that provides a stand-in with the same interface as the real object, to control access to it.
 
 </Recall>
 
-<Recall q="Why does the proxy have the same interface as the real album?">
+<Recall q="What is the difference between Proxy and Decorator?">
 
-So the pages can use it in place of the real album, without any change.
-
-</Recall>
-
-<Recall q="How is Proxy different from Decorator?">
-
-Both keep the interface. Proxy controls access, and Decorator adds behaviour.
+Both wrap an object and keep its interface. Proxy controls if and when the object is used. Decorator adds behavior to it.
 
 </Recall>
 
-<Recall q="Most visitors never open the viewer. Which proxy could save the work of creating it?">
+<Recall q="What are the common types of proxy?">
 
-A virtual proxy. It creates the viewer on the first call that needs it and can reuse it on later calls.
+Protection (checks access), virtual (creates the object late), caching (reuses results) and remote (represents an object on another server).
+
+</Recall>
+
+<Recall q="What is the main risk of a proxy?">
+
+It hides what really happens. A simple call may be slow, or a cached result may be old.
 
 </Recall>
 
 ## Further reading
 
-A video app can check a local cache before asking a remote service for the same video again. [Refactoring.Guru’s Proxy example](https://refactoring.guru/design-patterns/proxy)
+- [Proxy on Refactoring.Guru](https://refactoring.guru/design-patterns/proxy)

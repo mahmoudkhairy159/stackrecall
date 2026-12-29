@@ -1,6 +1,6 @@
 ---
 title: Encapsulation
-description: An object guards its own data, so the data can only change in ways that keep it valid.
+description: Keeping data and the methods that use it in one class, and blocking direct access to that data.
 icon: LockKeyhole
 level: beginner
 related:
@@ -9,108 +9,120 @@ related:
   - /oop/advanced/immutability-and-value-objects
 ---
 
-## In one line
+## Definition
 
-Keep an object's data private, and let it change only through methods that check the rules.
+**Encapsulation** means keeping data and the methods that work on it together in one class, and blocking direct access to that data from outside.
 
-## Why it matters
+**Think of it as** a cash machine. You can't reach into it and take money. You use its buttons, and it checks your balance first.
 
-A garage has 2 spaces. If the number of parked cars is public, any code can write `$garage->cars = 50` or `$garage->cars = -1`. Every place that changes the number has to remember the rule, and sooner or later one forgets.
+## Key points
 
-With encapsulation, the rule lives in one place. If the number is ever wrong, you know which class to look in.
+- **Make properties `private`.** Other code must go through methods.
+- **Put the rules inside those methods**, so an invalid change is refused.
+- **Name methods after actions**, such as `deposit()`, not `setBalance()`.
+- **Private properties alone are not enough.** A setter without checks lets any code set any value.
 
-## How it works
+| | Encapsulation | Abstraction |
+| --- | --- | --- |
+| **Question** | How is the data protected? | What does the caller need to see? |
+| **Goal** | Keep the object valid | Keep the object simple to use |
+| **Main tools** | `private` and methods with checks | Interfaces, abstract classes and simple methods |
 
-1. Make the data `private`.
-2. Offer methods named after what happens: `enter()` and `leave()`, not `setCars()`.
-3. Check the rule inside those methods, and refuse a change that breaks it.
-
-[Visibility](/oop/foundations/visibility) is the tool. Encapsulation is what you use it for: an object that can't end up in a wrong state.
+**Remember:** encapsulation protects the data. [Abstraction](/oop/principles/abstraction) hides the complexity.
 
 ## Example
 
-```php title="garage.php"
+```php title="bank-account.php"
 <?php
 
 declare(strict_types=1);
 
-class Garage
+class BankAccount
 {
-    private int $cars = 0;
+    private int $balance = 0;
 
-    public function __construct(private int $spaces) {}
-
-    public function enter(): void
+    public function deposit(int $amount): void
     {
-        if ($this->cars === $this->spaces) {
-            throw new RuntimeException('The garage is full.');
+        if ($amount <= 0) {
+            throw new InvalidArgumentException('Amount must be positive.');
         }
-        $this->cars++;
+        $this->balance += $amount;
     }
 
-    public function leave(): void
+    public function withdraw(int $amount): void
     {
-        if ($this->cars === 0) {
-            throw new RuntimeException('The garage is empty.');
+        if ($amount <= 0 || $amount > $this->balance) {
+            throw new InvalidArgumentException('Invalid withdrawal.');
         }
-        $this->cars--;
+        $this->balance -= $amount;
     }
 
-    public function freeSpaces(): int
+    public function balance(): int
     {
-        return $this->spaces - $this->cars;
+        return $this->balance;
     }
 }
 
-$garage = new Garage(2);
-$garage->enter();
-$garage->enter();
-echo 'Free: ', $garage->freeSpaces(), "\n";
+$account = new BankAccount();
+$account->deposit(100);
 
 try {
-    $garage->enter();
-} catch (RuntimeException $error) {
+    $account->withdraw(500);
+} catch (InvalidArgumentException $error) {
     echo $error->getMessage(), "\n";
 }
 
-$garage->leave();
-echo 'Free: ', $garage->freeSpaces(), "\n";
+echo 'Balance: ', $account->balance(), "\n";
 ```
 
 ```text title="Output"
-Free: 0
-The garage is full.
-Free: 1
+Invalid withdrawal.
+Balance: 100
 ```
 
-No code outside the class can make the number of cars negative or larger than the garage.
+Outside code can't write `$account->balance = -400`. Every change goes through a method that checks it.
 
-## Trade-offs
+## When to use
 
-- Rules are enforced in one place, at the cost of a few more methods.
-- Data without rules doesn't need this. An object that only carries values can use `public readonly` properties.
+- The data has rules, such as "a balance can't be negative".
+- Several values must change together to stay correct.
+- You may want to change how the data is stored later.
 
-## Common mistakes
+## When not to use
 
-- **Adding a getter and setter for every property.** These are methods that only return or replace one value. A `setCars()` without checks protects no more than a public property.
-- **Checking the rule only outside.** If callers must write `if ($garage->freeSpaces() > 0)` to stay safe, one of them will forget. The object has to check too.
+- The object only carries values and has no rules. Use `public readonly` properties.
+- You would only add a plain getter and setter for every property. That adds code without protection.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Rules live in one place | More methods to write |
+| Outside code can't easily break the object | Too much for simple data |
+| You can change the inside without changing callers | Tests can't check private details directly |
 
 ## Quick recall
 
-<Recall q="A class has only private properties, each with a plain getter and setter. Is it encapsulated?">
+<Recall q="What is encapsulation?">
 
-Not really. Any code can still set any value, so the object doesn't protect its rules.
-
-</Recall>
-
-<Recall q="Why is enter() a better method than setCars()?">
-
-It describes what happens and can check the rule. `setCars()` leaves the caller to work out a correct number.
+Keeping data and the methods that work on it in one class, and blocking direct access to the data from outside.
 
 </Recall>
 
-<Recall q="What is the difference between visibility and encapsulation?">
+<Recall q="What is the difference between encapsulation and abstraction?">
 
-Visibility is a language feature that limits access. Encapsulation is the design goal: an object that keeps its own data valid.
+Encapsulation protects data so the object stays valid. Abstraction hides complexity so the object is simple to use.
+
+</Recall>
+
+<Recall q="Is a class with private properties and plain setters well encapsulated?">
+
+Not really. Any code can still set any value, because the setters check nothing.
+
+</Recall>
+
+<Recall q="When is encapsulation not worth the extra methods?">
+
+When an object only carries values and has no rules. Public readonly properties are enough.
 
 </Recall>

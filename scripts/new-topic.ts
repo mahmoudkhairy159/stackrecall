@@ -47,7 +47,7 @@ const categoryIndex = join(contentDir, category, 'index.mdx');
 if (!existsSync(categoryIndex)) {
   await create(
     `${category}/index.mdx`,
-    `---\ntitle: ${titleFrom(category)}\ndescription: TODO one sentence on what this category covers.\nicon: Folder\ntemplate: concept\n---\n`,
+    `---\ntitle: ${titleFrom(category)}\ndescription: TODO one sentence on what this category covers.\nicon: Folder\ntemplate: topic\n---\n`,
   );
 }
 

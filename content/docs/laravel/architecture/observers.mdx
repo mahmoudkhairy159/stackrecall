@@ -1,6 +1,6 @@
 ---
 title: Model observers
-description: Trim titles before Eloquent saves a course and learn which writes skip model events.
+description: A class that reacts when an Eloquent model is created, updated, deleted or restored.
 icon: Eye
 level: intermediate
 related:
@@ -9,116 +9,101 @@ related:
   - /design-patterns/behavioral/observer
 ---
 
-## In one line
+## Definition
 
-An **observer** groups methods that run at particular points in an Eloquent model's life, such as before saving or after deleting it.
+An **observer** is a class that groups the code that reacts to an Eloquent model's events, such as created, updated or deleted.
 
-## Why it matters
+**Think of it as** a motion sensor light. Nobody presses a switch. It reacts when something moves.
 
-Maya types `"  SQL Basics  "` into an editing form. A spreadsheet import can also supply a title with extra spaces. If only the form trims the value, course titles depend on how they got into the database.
+## Key points
 
-Both paths can share a small rule if both call `save()` on a `Course` model. A bulk import that writes rows directly needs a different approach.
+| Before the change | After the change |
+| --- | --- |
+| `creating` | `created` |
+| `updating` | `updated` |
+| `saving` (create or update) | `saved` |
+| `deleting` | `deleted` |
 
-## How it works
+- **Use a "before" method to change the model.** Use an "after" method to react to the change.
+- **Bulk queries skip observers.** `Post::where(...)->update(...)` doesn't load each model, so `updating` and `updated` never run.
+- **`saveQuietly()`** saves a model without running its observers.
 
-### Pick the moment
-
-| Operation | Before | After |
-| --- | --- | --- |
-| Insert | `creating` | `created` |
-| Change an existing row | `updating` | `updated` |
-| Save a model | `saving` | `saved` |
-| Delete a model | `deleting` | `deleted` |
-| Restore a soft-deleted model | `restoring` | `restored` |
-
-`saving` and `saved` cover both inserts and updates, even a save where nothing changed. Use `isDirty('title')` before saving to check for a pending change and `wasChanged('title')` just after an update to check what was written.
-
-### Choose between an observer and a listener
-
-An observer can react to a **model change** such as a course title being edited. An [event listener](/laravel/architecture/events-and-listeners) can react to a **business event** such as Lina enrolling. Editing the course description should never trigger a confirmation email.
+**Observer, event or job?** An observer reacts to a **model change**. An [event](/laravel/architecture/events-and-listeners) often announces a **business action**, such as `OrderPlaced`. A [job](/laravel/architecture/queues-and-jobs) is a **task** to run.
 
 ## Example
 
-Use `saving` so one method covers a new course and an edit. Assigning the title here lets the original write save the cleaned value.
+Every new post needs a slug, and its image should be removed when the post is deleted.
 
-```php title="app/Observers/CourseObserver.php"
-<?php
-
-namespace App\Observers;
-
-use App\Models\Course;
-
-class CourseObserver
+```php title="app/Observers/PostObserver.php"
+class PostObserver
 {
-    public function saving(Course $course): void
+    public function creating(Post $post): void
     {
-        if ($course->isDirty('title') && is_string($course->title)) {
-            $course->title = trim($course->title);
+        $post->slug ??= Str::slug($post->title);
+    }
+
+    public function deleted(Post $post): void
+    {
+        if ($post->image_path) {
+            Storage::delete($post->image_path);
         }
     }
 }
 ```
 
-Register it once in the `boot` method of a [service provider](/laravel/core/service-providers).
-
-```php title="AppServiceProvider.php"
-public function boot(): void
+```php title="app/Models/Post.php"
+#[ObservedBy(PostObserver::class)]
+class Post extends Model
 {
-    \App\Models\Course::observe(\App\Observers\CourseObserver::class);
+    // ...
 }
 ```
 
-Alternatively, put `#[ObservedBy(CourseObserver::class)]` on the model with the appropriate imports. Choose one registration method.
+`Post::create()` now fills the slug, and `$post->delete()` removes the file. The controller doesn't need to remember either step.
 
-```php title="Editing course 10"
-$course = Course::findOrFail(10);
-$course->title = '  SQL Basics  ';
-$course->save();
+## When to use
 
-echo '['.$course->refresh()->title.']';
-```
+- A small rule must run each time a model is saved, such as making a slug.
+- You need cleanup after a model is deleted.
+- One model has several event handlers and you want them in one class.
 
-```text title="Result"
-[SQL Basics]
-```
+## When not to use
 
-Now compare a direct write.
+- **For business steps**, such as charging a customer. A model can be saved for many reasons. Use a [service](/laravel/architecture/service-layer).
+- **For slow work.** An observer normally runs during the request. Dispatch a job from it.
+- **If you often use bulk updates or deletes.** The observer won't run.
+- **For a rule the database can enforce**, such as unique values.
 
-```php title="A query that skips the observer"
-Course::whereKey(10)->update(['title' => '  SQL Basics  ']);
-```
+## Pros and cons
 
-Even though this query affects **one row**, Eloquent never loads a course model to save. The spaces reach the database. If imports use bulk queries, clean their values before writing.
-
-## Common mistakes
-
-- **Calling `save()` inside `saved()`.** The second save fires the observer again. Make edits in `saving()` when possible.
-- **Confusing a completed write with a committed transaction.** An `updated` handler can run before rollback. For reactions that must wait, use a separate observer implementing `ShouldHandleEventsAfterCommit`. Keep pre-write edits immediate.
-- **Relying on an observer for every write.** Query-level updates, deletes and direct inserts skip individual model events. `saveQuietly()` also suppresses them.
-- **Treating trimming as validation.** A title made entirely of spaces becomes empty. [Validate](/laravel/core/validation) required input as well.
+| Pros | Cons |
+| --- | --- |
+| Model reactions live in one class | Hidden: `save()` does more than it shows |
+| Works from controllers, commands and jobs | Skipped by bulk queries |
+| Keeps the model class small | Saving the same model inside `saved` can cause an endless loop |
 
 ## Quick recall
 
-<Recall q="Which event lets one method clean a course title on both creation and editing?">
+<Recall q="What is an observer in Laravel?">
 
-`saving`. It runs before the write, so the changed value goes into the same SQL statement.
-
-</Recall>
-
-<Recall q="Why does an update filtered to one course ID still skip the observer?">
-
-The query updates the row directly without saving a model instance. The number of rows doesn't decide whether observers run.
+A class that groups the code that reacts to an Eloquent model's events, such as created or deleted.
 
 </Recall>
 
-<Recall q="How can you tell whether this save is about to change the title?">
+<Recall q="What is the difference between an observer and an event listener?">
 
-Call `isDirty('title')` before the save. To inspect the update immediately afterward, use `wasChanged('title')`.
+An observer reacts to changes in a model. A listener can react to any event, often a business action such as an order being placed.
 
 </Recall>
 
-<Recall q="Should every course update send Lina an enrollment confirmation?">
+<Recall q="When does an observer not run?">
 
-No. Send it in response to the specific `StudentEnrolled` event. A course can change for many unrelated reasons.
+During bulk updates and deletes made with a query, and when you use quiet methods such as `saveQuietly()`.
+
+</Recall>
+
+<Recall q="What is the main drawback of observers?">
+
+They are hidden. Someone reading `save()` can't see that other code also runs.
 
 </Recall>

@@ -1,6 +1,6 @@
 {
   "title": "Working together",
-  "description": "How objects refer to and depend on each other.",
+  "description": "How objects are connected, how they share work, and how to keep them easy to change.",
   "pages": [
     "association-aggregation-composition",
     "composition-over-inheritance",

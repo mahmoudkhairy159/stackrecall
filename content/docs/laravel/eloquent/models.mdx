@@ -1,6 +1,6 @@
 ---
 title: Eloquent models
-description: Read, create and change a course with Eloquent, and control which fields a form can fill.
+description: PHP classes that represent database tables, where each saved object is one row.
 icon: Box
 level: beginner
 related:
@@ -9,121 +9,94 @@ related:
   - /laravel/eloquent/migrations
 ---
 
-## In one line
+## Definition
 
-An **Eloquent model** is a PHP class for a database table. One saved instance represents one row.
+**Eloquent** is Laravel's ORM (object-relational mapper), a tool that lets you work with database rows as objects. An **Eloquent model** is a PHP class that represents one table.
 
-## Why it matters
+**Think of it as** a contacts app. You open a contact, change the phone number and press Save. You never touch the file where it is stored.
 
-Maya creates SQL Basics. She chooses the title, the app knows she's the instructor, and the course starts as a draft. All three values belong in the same row. Should all three come from the form?
+## Key points
 
-Only the title needs to come from Maya's input. The server can assign the instructor and initial status. A model gives you a place to say which fields can be filled together.
+- **Names follow a convention.** The `Post` model uses the `posts` table and an `id` primary key.
+- **Changing a property isn't saving.** The database changes only when you call a method such as `save()`.
+- **Mass assignment** means setting many fields from one array. `$fillable` lists the fields allowed this way.
 
-## How it works
-
-### From a class to a row
-
-By convention, `Course` uses the `courses` table. Eloquent expects a primary key called `id` and maintains `created_at` and `updated_at` when you save. A [migration](/laravel/eloquent/migrations) creates those columns.
-
-| What you want | What to call |
+| Method | What it does |
 | --- | --- |
-| Start a new, unsaved course | `new Course()` |
-| Look up course 10 or get `null` | `Course::find(10)` |
-| Require course 10 or raise an exception | `Course::findOrFail(10)` |
-| Fetch all rows matching a query | `get()` returns a [collection](/laravel/eloquent/collections) |
-
-On a normal HTTP request, an uncaught missing-model exception becomes a **404** response.
-
-### From an array to attributes
-
-**Mass assignment** means setting several attributes from an array. The model's fillable list tells Eloquent which keys it can accept this way.
-
-- `fill($data)` updates the object in memory. Call `save()` to write it.
-- `Course::create($data)` fills and saves a new course in one call.
-- `$course->update($data)` fills and saves an existing course.
-
-**Memory tip.** [Validation](/laravel/core/validation) checks the value. Fillable controls the array keys. [Authorization](/laravel/security/authorization) decides who may perform the action.
+| `find($id)` | Returns the model, or `null` |
+| `findOrFail($id)` | Returns the model, or throws an error that normally becomes a 404 page |
+| `create($data)` | Fills and saves a new row |
+| `update($data)` | Fills and saves an existing row |
+| `delete()` | Deletes the row |
 
 ## Example
 
-This course form accepts just a title. The model also treats the instructor ID as an integer when you read it.
+A blog lets a user write a post.
 
-```php title="app/Models/Course.php"
-<?php
-
-namespace App\Models;
-
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Model;
-
-#[Fillable(['title'])]
-class Course extends Model
+```php title="app/Models/Post.php"
+class Post extends Model
 {
-    protected function casts(): array
-    {
-        return ['instructor_id' => 'integer'];
-    }
+    protected $fillable = ['title', 'body'];
 }
 ```
 
-Suppose the app has already authorized Maya, user 7, to create a course.
-
-```php title="Creating a draft"
-use App\Models\Course;
-
-$data = $request->validate([
-    'title' => ['required', 'string', 'max:120'],
+```php title="Create, read, update and delete"
+$post = Post::create([
+    'title' => 'Hello Laravel',
+    'body' => 'My first post.',
 ]);
 
-$course = new Course();
-$course->fill($data);
-$course->instructor_id = $request->user()->id;
-$course->status = 'draft';
-$course->save();
+$post = Post::findOrFail($post->id);
+
+$post->update(['title' => 'Hello Eloquent']);
+
+$post->delete();
 ```
 
-Suppose the database assigns ID 10. The result is one row.
+Each call works on one row of `posts`. Only `title` and `body` can be filled from an array. If a form also sends `views`, Eloquent ignores it by default.
 
-| id | title | instructor_id | status |
-| --- | --- | --- | --- |
-| 10 | SQL Basics | 7 | draft |
+## When to use
 
-```php title="Renaming the same draft"
-$course = Course::findOrFail(10);
-$course->title = 'SQL for Beginners';
-$course->save();
-```
+- You create, read, update or delete records in normal application code.
+- You need relationships, casts, scopes or model events.
+- You want one clear place for the rules of a record.
 
-The first `save()` inserts a row. The second updates the title on row 10 and maintains its timestamp. Its instructor stays the same.
+## When not to use
 
-## Common mistakes
+- **Large reports with many totals and joins.** The query builder (`DB::table()`) is often lighter, because it doesn't create models.
+- **Changing thousands of rows.** Run one bulk update query, not a `save()` in a loop.
+- **Complex business processes.** Put them in a service or action class, so the model stays small.
 
-- **Trusting every input.** Pass validated fields to `fill()`. Direct property assignments and bulk query updates bypass the fillable list.
-- **Losing a new field silently.** Eloquent normally ignores keys outside the list shown here. Enable `Model::preventSilentlyDiscardingAttributes()` in local development to spot mistakes.
-- **Forgetting to save.** Changing a property alone changes the PHP object. Another request still sees the old value until the write succeeds.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Short, readable code | Uses more memory and time than plain rows |
+| Relationships, casts and timestamps are built in | Can hide how many queries really run |
+| `$fillable` blocks unexpected fields in mass assignment | Easy to put too much logic in one model |
 
 ## Quick recall
 
-<Recall q="Lina searches for a course that may have been removed. Which lookup lets you handle a missing row yourself?">
+<Recall q="What is an Eloquent model?">
 
-`Course::find($id)` returns `null` when there is no match. Use `findOrFail()` if a missing course should normally produce a 404.
-
-</Recall>
-
-<Recall q="The form includes an instructor ID. Who becomes the instructor in the example?">
-
-Maya. Only the title is taken from the form. The app sets the instructor ID from the signed-in user.
+A PHP class that represents a database table. Each saved object represents one row.
 
 </Recall>
 
-<Recall q="Why can the app set status when only title is fillable?">
+<Recall q="What is mass assignment, and what does $fillable do?">
 
-The fillable list applies to mass assignment. Trusted code can assign `$course->status` directly.
+Mass assignment sets many fields from one array. `$fillable` lists the fields that may be set this way, so users can't fill fields you didn't expect.
 
 </Recall>
 
-<Recall q="The title changed in a debugger but stayed the same after a refresh. What would you check?">
+<Recall q="What is the difference between find() and findOrFail()?">
 
-Check that the code saved the change successfully. Calling `fill()` alone leaves it in memory.
+`find()` returns `null` when the row is missing. `findOrFail()` throws an exception, which normally becomes a 404 response.
+
+</Recall>
+
+<Recall q="When is the query builder a better choice than a model?">
+
+For large reports or other heavy reads, when you only need plain rows and no model features.
 
 </Recall>

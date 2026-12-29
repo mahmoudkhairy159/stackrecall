@@ -1,6 +1,6 @@
 ---
 title: Updating
-description: Move to a new Angular version with ng update, which upgrades the packages and rewrites changed code.
+description: The ng update command upgrades Angular packages and changes your code to match the new version.
 icon: CircleArrowUp
 level: intermediate
 related:
@@ -9,86 +9,93 @@ related:
   - /angular/application/change-detection
 ---
 
-## In one line
+## Definition
 
-`ng update` upgrades Angular packages and runs **migrations**, scripts that edit your code to match the new version.
+**`ng update`** upgrades Angular packages and runs **migrations**, which are scripts that change your code to match the new version.
 
-## Why it matters
+**Think of it as** moving house with a moving company. They carry most things for you, but you still check that everything arrived.
 
-If you only change version numbers in `package.json`, your code still uses the old APIs, and you fix each break by hand. The migrations do much of that work for you.
+## Key points
 
-Waiting has a cost too. A major version gets 12 months of active support and 12 months of security and critical fixes. After that it gets nothing.
+What the command does:
 
-## How it works
-
-`ng update` with no arguments lists packages that have updates. Name the packages to update them. The CLI then:
-
-1. Checks that your Git working tree is clean.
-2. Checks that the versions are compatible with each other.
+1. Checks that Git has no uncommitted changes.
+2. Checks that the package versions work together.
 3. Installs the new versions.
-4. Runs the migrations and prints what changed.
+4. Runs the migrations.
 
-Move **one major version at a time**. From 20 to 22, go to 21 first, test, commit, then go to 22.
+- **Move one major version at a time.** From 20 to 22, go to 21 first, then 22.
+- **Support lasts about 24 months.** A major version gets 12 months of regular updates, then 12 months of critical and security fixes.
+- **`ng update` alone** lists the packages you can update.
+- **`--create-commits`** (`-C`) makes a commit for each migration, so it is easier to review.
 
-Options worth knowing:
-
-- `--create-commits` or `-C`: one commit per migration, which is easier to review.
-- `--migrate-only`: run the migrations again without installing anything.
-- `--force`: ignore peer dependency mismatches. This hides the problem, so use it last.
+**Remember:** update, test, commit, then the next version.
 
 ## Example
 
+Update a project from Angular 21 to 22.
+
 ```bash title="Terminal"
-# Start from a clean branch
 git switch -c update-angular
 
-# See what is available
-ng update
-
-# Update the framework and the CLI together
 ng update @angular/core@22 @angular/cli@22 --create-commits
 
-# Check the result
 ng test --watch=false
 ng build
 ```
 
-Before you start, open the Angular Update Guide. Pick your current and target versions, and it lists the steps the migrations cannot do for you.
+The separate branch keeps the update away from other work. The tests and the build help you find what still needs a manual fix.
 
-Some modernisations are optional and run separately. This one replaces the old `*ngIf` and `*ngFor` with `@if` and `@for`:
+Read the [Angular Update Guide](https://angular.dev/update-guide) first. It lists the steps for your two versions, including those you must do by hand.
 
-```bash title="Terminal"
-ng generate @angular/core:control-flow
-```
+## When to use
 
-## Common mistakes
+- A new major version is out and your main libraries support it.
+- Your version is close to the end of its support.
+- You want the latest fixes for your current version.
 
-- **Updating with `bun update` or `npm update`.** The packages change, but no migration runs.
-- **Skipping a major version.** Each migration expects code from the version just before it.
-- **Mixing the update with feature work.** When something breaks, you can't tell which change caused it. Use a separate branch.
+## When not to use
+
+- An important library doesn't support the new version yet. Wait or replace it.
+- You are in the middle of a feature or a release. Finish that first.
+- The package has no Angular migrations. Your package manager is enough.
+- **Don't use `--force` as a first step.** It ignores version conflicts but doesn't fix them.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Changes much of the old code for you | Can't fix everything, so you must test |
+| Checks for version conflicts first | Other libraries can block the update |
+| Can make one commit per migration | Old projects must go through each major version |
 
 ## Quick recall
 
-<Recall q="What does ng update do that your package manager does not?">
+<Recall q="What does ng update do?">
 
-It runs migrations that rewrite your code and configuration for the new version.
-
-</Recall>
-
-<Recall q="How do you get from Angular 20 to 22?">
-
-Update to 21, test and commit. Then update to 22.
+It upgrades Angular packages and runs migrations that change your code to match the new version.
 
 </Recall>
 
-<Recall q="Why does the CLI want a clean Git working tree first?">
+<Recall q="What is the difference between ng update and a package manager update?">
 
-So the update's changes are separate from yours. You can review them, or throw them all away.
+A package manager only installs new versions. `ng update` also runs the migrations.
+
+</Recall>
+
+<Recall q="Can you skip a major version when you update Angular?">
+
+No. Move one major version at a time, and test and commit after each one.
+
+</Recall>
+
+<Recall q="What should you do before running ng update?">
+
+Commit your work, read the Update Guide and check that your libraries support the new version.
 
 </Recall>
 
 ## Further reading
 
-- [Angular Update Guide](https://angular.dev/update-guide)
 - [`ng update` reference](https://angular.dev/cli/update)
 - [Versioning and releases](https://angular.dev/reference/releases)

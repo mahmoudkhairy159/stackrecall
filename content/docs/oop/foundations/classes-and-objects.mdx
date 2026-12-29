@@ -1,6 +1,6 @@
 ---
 title: Classes and objects
-description: A class describes a kind of thing, and each object made from it holds its own data.
+description: A class is a blueprint that defines data and behavior, and an object is one instance made from it.
 icon: Shapes
 level: beginner
 related:
@@ -9,99 +9,106 @@ related:
   - /oop/advanced/identity-and-cloning
 ---
 
-## In one line
+## Definition
 
-A class is the description of a kind of thing. An object is one actual thing built from that description.
+A **class** is a blueprint that defines the data and behavior its objects will have. An **object** is one instance of a class, with its own values.
 
-## Why it matters
+**Think of it as** a house plan and the houses built from it. One plan can produce many houses, and each house can have its own color.
 
-You can keep a library book in an array and write functions that change it. But nothing ties the two together. A typo such as `$book['copeis'] = 3` silently adds a new key, and any function can receive an array that isn't a book.
+## Key points
 
-A class puts the data and the functions that work on it in one place, under one name.
-
-## How it works
+| | Class | Object |
+| --- | --- | --- |
+| **What it is** | The blueprint | One thing made from the blueprint |
+| **How you get it** | Write it once with `class` | Create it with `new`, as often as you need |
+| **What it holds** | The list of properties and methods | Its own property values |
 
 - A **property** is a variable that belongs to an object.
 - A **method** is a function that belongs to an object.
-- `new Book()` creates an object, also called an **instance** of `Book`.
-- `->` reaches a property or method of an object: `$book->title`, `$book->lend()`.
-- Inside a method, `$this` is the object that the method was called on.
-
-`public` means that code outside the class may use the property or method. The [visibility](/oop/foundations/visibility) topic covers the other options.
+- **`$this`** is the object that the method was called on.
+- **`=` doesn't copy an object.** After `$b = $a`, both variables refer to the same object. Use `clone` to make a copy.
 
 ## Example
 
-One class, two objects. Lending a copy of one book leaves the other alone.
+One `User` class creates two separate objects.
 
-```php title="book.php"
+```php title="user.php"
 <?php
 
 declare(strict_types=1);
 
-class Book
+class User
 {
-    public string $title = '';
-    public int $copies = 0;
+    public string $name = '';
+    public int $points = 0;
 
-    public function lend(): void
+    public function addPoints(int $points): void
     {
-        $this->copies--;
-    }
-
-    public function summary(): string
-    {
-        return "{$this->title}: {$this->copies} left";
+        $this->points += $points;
     }
 }
 
-$atlas = new Book();
-$atlas->title = 'World Atlas';
-$atlas->copies = 3;
+$sara = new User();
+$sara->name = 'Sara';
 
-$novel = new Book();
-$novel->title = 'Night Train';
-$novel->copies = 5;
+$omar = new User();
+$omar->name = 'Omar';
 
-$atlas->lend();
+$sara->addPoints(10);
 
-echo $atlas->summary(), "\n";
-echo $novel->summary(), "\n";
+echo "{$sara->name}: {$sara->points}\n";
+echo "{$omar->name}: {$omar->points}\n";
 ```
 
 ```text title="Output"
-World Atlas: 2 left
-Night Train: 5 left
+Sara: 10
+Omar: 0
 ```
 
-The line `declare(strict_types=1)` makes PHP reject a value of the wrong type, such as a string where a function asks for an `int`, instead of converting it.
+Both objects have the same properties and methods. Changing one object doesn't change the other.
 
-## Trade-offs
+## When to use
 
-- A class gives data a name, fixed types and its own methods.
-- It is more code than an array. For a few values used once inside one function, an array is fine.
+- Data and the functions that work on it belong together, such as a cart and its total.
+- You need many things of the same kind, each with its own values.
+- You want fixed property names and types instead of a loose array.
 
-## Common mistakes
+## When not to use
 
-- **Writing `$book->$title`.** The property name has no dollar sign after the arrow: `$book->title`.
-- **Forgetting `$this->`.** Inside a method, `$copies` is a separate local variable, not the property.
-- **Expecting `=` to copy an object.** After `$other = $book`, both variables refer to the same object, so a change through one shows in the other.
+- You need a few values once, inside one function. An array or plain variables are enough.
+- You only need a simple calculation with no data to keep. A function is enough.
+- You need a fixed list of values, such as order statuses. Use an [enum](/oop/building-blocks/enums).
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Data and behavior stay in one place | More code than an array or a function |
+| One class can create many objects | Too many small classes are hard to follow |
+| PHP checks typed properties | A shared object can change in unexpected places |
 
 ## Quick recall
 
 <Recall q="What is the difference between a class and an object?">
 
-The class is the description: which properties and methods exist. An object is one instance of it, with its own values.
+A class is the blueprint. An object is one instance made from it, with its own values.
 
 </Recall>
 
-<Recall q="A method is called on two different objects. How does it know whose data to use?">
+<Recall q="What is the difference between a property and a method?">
 
-Through `$this`, which refers to the object that the method was called on.
+A property holds data. A method is a function that belongs to the object and can use that data.
 
 </Recall>
 
-<Recall q="You run $b = $a, where $a holds an object, and then change $b->title. What is $a->title?">
+<Recall q="What does $this mean?">
 
-The new title. Both variables refer to the same object.
+The object that the current method was called on.
+
+</Recall>
+
+<Recall q="Does assigning an object to another variable copy it?">
+
+No. Both variables refer to the same object. Use `clone` to make a copy.
 
 </Recall>

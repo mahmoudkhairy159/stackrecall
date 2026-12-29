@@ -1,6 +1,6 @@
 ---
 title: Strategy
-description: Give several ways of doing the same job a common interface so the caller can choose which one to use.
+description: A behavioral pattern that puts several ways to do the same job in separate classes, so you can swap them.
 icon: Route
 level: beginner
 related:
@@ -9,205 +9,133 @@ related:
   - /design-patterns/structural/decorator
 ---
 
-## Intent
+## Definition
 
-Strategy is a behavioral pattern that makes **different ways of doing one job interchangeable**.
+**Strategy** is a behavioral pattern that puts several ways to do the same job in separate classes with a shared interface, so you can swap one for another.
 
-At a cinema, a ticket can use the normal, student or happy hour pricing rule. Each rule takes the full price and returns the amount to charge.
+**Think of it as** choosing how to get to the airport. A bus, a taxi and a bike all get you there. You pick the one that fits your time and money.
 
-## Problem
+## Key points
 
-The cinema starts with one fixed price. Each new discount adds a branch to `price()`.
-
-```php
-public function price(string $type): int
-{
-    if ($type === 'student') {
-        return $this->fullPrice - 3;
-    }
-    if ($type === 'happy hour') {
-        return intdiv($this->fullPrice, 2);
-    }
-    return $this->fullPrice;
-}
-```
-
-Next month the cinema wants a price for children, and another one for groups.
-
-Every new price means editing the same method, and one mistake can break the other prices.
-
-## Solution
-
-Each price calculation is an **algorithm**, a set of steps for getting a result. Put each algorithm in a separate object called a **strategy** and give the ticket the one it needs.
-
-```php
-$ticket = new Ticket(12, new StudentPrice());
-```
-
-- The checkout chooses the rule. It might check whether the customer has a student card.
-- The ticket calls `calculate(12)` through the `PriceRule` interface.
-- `StudentPrice` subtracts 3 and returns 9. The ticket never needs to know how the discount works.
-
-The checkout chooses **which rule** applies. The strategy knows **how to calculate** the price.
-
-## Real-world analogy
-
-You have one screwdriver handle and a box of tips. You look at the screw and put the right tip on the handle. The handle works the same way with every tip.
-
-The handle is `Ticket`, each tip is a price rule, and you are the code that chooses.
-
-**To remember it:** same handle, different tip, and you choose the tip.
-
-## Structure
+- **The context** is the object that needs the job done. It holds a strategy and calls it.
+- **The strategies share one interface**, so the context doesn't care which one it gets.
+- **The caller or the configuration usually makes the choice**, not the strategy itself.
 
 ```mermaid
 classDiagram
-  class Ticket {
-    -PriceRule rule
-    +price() int
-  }
-  class PriceRule {
+  class ShippingMethod {
     <<interface>>
-    +calculate(fullPrice) int
+    +cost(subtotal) int
   }
-  Ticket o--> PriceRule : uses
-  PriceRule <|.. NormalPrice
-  PriceRule <|.. StudentPrice
-  PriceRule <|.. HappyHourPrice
+  Checkout --> ShippingMethod : uses
+  ShippingMethod <|.. StandardShipping
+  ShippingMethod <|.. ExpressShipping
 ```
 
-| Name in books | Here | What it does |
-|---|---|---|
-| Client | Checkout code | Chooses a rule and passes it to the ticket |
-| Context | `Ticket` | Hands the calculation to the chosen rule |
-| Strategy | `PriceRule` | Defines the input and result every rule must support |
-| Concrete strategies | `NormalPrice`, `StudentPrice`, `HappyHourPrice` | Each calculates the price in one way |
+In Laravel: password hashing works this way. The bcrypt and Argon2 hashers share the `Hasher` contract, and your configuration picks one.
 
-## PHP example
+**Remember:** same job, different ways.
 
-```php title="strategy.php"
+## Example
+
+A checkout adds the shipping cost. The customer picks the shipping method.
+
+```php title="checkout.php"
 <?php
 
 declare(strict_types=1);
 
-interface PriceRule
+interface ShippingMethod
 {
-    public function calculate(int $fullPrice): int;
+    public function cost(int $subtotal): int;
 }
 
-final class NormalPrice implements PriceRule
+final class StandardShipping implements ShippingMethod
 {
-    public function calculate(int $fullPrice): int
+    public function cost(int $subtotal): int
     {
-        return $fullPrice;
+        return $subtotal >= 50 ? 0 : 5; // Free from 50
     }
 }
 
-final class StudentPrice implements PriceRule
+final class ExpressShipping implements ShippingMethod
 {
-    public function calculate(int $fullPrice): int
+    public function cost(int $subtotal): int
     {
-        return $fullPrice - 3;
+        return 15;
     }
 }
 
-final class HappyHourPrice implements PriceRule
+final class Checkout
 {
-    public function calculate(int $fullPrice): int
+    public function __construct(private ShippingMethod $shipping) {}
+
+    public function total(int $subtotal): int
     {
-        return intdiv($fullPrice, 2);
+        return $subtotal + $this->shipping->cost($subtotal);
     }
 }
 
-final class Ticket
-{
-    public function __construct(
-        private int $fullPrice,
-        private PriceRule $rule,
-    ) {}
+$standard = new Checkout(new StandardShipping());
+$express = new Checkout(new ExpressShipping());
 
-    public function price(): int
-    {
-        return $this->rule->calculate($this->fullPrice);
-    }
-}
-
-$normal = new Ticket(12, new NormalPrice());
-$student = new Ticket(12, new StudentPrice());
-$happyHour = new Ticket(12, new HappyHourPrice());
-
-echo "Normal: {$normal->price()}\n";
-echo "Student: {$student->price()}\n";
-echo "Happy hour: {$happyHour->price()}\n";
+echo 'Standard: ', $standard->total(60), "\n";
+echo 'Express: ', $express->total(60), "\n";
 ```
 
 ```text title="Output"
-Normal: 12
-Student: 9
-Happy hour: 6
+Standard: 60
+Express: 75
 ```
 
-Here each ticket gets its rule in the constructor. If a customer can show a student card after you create the ticket, you could add a `setRule(PriceRule $rule)` method to switch rules on that same ticket.
+`Checkout` is the same in both cases. To add store pickup, write one new class and leave `Checkout` alone.
 
 ## When to use
 
-- Several ways of doing a job can share the same interface.
-- You need to choose one while the program runs.
-- You have a growing `if` or `match`, or nearly identical ticket classes that differ only in how they calculate a price.
+- You have several ways to do one job, such as payment, shipping or sorting.
+- The choice is made while the program runs.
+- A long `if` or `match` chooses between ways to do the same thing.
 
-For two short rules that rarely change, a plain `if` may be enough. In PHP, a caller can also pass a small calculation as a function when a separate class would add little.
+## When not to use
 
-## How to implement
-
-1. Find the part that changes, such as the price calculation.
-2. Write an interface with one method for it.
-3. Move each way of doing it into its own class.
-4. Have the main class accept the interface and call its method with the data it needs.
-5. Choose the strategy in the calling code and pass it in.
+- There is only one way, and no real sign of a second.
+- The choices are tiny and rarely change. A `match` or a closure is shorter.
+- The behavior depends on the object's current status. State fits better.
 
 ## Pros and cons
 
 | Pros | Cons |
-|---|---|
-| A new price rule leaves `Ticket` unchanged | Each rule adds a class in this version |
-| You can test each rule alone | The checkout must know which rule applies |
-
-## Related patterns
-
-| Pattern | How it differs |
-|---|---|
-| **Strategy** | A caller chooses **how to do one job**, such as pricing a ticket |
-| [State](/design-patterns/behavioral/state) | The object's current state decides how it responds to an action |
-| [Template Method](/design-patterns/behavioral/template-method) | A parent class fixes the sequence and its children fill in steps |
-| [Decorator](/design-patterns/structural/decorator) | Wraps an object to add extra work around its existing behavior |
-| [Command](/design-patterns/behavioral/command) | Packages a particular request, such as booking a seat, so you can run it later |
+| --- | --- |
+| Add a new way without changing the context | More classes and one more interface |
+| Each way can be tested alone | Someone must know the options and pick one |
+| Can be swapped while the program runs | All strategies must fit the same interface |
 
 ## Quick recall
 
-<Recall q="What does Strategy do, in one sentence?">
+<Recall q="What is the Strategy pattern?">
 
-It lets the caller swap algorithms without changing the object that uses them.
-
-</Recall>
-
-<Recall q="A student arrives during happy hour. Who decides which discount applies?">
-
-The checkout applies the cinema's policy and passes the chosen rule to `Ticket`. Each strategy only calculates its own price.
+A behavioral pattern that puts several ways to do the same job in separate classes with a shared interface, so you can swap them.
 
 </Recall>
 
-<Recall q="What do you change to add a price for children?">
+<Recall q="What is the difference between Strategy and State?">
 
-Add a class that implements `PriceRule` and let the checkout choose it for children. `Ticket` and the other rules stay the same.
+A strategy is usually chosen from outside, and strategies don't know each other. A state changes as the object moves through its life, and one state can lead to the next.
 
 </Recall>
 
-<Recall q="How does Strategy differ from State?">
+<Recall q="When should you use Strategy?">
 
-With Strategy, the caller chooses how to do a job. With State, a change in the object can change what the next action does.
+When one job can be done in several ways and you need to choose between them while the program runs.
+
+</Recall>
+
+<Recall q="What is the main drawback of Strategy?">
+
+Extra classes and an interface, which is too much for small choices that rarely change.
 
 </Recall>
 
 ## Further reading
 
-A route planner keeps the start and destination while you switch from driving to walking. Each choice supplies a different way to find the route. [Refactoring.Guru’s Strategy example](https://refactoring.guru/design-patterns/strategy)
+- [Strategy on Refactoring.Guru](https://refactoring.guru/design-patterns/strategy)

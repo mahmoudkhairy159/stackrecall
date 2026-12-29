@@ -1,6 +1,6 @@
 ---
 title: Testing
-description: Test a course title change from the request to the saved row, including what must stay unchanged after a refusal.
+description: Code that runs your application and checks automatically that it does what you expect.
 icon: FlaskConical
 level: intermediate
 related:
@@ -9,137 +9,110 @@ related:
   - /laravel/core/facades
 ---
 
-## In one line
+## Definition
 
-A **feature test** runs a request through your Laravel application and checks both the response and the effects of that request.
+**Automated testing** means writing code that runs your application and checks that the result is what you expect.
 
-## Why it matters
+**Think of it as** checking a new car. A unit test checks one part, such as the brakes. A feature test takes the whole car for a drive.
 
-Lina tries to rename SQL Basics. The app replies **403 Forbidden**. Is that enough to prove the title stayed the same?
+## Key points
 
-A controller could save the new title before checking permission. The error response would look right, yet everyone would see the wrong title. Check both the response and the stored row.
-
-## How it works
-
-### Choose the smallest test that covers the rule
-
-| Question | Test |
-| --- | --- |
-| Does a function convert 90 minutes to 1 hour 30 minutes? | Unit test for the calculation |
-| Can only the instructor change a course title? | Feature test through the route and database |
-
-A typical unit test in `tests/Unit` exercises PHP code on its own. A feature test in `tests/Feature` starts the application. Methods such as `getJson()` and `patchJson()` simulate HTTP requests without a separate web server.
-
-### Plan the cases before writing code
-
-The [course update route](/laravel/security/authorization) handles `PATCH /courses/{course}`. Each test should make one request.
-
-| Who sends what? | JSON response | Stored title |
+| | Unit test | Feature test |
 | --- | --- | --- |
-| Guest, valid title | 401 | Unchanged |
-| Lina, valid title | 403 | Unchanged |
-| Maya, empty title | 422 | Unchanged |
-| Maya, valid title | 200 | New title |
+| **Checks** | One small piece of code | Several parts working together |
+| **Example** | A method that calculates a discount | A request that creates a post |
+| **Starts Laravel?** | Not by default | Yes |
+| **Speed** | Very fast | Usually slower |
 
-Use **Arrange, Act, Assert**. Set up the course and user. Make the request. Check the visible answer and what happened to the data.
+- **Arrange, Act, Assert** is the usual order: prepare the data, run the action, check the result.
+- **Factories** create test records. `RefreshDatabase` keeps data from one test out of the next.
+- **Fakes** such as `Mail::fake()` stop real emails and let you check what would be sent.
+
+**Remember:** test the success **and** the failure.
 
 ## Example
 
-Use a dedicated test database. Check the connection configured in `phpunit.xml` or `.env.testing` before using `RefreshDatabase`. That trait can run migrations and uses transactions to isolate tests when possible.
-
-The user factory creates separate accounts. Each test starts with a course belonging to Maya. We use the generated IDs so the tests can run in any order.
-
-```php title="tests/Feature/UpdateCourseTest.php"
-<?php
-
-namespace Tests\Feature;
-
-use App\Models\Course;
-use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
-
-class UpdateCourseTest extends TestCase
+```php title="Unit test"
+class CartTest extends TestCase
 {
-    use RefreshDatabase;
-
-    private User $maya;
-    private Course $course;
-
-    protected function setUp(): void
+    public function test_discount_is_applied(): void
     {
-        parent::setUp();
+        $cart = new Cart(total: 100);
 
-        $this->maya = User::factory()->create(['name' => 'Maya']);
-        $this->course = new Course();
-        $this->course->title = 'SQL Basics';
-        $this->course->instructor_id = $this->maya->id;
-        $this->course->status = 'published';
-        $this->course->save();
-    }
-
-    public function test_another_user_cannot_rename_the_course(): void
-    {
-        $lina = User::factory()->create(['name' => 'Lina']);
-
-        $this->actingAs($lina)
-            ->patchJson("/courses/{$this->course->id}", ['title' => 'New title'])
-            ->assertForbidden();
-
-        $this->assertDatabaseHas('courses', [
-            'id' => $this->course->id,
-            'title' => 'SQL Basics',
-        ]);
-    }
-
-    public function test_the_instructor_can_rename_the_course(): void
-    {
-        $this->actingAs($this->maya)
-            ->patchJson("/courses/{$this->course->id}", ['title' => 'SQL Foundations'])
-            ->assertOk()
-            ->assertJsonPath('title', 'SQL Foundations');
-
-        $this->assertDatabaseHas('courses', [
-            'id' => $this->course->id,
-            'title' => 'SQL Foundations',
-        ]);
+        $this->assertSame(90, $cart->totalAfterDiscount(percent: 10));
     }
 }
 ```
 
-Run `php artisan test --filter=UpdateCourseTest`. The two tests should pass together and individually. If the policy refuses everyone, Lina's test still passes but Maya's fails.
+```php title="Feature test"
+class CreatePostTest extends TestCase
+{
+    use RefreshDatabase;
 
-To cover the other two cases, leave out `actingAs()` for the guest and use `assertUnauthorized()`. Send a blank title as Maya and use `assertUnprocessable()->assertInvalid(['title'])`. In both tests check that SQL Basics remains.
+    public function test_user_can_create_a_post(): void
+    {
+        $user = User::factory()->create();              // Arrange
 
-## Common mistakes
+        $response = $this->actingAs($user)              // Act
+            ->postJson('/posts', ['title' => 'Hello']);
 
-- **Using a shared database.** Point tests at a disposable database and clear stale local configuration with `php artisan config:clear` before running them.
-- **Asserting only the title.** Another row might have that same title. Include the course ID in the assertion.
-- **Testing the wrong thing.** `actingAs()` supplies an identity. Test the actual [login](/laravel/security/authentication) separately if that's the behavior you're changing.
-- **Sending real emails during tests.** Use `Mail::fake()`, `Queue::fake()` or `Http::fake()` for effects outside the behavior you're testing.
+        $response->assertCreated();                     // Assert
+        $this->assertDatabaseHas('posts', ['title' => 'Hello']);
+    }
+
+    public function test_guest_cannot_create_a_post(): void
+    {
+        $this->postJson('/posts', ['title' => 'Hello'])
+            ->assertUnauthorized();
+    }
+}
+```
+
+The unit test checks one calculation. The feature test checks the route, the login rule and the database together. Run both with `php artisan test`.
+
+## When to use
+
+- **Unit test:** for calculations and rules with many cases.
+- **Feature test:** for routes, permissions, validation and saved data. This is a good first choice in Laravel.
+- **After a bug:** write a test that fails, then fix the code.
+
+## When not to use
+
+- **To test Laravel itself.** The framework already has its own tests.
+- **On a real database.** `RefreshDatabase` can delete its tables. Use a separate test database.
+- **For a quick experiment** that you will throw away.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Unit test** | Fast, and a failure points to a small piece of code | Doesn't prove that the parts work together |
+| **Feature test** | Checks a whole request, close to real use | Slower, and a failure can have many causes |
+
+All tests take time to write and must be updated when the expected behavior changes.
 
 ## Quick recall
 
-<Recall q="Why would the student test alone pass if the policy always returned false?">
+<Recall q="What is an automated test?">
 
-Lina should be refused anyway. Maya's success test proves the route still lets the instructor make a change.
-
-</Recall>
-
-<Recall q="Which assertion catches a controller that saves a change before returning 403?">
-
-`assertDatabaseHas()` with the course ID and original title. The response assertion alone would pass.
+Code that runs your application and checks that the result is what you expect.
 
 </Recall>
 
-<Recall q="How would you test whether the route requires sign-in?">
+<Recall q="What is the difference between a unit test and a feature test?">
 
-Send the JSON request without `actingAs()`, expect a 401 response and verify the title is unchanged.
+A unit test checks one small piece of code. A feature test checks several parts together, such as a full HTTP request.
 
 </Recall>
 
-<Recall q="A blank title should produce 422. Which user should submit it?">
+<Recall q="What does Arrange, Act, Assert mean?">
 
-Maya. She can pass the permission check and reach validation. Lina would be refused earlier.
+Prepare the data, run the action, then check the result.
+
+</Recall>
+
+<Recall q="Why use a fake such as Mail::fake() in a test?">
+
+It stops real emails from being sent and lets you check which ones would be sent.
 
 </Recall>

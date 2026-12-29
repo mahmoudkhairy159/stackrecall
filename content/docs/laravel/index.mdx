@@ -1,37 +1,54 @@
 ---
 title: Laravel
-description: Follow a course enrollment from the first HTTP request to the database, the confirmation email and the tests.
+description: Simple definitions, short examples, and when to use each part of Laravel.
 icon: Flame
-template: guide
-furtherReading: false
+template: topic
 ---
 
-### Follow one enrollment
+**Laravel** is a PHP framework for building web applications. It gives you ready-made tools for routing, databases, security, queues and testing.
 
-Lina wants to join SQL Basics. Maya teaches the course. Pick a question to follow one part of their story through a Laravel 13 application.
+### Every topic in one line
 
-<Recall q="Lina opens a course page. What runs before the controller?">
+**Core concepts: how Laravel works**
 
-Follow the [request lifecycle](/laravel/core/request-lifecycle) to see how [routing](/laravel/core/routing) selects an action and [middleware](/laravel/core/middleware) decides whether the request can continue.
+| Topic | What it is |
+| --- | --- |
+| [Request lifecycle](/laravel/core/request-lifecycle) | The path of a request from the browser to the response |
+| [Service container](/laravel/core/service-container) | The tool that creates classes and gives them what they need |
+| [Service providers](/laravel/core/service-providers) | Where you register and set up services when the app starts |
+| [Facades](/laravel/core/facades) | A short, static-looking way to call a service |
+| [Routing](/laravel/core/routing) | Connecting a URL to the code that handles it |
+| [Middleware](/laravel/core/middleware) | A check or step that runs before or after a request is handled |
+| [Validation](/laravel/core/validation) | Checking input before you use it |
 
-</Recall>
+**Eloquent and data: how to work with the database**
 
-<Recall q="How does the app know Maya teaches the course and Lina takes it?">
+| Topic | What it is |
+| --- | --- |
+| [Eloquent models](/laravel/eloquent/models) | A class that represents a database table |
+| [Eloquent relationships](/laravel/eloquent/relationships) | Methods that connect one model to another |
+| [Scopes and casts](/laravel/eloquent/scopes-and-casts) | Reusable query filters, and automatic type conversion |
+| [Collections](/laravel/eloquent/collections) | A list with helpful methods such as `map` and `filter` |
+| [Migrations](/laravel/eloquent/migrations) | Database changes written as code |
+| [API resources](/laravel/eloquent/api-resources) | A class that turns a model into the JSON you want |
 
-Both are users. The course stores Maya's instructor ID. Lina's enrollment links her user ID to the course in a separate table. See [relationships](/laravel/eloquent/relationships) for the model methods and [migrations](/laravel/eloquent/migrations) for the database rules.
+**Application structure: where to put your code**
 
-</Recall>
+| Topic | What it is |
+| --- | --- |
+| [Service layer](/laravel/architecture/service-layer) | Classes that hold business rules outside controllers |
+| [Repositories](/laravel/architecture/repositories) | Classes that hide how data is loaded and saved |
+| [Events and listeners](/laravel/architecture/events-and-listeners) | Announcing that something happened, so other code can react |
+| [Model observers](/laravel/architecture/observers) | One class that reacts when a model is created, updated or deleted |
+| [Queues and jobs](/laravel/architecture/queues-and-jobs) | Running slow work in the background |
+| [Task scheduling](/laravel/architecture/task-scheduling) | Running tasks at set times |
 
-<Recall q="Why can Lina get a seat even if the mail server is down?">
+**Security and testing: how to keep it safe**
 
-The [enrollment service](/laravel/architecture/service-layer) saves the seat and the enrollment together. Once they commit, a [listener](/laravel/architecture/events-and-listeners) can put the email on a [queue](/laravel/architecture/queues-and-jobs) for a worker to send.
+| Topic | What it is |
+| --- | --- |
+| [Authentication](/laravel/security/authentication) | Checking who the user is |
+| [Authorization](/laravel/security/authorization) | Checking what the user is allowed to do |
+| [Testing](/laravel/security/testing) | Code that checks your application still works |
 
-</Recall>
-
-<Recall q="How can Maya rename the course while Lina can only read it?">
-
-[Authentication](/laravel/security/authentication) identifies each user. An [authorization policy](/laravel/security/authorization) checks who teaches the course. The [feature tests](/laravel/security/testing) check both the successful edit and the denied request.
-
-</Recall>
-
-If the catalog is slow, start with [Laravel performance](/laravel-performance).
+Is your app slow? See [Laravel performance](/laravel-performance).

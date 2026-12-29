@@ -1,6 +1,6 @@
 ---
 title: Authentication
-description: Follow a browser login from password to session, then compare sessions with Sanctum tokens and signed JWTs.
+description: The process of checking who a user is, usually with a password, a session or a token.
 icon: KeyRound
 level: intermediate
 related:
@@ -9,49 +9,34 @@ related:
   - /laravel/core/validation
 ---
 
-## In one line
+## Definition
 
-**Authentication** answers "Who is making this request?" Laravel can recognize the user from a session cookie or an API token.
+**Authentication** is the process of checking who a user is. It answers the question "Who are you?"
 
-## Why it matters
+**Think of it as** showing your passport at the airport. It proves who you are. Your boarding pass, which says which plane you may enter, is authorization.
 
-Lina signs in once, then opens three lessons. Each click sends a new HTTP request. How does the third lesson know it's still Lina without asking for her password again?
+## Key points
 
-Her browser sends a session cookie with the request. Laravel uses the session to identify Lina. [Authorization](/laravel/security/authorization) then checks whether she can open that lesson.
-
-## How it works
-
-### Follow a browser login
-
-1. Lina submits her email and password over HTTPS. The login form includes a CSRF token.
-2. `Auth::attempt()` asks the configured user **provider** to find the account and check the password against the stored hash.
-3. On success, the session **guard** signs her in. Regenerate the session ID when the login succeeds.
-4. On the next request, the guard uses the session to identify Lina. The `auth` [middleware](/laravel/core/middleware) requires a signed-in user, and `$request->user()` returns that user.
-
-**Memory tip.** The guard decides how to recognize the request. The provider retrieves the account.
-
-### Match the login method to the client
-
-| Client | Usual choice | What travels with each request |
+| | Authentication | [Authorization](/laravel/security/authorization) |
 | --- | --- | --- |
-| Laravel web pages | Session | Browser cookie |
-| Your own single-page app on the same parent domain | Sanctum in session mode | Browser cookie |
-| A mobile app or script | Sanctum API token | Bearer token |
+| **Question** | Who are you? | What may you do? |
+| **Order** | Usually first | Usually second |
+| **HTTP error** | 401 | 403 |
 
-For your own single-page app, configure Sanctum's stateful domains and `statefulApi()`, allow credentialed requests and initialize CSRF protection at `/sanctum/csrf-cookie` before login. Protect the API routes with `auth:sanctum`.
+Laravel can remember the user in two common ways.
 
-A **JWT** is a token format. A signed JWT can suit several services that verify tokens from a shared issuer. Use an established integration that validates the signature, issuer, audience and expiration. If each service checks tokens independently, immediate revocation needs extra coordination.
+| Way | How it works | Best for |
+| --- | --- | --- |
+| **Session** | The browser sends a cookie, and the server remembers the login | Websites |
+| **API token** | The client sends a token with each request | Mobile apps and scripts |
+
+- **Sanctum** is Laravel's simple package for API tokens. It also supports cookie login for your own single-page app.
+- **Passwords are hashed**, which means they are stored in a form that can't be turned back into the password.
 
 ## Example
 
-Lina uses the school website. Assume there is a sign-in form at the named `login` route. In a Blade form, include `@csrf` on each POST.
-
 ```php title="routes/web.php"
-<?php
-
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Route;
+Route::view('/login', 'auth.login')->name('login');
 
 Route::post('/login', function (Request $request) {
     $credentials = $request->validate([
@@ -60,67 +45,63 @@ Route::post('/login', function (Request $request) {
     ]);
 
     if (! Auth::attempt($credentials)) {
-        return back()->withErrors(['email' => 'Invalid login details.'])
-            ->onlyInput('email');
+        return back()->withErrors(['email' => 'Wrong email or password.']);
     }
 
     $request->session()->regenerate();
 
-    return redirect()->intended('/my-courses');
-})->middleware(['guest', 'throttle:5,1']);
+    return redirect()->intended('/dashboard');
+})->middleware('throttle:5,1');
 
-Route::post('/logout', function (Request $request) {
-    Auth::logout();
-    $request->session()->invalidate();
-    $request->session()->regenerateToken();
-
-    return redirect('/login');
-})->middleware('auth');
+Route::get('/dashboard', DashboardController::class)->middleware('auth');
 ```
 
-If Lina originally requested a protected lesson, `intended()` takes her back there. Otherwise she goes to [her courses](/laravel/core/request-lifecycle) at `/my-courses`. Logout ends that browser session and renews the CSRF token.
+- `Auth::attempt()` finds the user, checks the password and logs the user in.
+- `regenerate()` creates a new session ID after login.
+- `throttle:5,1` allows five requests a minute, which slows down password guessing.
+- The `auth` middleware sends guests to the route named `login`.
 
-### What changes on Lina's phone?
+## When to use
 
-For a native app, install Sanctum with `php artisan install:api` and add `HasApiTokens` to `User`. After verifying Lina's credentials, issue a separate token for the phone.
+- **Any login:** pages or data belong to a specific user.
+- **Session:** people use your app in a browser.
+- **Token:** the client is a mobile app or a script.
 
-```php title="Issuing a seven-day token to a verified user"
-$token = $user->createToken('Lina phone', ['courses:read'], now()->addDays(7));
+## When not to use
 
-return ['token' => $token->plainTextToken];
-```
+- **Public pages.** Don't ask for a login to read a blog.
+- **Your own login system from zero.** A Laravel starter kit already includes registration and password resets.
+- **Tokens for your own website.** Sessions are simpler, and by default JavaScript can't read the session cookie.
 
-The app stores the token securely and sends it as a bearer token over HTTPS. Sanctum keeps a hash of it. To revoke one device, delete that token through the user's `tokens()` relationship. Her browser session can stay active.
+## Pros and cons
 
-## Common mistakes
-
-- **Forgetting login limits.** The example limits attempts and gives the same error for an unknown email and a wrong password.
-- **Assuming token expiry.** Sanctum personal access tokens have no default expiry. Set a lifetime deliberately.
-- **Confusing a token with permission.** Check the required token ability and the user's permission for the specific course.
-- **Expecting every guest to see the same result.** A protected web page normally redirects to login. A request that expects JSON normally receives 401.
+| | Pros | Cons |
+| --- | --- | --- |
+| **Session** | Built in, and the browser handles the cookie | Needs CSRF protection, because browsers send cookies automatically |
+| **API token** | Works without a browser | Works for anyone who steals it, until it expires or is deleted |
 
 ## Quick recall
 
-<Recall q="Why can Lina open a second lesson without submitting her password again?">
+<Recall q="What is authentication?">
 
-Her browser sends the session cookie. Laravel uses the session to recognize her account.
-
-</Recall>
-
-<Recall q="Lina replaces her phone. How can you revoke just that device?">
-
-Delete its personal access token from Lina's tokens. Her other tokens and browser sessions are independent.
+Checking who a user is, for example with an email and password.
 
 </Recall>
 
-<Recall q="Does Sanctum always require a bearer token?">
+<Recall q="What is the difference between authentication and authorization?">
 
-No. Your own properly configured single-page app can authenticate through Laravel's session cookie.
+Authentication asks who you are. Authorization asks what you are allowed to do.
 
 </Recall>
 
-<Recall q="Lina is signed in. What decides whether she can rename SQL Basics?">
+<Recall q="When do you use a session, and when a token?">
 
-An authorization rule, such as the course policy. Authentication establishes her identity.
+Use a session for websites in a browser. Use a token for mobile apps and scripts.
+
+</Recall>
+
+<Recall q="Why regenerate the session ID after login?">
+
+To prevent session fixation, an attack that makes a user log in with a session ID the attacker already knows.
 
 </Recall>

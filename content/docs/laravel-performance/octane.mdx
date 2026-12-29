@@ -1,6 +1,6 @@
 ---
 title: Laravel Octane
-description: Estimate what reusing a Laravel worker can save and keep one student's data out of the next request.
+description: Laravel Octane keeps the app in memory, so it doesn't start again for every request.
 icon: Zap
 level: advanced
 related:
@@ -9,118 +9,102 @@ related:
   - /laravel-performance/deployment-caches
 ---
 
-## In one line
+## Definition
 
-**Octane** boots Laravel once per worker and lets that worker serve many HTTP requests from the same running application.
+**Laravel Octane** is a package that starts your app once, keeps it in memory and uses it for many requests. It runs on servers such as FrankenPHP, RoadRunner or Swoole.
 
-## Why it matters
+**Think of it as** a taxi that keeps its engine running between passengers. The danger is a bag that the last passenger left behind.
 
-Lina opens her dashboard. Omar opens his a moment later. If the same worker handles both requests, it can reuse the booted framework. It must still find the correct student for each request.
+## Key points
 
-Two questions decide whether the change is worthwhile. **How much time does startup take?** And **which values could survive into another request?**
-
-## How it works
-
-### Compare the lifetimes
-
-| What happens | Typical PHP-FPM app | Octane |
+| | PHP-FPM | Octane |
 | --- | --- | --- |
-| Laravel boots | On each request | Once per worker |
-| Providers register and boot | For each application startup | When the worker starts |
-| A static array in application code | Resets on the next request | Can grow across requests |
+| **Laravel starts** | On every request | Once per worker |
+| **Static properties** | Reset after every request | Stay between requests |
+| **New code after a release** | Used by new requests | Needs `php artisan octane:reload` |
 
-PHP-FPM can reuse its PHP processes. The difference here is how long the **booted Laravel application** lives. Octane runs on an application server such as FrankenPHP, RoadRunner, Swoole or Open Swoole.
-
-### Check what dominates the response time
-
-Suppose two endpoints both spend 15 ms starting Laravel.
-
-| Endpoint | Total | Startup share |
-| --- | --- | --- |
-| Small course list | 30 ms | 50% |
-| Dashboard with a slow query | 300 ms | 5% |
-
-Even eliminating all 15 ms would leave the dashboard at 285 ms. Investigate its [query time](/laravel-performance/finding-slow-code) first. These numbers illustrate the calculation. Compare the same requests under similar load before and after enabling Octane.
+- **Octane mainly saves startup time.** Slow queries stay slow.
+- **State can leak.** A static property, or a singleton created at startup, can keep one user's data for the next user.
+- **Use `scoped()`** when an object should live for one request only.
+- **Workers restart after 500 requests by default**, which limits memory leaks.
 
 ## Example
 
-Several classes in one request need the current student's ID. For a single method, pass the ID directly. For shared request data, ask the [container](/laravel/core/service-container) for a **scoped** object.
+This class saves the user's theme in a static property. With Octane, the next user can get it too.
 
-```php title="app/Support/CurrentStudent.php"
-<?php
-
-namespace App\Support;
-
-use Illuminate\Container\Attributes\Scoped;
-
-#[Scoped]
-class CurrentStudent
+```php title="Bad: stays in memory"
+class UserTheme
 {
-    public ?int $id = null;
-}
-```
+    private static ?string $name = null;
 
-Run this middleware after authentication on student routes. Resolve the scoped object inside `handle()` for the current request.
-
-```php title="app/Http/Middleware/IdentifyStudent.php"
-<?php
-
-namespace App\Http\Middleware;
-
-use App\Support\CurrentStudent;
-use Closure;
-use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
-
-class IdentifyStudent
-{
-    public function handle(Request $request, Closure $next): Response
+    public static function name(): string
     {
-        app(CurrentStudent::class)->id = $request->user()->id;
-
-        return $next($request);
+        return self::$name ??= auth()->user()->theme;
     }
 }
 ```
 
-A controller can now type-hint `CurrentStudent` to get the same object. Observe what happens when the same worker serves two requests.
+```php title="Good: normal property"
+class UserTheme
+{
+    private ?string $name = null;
 
-| Request | Before middleware | After middleware |
-| --- | --- | --- |
-| Lina opens her dashboard | `null` | 1 |
-| Omar opens his dashboard | `null` | 2 |
+    public function name(): string
+    {
+        return $this->name ??= auth()->user()->theme;
+    }
+}
+```
 
-The important value is the **second** `null`. Even before Omar's ID is assigned, the new object has no memory of Lina. Laravel also clears scoped instances between [queue jobs](/laravel/architecture/queues-and-jobs).
+```php title="AppServiceProvider"
+// Inside register()
+$this->app->scoped(UserTheme::class);
+```
 
-## Common mistakes
+When you inject `UserTheme`, `scoped()` gives the whole request one object. The next request gets a new one, so no theme moves to another user.
 
-- **Capturing the request during startup.** A singleton built at boot can retain the first request it received. Pass current values into a method or resolve them within the request.
-- **Storing a scoped object in a long-lived singleton.** The singleton keeps a reference to the old instance even after the container starts a new scope.
-- **Appending to a static array on every visit.** Memory grows with traffic. Workers normally restart after 500 requests, but recycling only limits the damage. Remove the accumulating state.
-- **Deploying without reloading.** Use `php artisan octane:reload` after deployment so workers load the new application code.
+## When to use
+
+- The app has a lot of traffic, and starting Laravel is a large part of each request.
+- Queries and outside calls are already fast.
+- You can test the app for leaking state.
+
+## When not to use
+
+- Slow queries or API calls take most of the time. Fix those first.
+- The app or its packages keep user data in static properties.
+- You can't run a long-lived server, as on most shared hosting.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| No Laravel startup on each request | Data can leak between requests |
+| One server can often handle more requests | Memory can grow over time |
+| Routes and controllers usually stay the same | You must reload workers after each release |
 
 ## Quick recall
 
-<Recall q="If startup takes 15 ms of a 300 ms request, what share is startup?">
+<Recall q="What is Laravel Octane?">
 
-5%. Most of the time is spent elsewhere, so find that work before changing servers.
-
-</Recall>
-
-<Recall q="Why is the student ID null at the start of Omar's request?">
-
-The scoped binding gives each request a fresh instance, even when the same worker handled Lina's request.
+A package that starts the app once, keeps it in memory and uses it for many requests.
 
 </Recall>
 
-<Recall q="Where should you put a student ID that only one method needs?">
+<Recall q="How does Octane differ from PHP-FPM?">
 
-Pass it as an argument. That makes the dependency clear and avoids carrying extra state.
+With PHP-FPM, Laravel starts on every request. With Octane, it starts once per worker and stays in memory.
 
 </Recall>
 
-<Recall q="The new code is on disk but Octane still returns the old result. What do you check?">
+<Recall q="What is the main danger of Octane?">
 
-Check that the workers reloaded after deployment. A running worker can still be serving the application it booted earlier.
+Data can stay in memory and leak into another user's request, for example through a static property.
+
+</Recall>
+
+<Recall q="Does Octane help with slow queries?">
+
+No. It mainly removes the startup time. A slow query takes the same time.
 
 </Recall>

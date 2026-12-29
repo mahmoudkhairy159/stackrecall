@@ -1,6 +1,6 @@
 {
   "title": "Services and data",
-  "description": "Sharing logic and talking to a server.",
+  "description": "Dependency injection, HTTP requests, interceptors and RxJS in Angular.",
   "pages": [
     "dependency-injection",
     "http-client",
