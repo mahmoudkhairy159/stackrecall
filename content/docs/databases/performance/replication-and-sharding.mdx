@@ -1,6 +1,6 @@
 ---
 title: Replication and Sharding
-description: Copy tickets to share the reads, divide customers to share the writes, and know what to try before either.
+description: Replication copies the same data to more servers. Sharding splits the data between servers.
 icon: Server
 level: advanced
 related:
@@ -9,229 +9,102 @@ related:
   - /system-design/caching
 ---
 
-## In one line
+## Definition
 
-**Replication copies the same rows** to more servers. **Sharding divides the rows** between servers.
+**Replication** keeps copies of the same data on several database servers.
 
-**Memory tip.** Copy for reads. Cut for writes.
+**Sharding** splits the data between several database servers, so each one holds a different part.
 
-## Why it matters
+**Think of it as** a library. Replication buys more copies of a popular book. Sharding moves half of the books to a second building.
 
-Think of a busy library.
+**Remember:** copy for reads, cut for writes.
 
-- **Too many people want the same book?** Buy more copies. That is replication.
-- **Too many books for one building?** Split the collection between branches. That is sharding. Now you must know which branch to visit.
+## Key points
 
-A help desk meets both problems. Every morning, managers run reports. During an outage, customers open thousands of tickets at once.
-
-| What is busy? | What might help? | Why? |
+| | Replication | Sharding |
 | --- | --- | --- |
-| Reading reports | A read replica | Another server answers some of the reads |
-| Saving tickets for many customers | Sharding by customer | Different servers accept different customers' writes |
-| One customer's tickets | Better queries first | That customer still lands on one shard |
+| Each server has | The same data | Different data |
+| Helps with | Many reads | Many writes, or too much data |
+| Main risk | A copy can be slightly old | Queries across servers are hard |
 
-## How it works
-
-### Try the simple steps first
-
-A slow query can stay slow on ten servers. Use this order as a guide, and stop when the problem is solved.
-
-1. **Fix the query and its [index](/databases/performance/indexes).** Check the [execution plan](/databases/performance/execution-plans).
-2. **[Cache](/system-design/caching)** answers that many people ask for.
-3. **Use a bigger server.** It costs money but changes little code.
-4. **Add read replicas** if reads are the problem.
-5. **[Partition](/databases/performance/partitioning)** if whole groups of rows can be skipped or removed.
-6. **Shard last**, when one server can't handle the writes or the data.
-
-### Replication keeps copies
-
-In the common **single-primary** setup, one server called the **primary** accepts every write. **Replicas** receive its changes and answer reads.
-
-The big question is what a commit waits for.
-
-| | Asynchronous | Synchronous |
-| --- | --- | --- |
-| A commit waits for | The primary only | A replica to confirm it has the change |
-| Speed of writes | Faster | Slower, by at least one network trip |
-| If the primary dies | The newest changes can be lost | A confirmed change also exists on the replica |
-| If the replica stops | Writes continue | Writes may have to wait |
-
-The exact promise depends on the database and its settings. In PostgreSQL, a synchronous replica can confirm that it saved a change before its queries can see it. MySQL's **semisynchronous** mode waits only up to a time limit, 10 seconds by default. After that, it carries on asynchronously.
-
-### Watch for old reads
-
-The delay before a replica shows a change is **replication lag**. It is often short, but it can grow when the servers are busy.
-
-| Moment | Primary | Replica |
-| --- | --- | --- |
-| Ticket 8 arrives and is copied | Open | Open |
-| An agent closes it | Closed | **Open** |
-| The change reaches the replica | Closed | Closed |
-
-If the agent refreshes at the second moment, the ticket looks open again. There are three common ways to let people **read their own writes**.
-
-- **Read from the primary after a write.** Do this for that user, for a short time. Laravel's `sticky` option covers only the rest of the current request, so it won't help the next refresh.
-- **Wait for the replica.** Remember the position of the write and use a replica only after it reaches that point.
-- **Show what you just saved.** Update the page from the result of the write instead of reading it again.
-
-A daily report can accept a short delay, so it can use the replica.
-
-### When the primary fails
-
-**Failover** promotes a replica to be the new primary. The app must then send its writes there, and the old primary must not accept writes any more. Otherwise, two servers could save different versions of the same ticket. Practise a failover before you need one.
-
-### Sharding decides where each row belongs
-
-Each **shard** holds part of the data. The **shard key** tells the app which shard to ask. Here the key is `customer_id`, with even IDs on A and odd IDs on B. Each shard has its own replica, so you can copy **and** cut.
-
-```mermaid
-flowchart TD
-  app["Help desk"] -->|"Customer 42"| a["Shard A primary"]
-  app -->|"Customer 17"| b["Shard B primary"]
-  a -->|copies| ra["Replica of A"]
-  b -->|copies| rb["Replica of B"]
-```
-
-Customer 42's ticket list needs only A. A report across all customers must ask A and B.
-
-### Choose the shard key carefully
-
-A good key is **in most queries**, **spreads the load** and **doesn't change**.
-
-| Candidate | Good choice? | Why |
-| --- | --- | --- |
-| `customer_id` | **Yes** | Most pages show one customer, and a ticket keeps its customer |
-| `created_at` by month | No | All new tickets go to the newest shard |
-| `status` | No | It has few values, and closing a ticket would move it |
-| Ticket `id` | Rarely | It spreads well, but one customer's list needs every shard |
-
-Then choose how the key maps to a shard.
-
-| Method | How it works | Watch out for |
-| --- | --- | --- |
-| **Range** | Customers 1 to 9,999 on A, the next 10,000 on B | New customers all land on the last shard |
-| **Hash** | A calculation spreads the customers | Changing the number of shards can move many of them |
-| **Directory** | A lookup table says "42 is on A" | The lookup must always be available |
-
-Our even and odd rule is a simple calculation, `customer_id % 2`. Add a third shard with `customer_id % 3`, and most customers move.
-
-| Customer ID | 0 | 1 | 2 | 3 | 4 | 5 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Shard with `% 2` | 0 | 1 | 0 | 1 | 0 | 1 |
-| Shard with `% 3` | 0 | 1 | **2** | **0** | **1** | **2** |
-
-**Four of every six customers change shard.** A directory avoids this because you can move one customer at a time. Another common approach is to create many small groups at the start, then move whole groups to new servers.
-
-### What gets harder after sharding
-
-| Task | On one server | Across shards |
-| --- | --- | --- |
-| Join tickets to customers | One query | Easy only if both are on the same shard |
-| Save two changes together | One [transaction](/databases/transactions/transactions-and-acid) | Servers must coordinate, or the app must handle half-finished work |
-| Create a ticket ID | An automatic counter | Two shards can create the same ID, so use a UUID or separate ranges |
-| Count all tickets | One query | Ask every shard, then add the results |
-
-### Three words that sound alike
-
-| | What it does | Where the rows are | Main benefit |
-| --- | --- | --- | --- |
-| **[Partitioning](/databases/performance/partitioning)** | Divides a table | Usually on one server | Skip or remove whole groups |
-| **Replication** | Copies the data | The same rows on several servers | More reads and a standby |
-| **Sharding** | Divides the data | Different rows on different servers | More writes and storage |
+- **Primary and replicas:** in the usual setup, the primary takes all writes. Replicas copy them and answer reads.
+- **Replication lag** is the short delay before a replica has the newest data.
+- **The shard key** decides which server holds a row. A good key is in most queries, spreads the work evenly and rarely changes. `customer_id` is a common choice.
 
 ## Example
 
-This PHP **simulation** uses arrays for two primaries and two replicas. Copying an array stands in for replication, so you can see exactly when the replica catches up.
+**Replication:** Laravel can send reads and writes to different servers.
 
-```php title="help-desk.php"
-<?php
-
-declare(strict_types=1);
-
-function shardFor(int $customerId): string
-{
-    return $customerId % 2 === 0 ? 'A' : 'B';
-}
-
-// Each shard stores ticket ID => status.
-$primary = ['A' => [], 'B' => []];
-$primary[shardFor(42)][8] = 'open';
-$primary[shardFor(17)][9] = 'open';
-$replica = $primary;
-
-$shard = shardFor(42);
-$primary[$shard][8] = 'closed'; // The agent closes ticket 8.
-
-echo "Customer 42 goes to shard $shard\n";
-echo 'Primary: ', $primary[$shard][8], "\n";
-echo 'Replica before catch-up: ', $replica[$shard][8], "\n";
-
-$replica[$shard] = $primary[$shard];
-echo 'Replica after catch-up: ', $replica[$shard][8], "\n";
-
-$total = count($primary['A']) + count($primary['B']);
-echo "Tickets across both shards: $total\n";
-
-$moved = 0;
-for ($customerId = 1; $customerId <= 600; $customerId++) {
-    if ($customerId % 2 !== $customerId % 3) {
-        $moved++;
-    }
-}
-echo "Customers that move with a third shard: $moved of 600\n";
+```php title="config/database.php"
+return [
+    'connections' => [
+        'mysql' => [
+            'driver' => 'mysql',
+            'read' => ['host' => ['10.0.0.2', '10.0.0.3']],
+            'write' => ['host' => ['10.0.0.1']],
+            'sticky' => true,
+            // Database, username and other settings go here.
+        ],
+    ],
+];
 ```
 
-```text title="Output"
-Customer 42 goes to shard A
-Primary: closed
-Replica before catch-up: open
-Replica after catch-up: closed
-Tickets across both shards: 2
-Customers that move with a third shard: 400 of 600
+With `sticky`, reads that follow a write in the **same request** use the primary, so you see your own change.
+
+**Sharding:** Laravel has no built-in sharding, but you can choose the connection yourself.
+
+```php title="Pick a shard by customer"
+$shard = $customerId % 2 === 0 ? 'shard_a' : 'shard_b';
+
+$tickets = Ticket::on($shard)
+    ->where('customer_id', $customerId)
+    ->get();
 ```
 
-The total counts each shard once. Counting the replicas too would double the answer.
+Each customer's tickets live on one server, so the app asks only that server.
 
-## Trade-offs
+## When to use
 
-- **Replication** spreads reads and gives you a standby. Every write still goes through the primary, and reads from a replica can be old.
-- **Sharding** spreads writes and storage if the work is balanced. In return, reports, joins and transactions across shards need more code and care.
+- **Replication:** your app reads much more than it writes, or you need a standby server.
+- **Sharding:** one server can't handle the writes or store the data, even after other fixes.
 
-## Common mistakes
+## When not to use
 
-- **Treating a replica as a backup.** An accidental `DELETE` is copied too. Keep backups you can restore to an earlier time.
-- **Adding replicas to fix slow writes.** Each replica must apply the same writes, so it adds no room for more.
-- **Balancing rows but not traffic.** Two shards can hold the same number of tickets while one very busy customer overloads A.
-- **Looking up a ticket by ID alone.** Ticket 8 doesn't say which shard it is on. Include the customer in the request, or keep a lookup.
+- A slow query is the real problem. Fix the [query](/databases/performance/query-optimization) and its indexes first.
+- **Replication:** every read must show the newest data.
+- **Sharding:** a bigger server, [caching](/system-design/caching) or replicas would be enough. Shard last.
+
+## Pros and cons
+
+| | Pros | Cons |
+| --- | --- | --- |
+| **Replication** | Handles more reads. A replica can take over if the primary fails | Replicas can be behind. It doesn't add write capacity |
+| **Sharding** | Handles more writes and more data | Joins, reports and transactions across shards are hard. Moving data is hard too |
+
+A replica is **not a backup**. A mistaken delete is copied too.
 
 ## Quick recall
 
-<Recall q="Which one copies and which one cuts? What does each help with?">
+<Recall q="What is the difference between replication and sharding?">
 
-Replication copies for reads. Sharding cuts for writes. **Copy for reads. Cut for writes.**
-
-</Recall>
-
-<Recall q="An agent closes ticket 8, refreshes and sees Open. What could explain it?">
-
-The read may have reached a replica before the change did. Read from the primary for a short time after that agent's write.
+Replication copies the same data to several servers. Sharding splits different data between servers.
 
 </Recall>
 
-<Recall q="Why is created_at a poor shard key for new tickets?">
+<Recall q="Which one helps with reads, and which one helps with writes?">
 
-All new tickets have a recent date, so they go to the same shard. The other shards can't share that work.
-
-</Recall>
-
-<Recall q="Which shards do you ask for customer 42's tickets? What about every customer's?">
-
-Customer 42 needs only shard A. A total for everyone needs A and B, counting one copy of each.
+Replication helps with reads. Sharding helps with writes. Copy for reads, cut for writes.
 
 </Recall>
 
-<Recall q="Customer 42 creates most of the traffic. Will more customer-based shards fix it?">
+<Recall q="What is replication lag?">
 
-No. All of customer 42's work still goes to one shard. Improve the expensive queries first, then consider a finer way to divide that customer's data.
+The delay before a replica receives the newest changes. During that time, it can return old data.
+
+</Recall>
+
+<Recall q="What makes a good shard key?">
+
+It is in most queries, spreads the work evenly and rarely changes.
 
 </Recall>

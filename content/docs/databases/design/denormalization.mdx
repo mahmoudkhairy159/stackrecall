@@ -1,6 +1,6 @@
 ---
 title: Denormalization
-description: Compare counting students when a page opens with saving the total and updating it when someone joins or leaves.
+description: Storing extra copies of data on purpose to make reads faster.
 icon: Combine
 level: beginner
 related:
@@ -9,147 +9,91 @@ related:
   - /databases/performance/indexes
 ---
 
-## In one line
+## Definition
 
-**Denormalization** means deliberately storing an extra copy of a fact or a calculated result so a frequent query has less work to do.
+**Denormalization** is adding repeated or precalculated data to a database on purpose, so that reads need less work.
 
-## Why it matters
+**Think of it as** writing the total at the bottom of a shopping receipt. You could add up the items every time, but reading the total is quicker. If an item changes, you must fix the total too.
 
-The SQL Basics page says **2 students enrolled**. Lina and Omar each have one enrollment row. If 1,000 visitors open the page before anyone else joins, should the database count the same rows 1,000 times?
+## Key points
 
-## How it works
+- **It comes after [normalization](/databases/design/normalization).** Start with a clean design, then add a copy only where you need speed.
+- **You trade faster reads for harder writes.** Every copy must be kept up to date.
+- **Keep one source of truth**, so you can always rebuild the copy from the original data.
 
-### Option 1 · Count on each visit
-
-With [normalization](/databases/design/normalization), the enrollment rows already tell us who's in course 10.
-
-| Student | Course ID |
+| Common form | Example |
 | --- | --- |
-| Lina | 10 |
-| Omar | 10 |
-
-```sql
-SELECT COUNT(*)
-FROM enrollments
-WHERE course_id = 10;
-```
-
-This returns **2**. If Omar leaves, the next count returns **1** automatically.
-
-### Option 2 · Save the answer on the course
-
-Keep both enrollment rows and add one column to `courses`.
-
-| Course ID | Title | Student count |
-| --- | --- | --- |
-| 10 | SQL Basics | **2** |
-
-```sql
-SELECT student_count
-FROM courses
-WHERE id = 10;
-```
-
-This also returns **2**. The page can now read one number without counting the enrollments. **Saving that extra number is the denormalization step.**
+| **Counter** | `comments_count` on a post |
+| **Copied column** | The author's name on each post |
+| **Summary table** | Total sales per day |
 
 ## Example
 
-Omar leaves the course. What happens if the app removes his enrollment but forgets to update the total?
+A blog shows the number of comments beside each post. The normalized way counts them on every request.
 
-| Step | Actual students | Saved count |
-| --- | --- | --- |
-| Before Omar leaves | Lina and Omar | 2 |
-| Delete Omar's enrollment | Lina | **2 · wrong** |
-| Update the count | Lina | **1 · correct** |
-
-The enrollment rows tell you who's really in the class. If the numbers disagree, count those rows again. For a live total, save the enrollment change and the new count in one [transaction](/databases/transactions/transactions-and-acid) so they succeed or fail together.
-
-<details>
-<summary className="cursor-pointer font-semibold">Show the PHP and SQLite example</summary>
-
-This example recalculates the total after a deletion. The middle line shows what the app sees inside the transaction before it fixes the count.
-
-```php title="student-count.php"
-<?php
-
-$db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON');
-$db->exec(<<<'SQL'
-    CREATE TABLE courses (
-        id INTEGER PRIMARY KEY,
-        title TEXT NOT NULL,
-        student_count INTEGER NOT NULL
-    );
-    CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL,
-        course_id INTEGER NOT NULL REFERENCES courses(id),
-        PRIMARY KEY (student_id, course_id)
-    );
-    INSERT INTO courses VALUES (10, 'SQL Basics', 2);
-    INSERT INTO enrollments VALUES (1, 10), (2, 10);
-    SQL);
-
-function showCounts(PDO $db): void
-{
-    $actual = $db->query('SELECT COUNT(*) FROM enrollments WHERE course_id = 10');
-    $saved = $db->query('SELECT student_count FROM courses WHERE id = 10');
-    echo "Actual {$actual->fetchColumn()} | Saved {$saved->fetchColumn()}\n";
-}
-
-showCounts($db);
-$db->beginTransaction();
-$db->exec('DELETE FROM enrollments WHERE student_id = 2 AND course_id = 10');
-showCounts($db);
-$db->exec(<<<'SQL'
-    UPDATE courses
-    SET student_count = (SELECT COUNT(*) FROM enrollments WHERE course_id = 10)
-    WHERE id = 10
-    SQL);
-$db->commit();
-showCounts($db);
+```php title="Normalized: count when reading"
+$posts = Post::withCount('comments')->get();
 ```
 
-```text title="Output"
-Actual 2 | Saved 2
-Actual 1 | Saved 2
-Actual 1 | Saved 1
+If that becomes slow, store the number on the post.
+
+```php title="Migration"
+Schema::table('posts', function (Blueprint $table) {
+    $table->unsignedInteger('comments_count')->default(0);
+});
 ```
 
-</details>
+```php title="Denormalized: update when writing"
+DB::transaction(function () use ($post, $data) {
+    $post->comments()->create($data);
+    $post->increment('comments_count');
+});
+```
 
-## Trade-offs
+The page now reads one column. The transaction saves the comment and the new count together, or neither. Deleting a comment must lower the count too.
 
-### Normalization vs. denormalization
+## When to use
 
-| Task or risk | Normalized | Denormalized |
-| --- | --- | --- |
-| 1,000 page views | Count 1,000 times | Read the saved total 1,000 times |
-| One new student | Add one enrollment | Add the enrollment and update the total |
-| Main risk | Slow reads for large classes | An outdated total if an update is missed |
+- The data is read far more often than it changes.
+- You **measured** a slow join or count, and an index wasn't enough.
+- You build reports from large amounts of data.
 
-**Start normalized.** If counting is still slow after trying an [index](/databases/performance/indexes) on `course_id`, measure whether saving the total is worth the extra work.
+## When not to use
 
-## Common mistakes
+- The data changes often and must always be exact, such as an account balance.
+- An [index](/databases/performance/indexes) or a cache already solves the problem.
+- You are still designing the first version and haven't measured anything.
 
-- **Counting clicks.** If Lina clicks Enroll twice but only one row is added, the total should rise by one.
-- **Forgetting transfers.** Moving a student to another course changes two totals. Update both.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Faster reads with fewer joins | Slower and more complex writes |
+| Simpler queries for lists and reports | Copies can become wrong |
+| Less repeated calculation | Uses more storage |
 
 ## Quick recall
 
-<Recall q="The page displays 2 after running COUNT(*). Is that denormalization?">
+<Recall q="What is denormalization?">
 
-No. The query calculated the answer. Denormalization happens when you store the answer alongside the data you used to calculate it.
-
-</Recall>
-
-<Recall q="A saved count says 25, but there are 23 enrollment rows. How do you repair it?">
-
-Set the count to 23 and find which enrollment change missed an update.
+Adding repeated or precalculated data on purpose, so that reads need less work.
 
 </Recall>
 
-<Recall q="A monthly report can be a day behind. Must every enrollment update the report immediately?">
+<Recall q="What is its biggest risk?">
 
-No. You can rebuild the totals overnight if readers know when they were last refreshed.
+The copies can disagree with the original data if one write forgets to update them.
+
+</Recall>
+
+<Recall q="When should you denormalize?">
+
+When data is read much more than it is written, and you have measured a slow query that an index can't fix.
+
+</Recall>
+
+<Recall q="Is a denormalized database the same as a badly designed one?">
+
+No. Denormalization is a deliberate choice, made for a measured reason, with a plan to keep the copies correct.
 
 </Recall>

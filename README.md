@@ -34,12 +34,12 @@ The sidebar, home page, category page and search pick the topic up on their own.
 | `icon` | A [Lucide](https://lucide.dev/icons) name in PascalCase, such as `Route` |
 | `level` | `beginner`, `intermediate` or `advanced` |
 | `related` | Topics to study next, such as `/design-patterns/behavioral/state` |
-| `template` | Category pages only: `pattern`, `concept` or `guide`. Sets the template and the sections its topics must have |
+| `template` | Category pages only: `pattern`, `concept`, `guide` or `topic`. Sets the template and the sections its topics must have |
 | `furtherReading` | Set to `false` on a guide category to omit the Further reading section when creating and checking lessons. Defaults to `true`. |
 
 ### Writing a topic
 
-- **PHP examples:** a block that opens with `<?php` must be a complete program, followed by a `text` block titled `Output`. The check runs it and compares the two. Leave `<?php` out for an excerpt. In `guide` categories such as Laravel, code needs its framework, so only the syntax of complete files is checked.
+- **PHP examples:** a block that opens with `<?php` must be a complete program, followed by a `text` block titled `Output`. The check runs it and compares the two. Leave `<?php` out for an excerpt. In `guide` categories such as Laravel, code needs its framework, so only the syntax of complete files is checked. In `topic` categories such as Databases, every PHP block is a short Laravel excerpt and gets a syntax check.
 - **Another language:** put a second code block right after the first and give both a tab, such as ` ```ts tab="TypeScript" `.
 - **Diagrams:** use a `mermaid` code block.
 - **Questions:** `<Recall q="Your question?">` with the answer inside, 3 to 5 per topic.

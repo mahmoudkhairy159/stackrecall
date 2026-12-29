@@ -1,6 +1,6 @@
 ---
 title: Constraints
-description: Prevent duplicate enrollments, missing IDs and out-of-range scores with rules on the tables.
+description: Rules on a table that make the database reject invalid data.
 icon: ShieldCheck
 level: beginner
 related:
@@ -9,137 +9,92 @@ related:
   - /laravel/core/validation
 ---
 
-## In one line
+## Definition
 
-A **constraint** is a rule you put on a table so the database can reject changes that break it.
+A **constraint** is a rule on a table that the database enforces. If a change breaks the rule, the database rejects it.
 
-## Why it matters
+**Think of it as** the guard at a door. It doesn't matter who you are or how you arrived. Without a valid ticket, you don't get in.
 
-Lina clicks **Enroll** twice. Both requests check whether she's in SQL Basics before either saves her place. If each request saves a row, Lina appears on the class list twice.
+## Key points
 
-Make the student and course IDs a [composite primary key](/databases/design/keys). The database can now store the pair `(1, 10)` only once. That protects the class list even when two requests arrive together or an import bypasses the form.
+| Constraint | The rule |
+| --- | --- |
+| **`NOT NULL`** | A value is required |
+| **`UNIQUE`** | No two rows can share the value |
+| **`PRIMARY KEY`** | Identifies the row: unique and required |
+| **`FOREIGN KEY`** | The linked row must exist |
+| **`CHECK`** | The value must pass a condition, such as price above 0 |
 
-## How it works
-
-Start with the rule in everyday words. Then choose the constraint that can enforce it.
-
-| Rule | Constraint | What it stops |
-| --- | --- | --- |
-| Every student needs an email | `NOT NULL` | An email set to `NULL` |
-| Students can't share an email | `UNIQUE` | A second student with Lina's email |
-| A student can enroll once per course | `PRIMARY KEY` on both IDs | The same pair twice |
-| Both the student and course must exist | `FOREIGN KEY` on each ID | An enrollment for an unknown course |
-| A score must be in range | `CHECK` | A score of 101 |
-
-### Why a missing score can pass
-
-`CHECK (score BETWEEN 0 AND 100)` rejects a row only when the condition is **false**.
-
-| Score | Result of the check | Meaning |
-| --- | --- | --- |
-| `0` | True | Graded, with zero points |
-| `NULL` | Unknown | Accepted, still waiting for a grade |
-| `101` | False | Rejected, above the maximum |
-
-If you omit a column from an insert, the database uses its default. With no default here, an omitted score becomes `NULL`. Add `NOT NULL` only if a score is required at enrollment.
+- **Validation helps the user. Constraints protect the data.** Use both.
+- **Constraints cover every path**, including imports, scripts and two requests at the same moment.
+- A **default** isn't a constraint. It fills in a value when you give none.
 
 ## Example
 
-Lina is student 1 and Omar is student 2. Try predicting which rows will be saved. The example enables foreign keys on this connection and uses a `STRICT` table so the score must be a whole number or `NULL`.
+Every order needs an existing user, a unique number and a known status.
 
-```php title="enrollments.php"
-<?php
+```php title="Migration"
+Schema::create('orders', function (Blueprint $table) {
+    $table->id();                                // Primary key
+    $table->foreignId('user_id')->constrained(); // The user must exist
+    $table->string('number')->unique();          // No duplicates
+    $table->enum('status', ['pending', 'paid', 'shipped']);
+    $table->text('note')->nullable();            // Optional
+});
+```
 
-declare(strict_types=1);
-
-$db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON');
-$db->exec(<<<'SQL'
-    CREATE TABLE students (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE
-    );
-    CREATE TABLE courses (
-        id INTEGER PRIMARY KEY,
-        title TEXT NOT NULL
-    );
-    CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL REFERENCES students (id),
-        course_id INTEGER NOT NULL REFERENCES courses (id),
-        score INTEGER CHECK (score BETWEEN 0 AND 100),
-        PRIMARY KEY (student_id, course_id)
-    ) STRICT;
-
-    INSERT INTO students VALUES
-        (1, 'Lina', 'lina@example.com'),
-        (2, 'Omar', 'omar@example.com');
-    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
-    SQL);
-
-$attempts = [
-    'Lina in SQL Basics'       => [1, 10, 90],
-    'Lina in Web Design'       => [1, 20, null],
-    'Omar in SQL Basics'       => [2, 10, 75],
-    'Lina in SQL Basics again' => [1, 10, 95],
-    'Unknown course'           => [2, 99, null],
-    'Missing student ID'       => [null, 20, null],
-    'Score above 100'          => [2, 20, 101],
-];
-$insert = $db->prepare('INSERT INTO enrollments VALUES (?, ?, ?)');
-
-foreach ($attempts as $label => $row) {
-    try {
-        $insert->execute($row);
-        echo "$label: saved\n";
-    } catch (PDOException $error) {
-        if ($error->getCode() !== '23000') {
-            throw $error; // Only handle constraint violations here.
-        }
-        echo "$label: rejected\n";
-    }
+```php title="Handle a duplicate"
+try {
+    Order::create($data);
+} catch (UniqueConstraintViolationException) {
+    return back()->withErrors(['number' => 'This order number is already used.']);
 }
 ```
 
-```text title="Output"
-Lina in SQL Basics: saved
-Lina in Web Design: saved
-Omar in SQL Basics: saved
-Lina in SQL Basics again: rejected
-Unknown course: rejected
-Missing student ID: rejected
-Score above 100: rejected
-```
+Laravel columns are `NOT NULL` unless you add `nullable()`. Laravel has no migration method for a general `CHECK` rule.
 
-Lina can take two courses. Omar can take SQL Basics too. Only the **pair** must be unique. Changing Lina's score from 90 to 95 calls for an `UPDATE` on her existing row.
+## When to use
 
-## Trade-offs
+- The rule must **always** be true, such as "an email is unique".
+- Two requests could break the rule at the same time.
+- More than one app or script writes to the table.
 
-- Forms can explain mistakes before submission. Constraints protect the same data when a script or another app writes it.
-- A `CHECK` can test one row's score. A course limit of 30 students depends on other rows too. Enforce that limit with a [transaction](/databases/transactions/transactions-and-acid) that accounts for simultaneous sign-ups.
+## When not to use
 
-## Common mistakes
+- The rule changes often, such as a discount limit. Keep it in your code.
+- The rule needs other rows or an outside service. Use a [transaction](/databases/transactions/transactions-and-acid) or application code.
+- You only want a friendly form message. That is a job for [validation](/laravel/core/validation).
 
-- **Using `UNIQUE` alone for a required email.** On its own, it would allow multiple `NULL` values in this database. Pair it with `NOT NULL` to require a value.
-- **Confusing an empty string with `NULL`.** The string `''` passes `NOT NULL`. Validate the email format separately.
-- **Making each ID unique on its own.** That would limit Lina to one course and each course to one student.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Bad data can't get in, whatever the source | Each write needs a little more work |
+| Safe when requests arrive together | Error messages need translating for users |
+| The rules are visible in the table | Adding a rule fails if old data breaks it |
 
 ## Quick recall
 
-<Recall q="Why can two requests both pass a duplicate check in the app?">
+<Recall q="What is a database constraint?">
 
-Both can read the class list before either inserts a row. A primary key on the pair prevents both copies from being saved.
-
-</Recall>
-
-<Recall q="Lina has no grade yet. Should you store 0 or NULL?">
-
-`NULL`. A score of 0 means she was graded and earned zero points. The range check accepts both.
+A rule on a table that the database enforces. It rejects any change that breaks the rule.
 
 </Recall>
 
-<Recall q="What stops an enrollment for course 99 if no such course exists?">
+<Recall q="What are the five common constraints?">
 
-The foreign key on `course_id`. A value of 99 would pass `NOT NULL` but fail the lookup in `courses`.
+`NOT NULL`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY` and `CHECK`.
+
+</Recall>
+
+<Recall q="If your app already validates input, why add constraints?">
+
+Validation can be skipped by scripts or imports, and two requests can both pass it at once. A constraint checks every write.
+
+</Recall>
+
+<Recall q="Which rules should not be constraints?">
+
+Rules that change often, or that depend on other rows or outside services. Keep those in your code.
 
 </Recall>

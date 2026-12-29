@@ -1,6 +1,6 @@
 ---
 title: Execution Plans
-description: Read a query plan with four questions, so you can see where the work goes and what to fix next.
+description: The steps a database chooses to run a query, and how to read them.
 icon: Route
 level: intermediate
 related:
@@ -9,241 +9,88 @@ related:
   - /laravel-performance/finding-slow-code
 ---
 
-## In one line
+## Definition
 
-An **execution plan** shows the steps the database chooses to find, combine and sort the rows for a query.
+An **execution plan** is the list of steps the database chooses to run a query. It shows how the database finds, joins and sorts the rows.
 
-## Why it matters
+**Think of it as** the route in a map app. You choose the destination, and the app chooses the roads. The plan shows you those roads.
 
-SQL says **what** you want. The database decides **how** to get it, like a map app choosing a route. When a query is slow, the plan shows the route, so you can stop guessing.
+## Key points
 
-The help desk wants customer 42's tickets from April 10 onward, oldest first. The database could read every ticket and sort the matches, or jump to them with an [index](/databases/performance/indexes). Both give the same answer, with very different work.
+- **You say what you want. The database decides how to get it.** Its choice depends on your indexes and your data.
+- **`EXPLAIN` shows the plan** with estimates and doesn't run the query.
+- **`EXPLAIN ANALYZE` runs the query** and shows the real rows and times. Take care with updates and deletes.
 
-## How it works
+| Step in the plan | Meaning | In MySQL | In PostgreSQL |
+| --- | --- | --- | --- |
+| **Full scan** | Reads the whole table | `ALL` | `Seq Scan` |
+| **Index lookup** | Goes to the matching rows | `ref`, `range` | `Index Scan` |
+| **Sort** | Sorts the rows separately | `Using filesort` | `Sort` |
 
-### Ask for the plan
-
-| Command | Runs the query? | What you get |
-| --- | --- | --- |
-| `EXPLAIN` | No | The chosen plan and estimates |
-| `EXPLAIN ANALYZE` | **Yes** | The plan plus real rows and times |
-| `EXPLAIN QUERY PLAN` (SQLite) | No | A short list of steps |
-
-The first two work in PostgreSQL and MySQL 8.0.18 or later. MySQL's `EXPLAIN ANALYZE` covers fewer kinds of statement.
-
-### Start with a small plan
-
-SQLite's plans are short, so they are a good place to begin. Without an index, our query has two steps.
-
-```text title="Before"
-SCAN tickets
-USE TEMP B-TREE FOR ORDER BY
-```
-
-SQLite reads the whole table, then builds a temporary structure to sort the matches. Now add an index on `(customer_id, created_at)`.
-
-```text title="After"
-SEARCH tickets USING INDEX tickets_customer_time (customer_id=? AND created_at>?)
-```
-
-- `SEARCH` means it jumps to a section instead of reading everything.
-- The parentheses show which columns narrow the search.
-- The sort step is gone, because the index already keeps each customer's tickets in time order.
-
-SQLite shortens the condition. The original `>=` still includes a ticket created exactly at midnight.
-
-### Read any plan with ROWS
-
-**Memory tip.** Remember **ROWS**, four questions to ask of every plan.
-
-| | Question | Warning sign |
-| --- | --- | --- |
-| **R** | **Route.** Does it scan or search? | A full scan to find a few rows |
-| **O** | **Order.** Is there an extra sort? | Sorting many rows to show a few |
-| **W** | **Waste.** How many rows are read, then thrown away? | A large `Rows Removed by Filter` |
-| **S** | **Surprise.** Do the estimated rows match the actual rows? | Expected 10, got 10,000 |
-
-### Apply ROWS to a real plan
-
-This is one test on a table of 1,000,000 tickets (PostgreSQL 18), where customer 42 owns 5,000. The output is trimmed, and your numbers will differ.
-
-```text title="PostgreSQL, before the index (trimmed)"
-Sort  (cost=... rows=526) (actual ... rows=557.00 loops=1)
-  Sort Key: created_at
-  Sort Method: quicksort  Memory: 46kB
-  ->  Seq Scan on tickets  (cost=... rows=526) (actual ... rows=557.00 loops=1)
-        Filter: ((created_at >= '2026-04-10') AND (customer_id = 42))
-        Rows Removed by Filter: 999443
-        Buffers: shared hit=15334 read=18000
-```
-
-A plan is a tree. **Read it from the inside out.** The most indented step runs first and passes its rows up to its parent.
-
-```mermaid
-flowchart BT
-  scan["Seq Scan · checks 1,000,000 tickets"] -->|"557 rows"| sort["Sort · by created_at"]
-  sort -->|"557 rows"| result["Result"]
-```
-
-- **Route.** `Seq Scan` reads the whole table.
-- **Order.** There is a sort, but only of 557 rows in 46 kB of memory. That is cheap.
-- **Waste.** This is the problem. It threw away 999,443 tickets to keep 557.
-- **Surprise.** It expected 526 rows and got 557. That is a good estimate.
-
-`Buffers` counts pages: 15,334 found in PostgreSQL's memory and 18,000 requested from outside it. Now add the index.
-
-```text title="PostgreSQL, after the index (trimmed)"
-Sort  (cost=... rows=567) (actual ... rows=557.00 loops=1)
-  Sort Key: created_at
-  Sort Method: quicksort  Memory: 46kB
-  Buffers: shared hit=562
-  ->  Bitmap Heap Scan on tickets  (cost=... rows=567) (actual ... rows=557.00 loops=1)
-        Heap Blocks: exact=557
-        ->  Bitmap Index Scan on tickets_customer_time  (actual ... rows=557.00 loops=1)
-              Index Cond: ((customer_id = 42) AND (created_at >= '2026-04-10'))
-```
-
-The waste is gone, and the pages read fell from 33,334 to 562. Execution time fell from about 55 ms to 0.4 ms.
-
-PostgreSQL still sorts here, although SQLite didn't. It chose a **bitmap scan**. It first uses the index to list the table pages it needs, then visits them in the order they are stored. That is like sorting a shopping list by aisle before you walk around the shop. The visit is efficient, but the time order is lost, so a small sort follows. **A sort isn't bad by itself.** Look at how many rows it handles.
-
-### Recognize the same work in other databases
-
-| Work | PostgreSQL | MySQL tabular plan |
-| --- | --- | --- |
-| Read the whole table | `Seq Scan` | `type: ALL` |
-| Find rows through an index | `Index Scan` or `Bitmap Heap Scan` | `type: ref` or `range` |
-| Answer from the index alone | `Index Only Scan` | `Extra: Using index` |
-| Sort separately | `Sort` | `Extra: Using filesort` |
-
-`Using filesort` doesn't mean that MySQL wrote a file. A small sort can stay in memory.
-
-### Recognize the three joins
-
-Suppose you need each ticket with its customer's name. There are three common ways to match them. PostgreSQL can use all three. MySQL has no merge join, and SQLite uses only nested loops.
-
-| Join | Everyday version | Often a good fit |
-| --- | --- | --- |
-| **Nested loop** | For each ticket, look up its customer | Few rows, with an index on the other side |
-| **Hash join** | Put all customers in labelled boxes, then drop each ticket in the right one | Many rows, matched with `=` |
-| **Merge join** | Walk down two sorted lists side by side | Many rows, already sorted on both sides |
-
-In the test, PostgreSQL chose a nested loop for 20 tickets and a hash join for all 1,000,000. Neither join is always better. A nested loop becomes a problem when the planner expects a few rows and gets thousands.
-
-For a step that repeats, multiply by `loops`. If it shows `rows=3.00 loops=1000`, it returned about 3,000 rows in total.
-
-### Choose the next step
-
-| What you see | What to try next |
-| --- | --- |
-| A full scan that keeps few rows | An [index](/databases/performance/indexes) on the filter columns |
-| An index search that still removes many rows | Add the filter column to the index, or [rewrite the filter](/databases/performance/query-optimization) |
-| A large sort before a small `LIMIT` | An index that matches the filter and the order |
-| Estimates far from actual rows | Refresh the statistics with `ANALYZE tickets` in PostgreSQL, or `ANALYZE TABLE tickets` in MySQL |
-| A nested loop with a huge loop count | Check the estimate, then the index on the inner table |
+**Remember ROWS** when you read a plan: **R**oute (scan or index?), **O**rder (extra sort?), **W**aste (rows read, then thrown away?), **S**urprise (estimate far from reality?).
 
 ## Example
 
-This program shows both SQLite plans for the same five tickets. The wording can vary between SQLite versions, so don't make your app depend on it.
+A ticket list is slow. In Laravel, replace `get()` with `explain()` to see the plan instead of the tickets.
 
-```php title="ticket-plan.php"
-<?php
-
-declare(strict_types=1);
-
-$db = new PDO('sqlite::memory:');
-$db->exec(<<<'SQL'
-    CREATE TABLE tickets (
-        id INTEGER PRIMARY KEY,
-        customer_id INTEGER NOT NULL,
-        created_at TEXT NOT NULL,
-        status TEXT NOT NULL
-    );
-    INSERT INTO tickets VALUES
-        (101, 42, '2026-04-09 18:30:00', 'closed'),
-        (102, 42, '2026-04-10 00:00:00', 'open'),
-        (103, 43, '2026-04-10 09:00:00', 'open'),
-        (104, 42, '2026-04-10 23:59:59', 'closed'),
-        (105, 42, '2026-04-11 00:00:00', 'open');
-    SQL);
-
-$sql = <<<'SQL'
-    EXPLAIN QUERY PLAN
-    SELECT id, created_at, status
-    FROM tickets
-    WHERE customer_id = 42 AND created_at >= '2026-04-10 00:00:00'
-    ORDER BY created_at
-    SQL;
-
-function showPlan(PDO $db, string $sql): void
-{
-    foreach ($db->query($sql) as $step) {
-        echo $step['detail'], "\n";
-    }
-}
-
-showPlan($db, $sql);
-$db->exec('CREATE INDEX tickets_customer_time ON tickets (customer_id, created_at)');
-echo "---\n";
-showPlan($db, $sql);
+```php title="Show the plan"
+Ticket::where('customer_id', 42)
+    ->orderByDesc('created_at')
+    ->explain()
+    ->dd();
 ```
 
-```text title="Output"
-SCAN tickets
-USE TEMP B-TREE FOR ORDER BY
----
-SEARCH tickets USING INDEX tickets_customer_time (customer_id=? AND created_at>?)
-```
+This is a simplified MySQL result, before and after adding an index on `(customer_id, created_at)`.
 
-The scan became a search, and the sort disappeared. Five tickets are enough to learn the labels, but not to measure speed. For that, [compare the queries](/databases/performance/query-optimization) on a realistic number of tickets.
+| | type | key | rows |
+| --- | --- | --- | --- |
+| Before | `ALL` | none | 1,000,000 |
+| After | `ref` | `tickets_customer_id_created_at_index` | 5,000 |
 
-## Trade-offs
+`type` is the route, `key` is the chosen index and `rows` is an **estimate** of the rows to read. The database went from reading every ticket to reading one customer's tickets.
 
-- **Estimates or measurements?** `EXPLAIN` is quick and safe, but it can be wrong. `EXPLAIN ANALYZE` shows what happened, but you wait for the whole query, and timing each step adds some overhead.
-- **Scan or search?** A full scan is often the right choice for a small table or when most rows match. Fix waste, not the word `Scan`.
+## When to use
 
-## Common mistakes
+- A query is slow and you don't know why.
+- You added an index and want to know if the database uses it.
+- You are comparing two ways to write the same query.
 
-- **Running `EXPLAIN ANALYZE` on a write without care.** In PostgreSQL, it really changes the data. Wrap it in a transaction and undo it. It still does the work and holds its locks until the rollback, so use a test database.
+## When not to use
 
-  ```sql
-  BEGIN;
-  EXPLAIN ANALYZE UPDATE tickets SET status = 'closed' WHERE id = 102;
-  ROLLBACK;
-  ```
+- You don't know which query is slow yet. Find it first with a query log or a profiler.
+- Your table has only a few test rows. The plan can be different with real data.
+- On live data, avoid `EXPLAIN ANALYZE` for updates and deletes. In PostgreSQL, it really changes the data.
 
-- **Reading cost as milliseconds.** Cost is a made-up unit for comparing plans. Read `actual time` for milliseconds.
-- **Adding up every step's time.** A parent's time includes its children, so you would count the same work twice.
-- **Testing with tiny or unusual data.** The plan can change as the table grows, or for a customer with far more tickets. Test with realistic data and several customers.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Shows the cause, so you don't have to guess | Takes practice to read |
+| Shows whether an index is used | Estimates can be wrong |
+| `EXPLAIN` is quick and safe | `EXPLAIN ANALYZE` runs the whole query |
 
 ## Quick recall
 
-<Recall q="What does ROWS stand for?">
+<Recall q="What is an execution plan?">
 
-**R**oute, **O**rder, **W**aste, **S**urprise. Does it scan or search, sort separately, throw rows away, or estimate badly?
-
-</Recall>
-
-<Recall q="A query returns ten rows. Does that mean it read only ten?">
-
-No. It may have read a million and thrown the rest away. Look for `Rows Removed by Filter`.
+The steps the database chooses to run a query, including how it finds, joins and sorts the rows.
 
 </Recall>
 
-<Recall q="Which step of a PostgreSQL plan do you read first?">
+<Recall q="What is the difference between EXPLAIN and EXPLAIN ANALYZE?">
 
-The most indented one. It finds the rows and passes them up to its parent.
-
-</Recall>
-
-<Recall q="A step returns 4 rows per loop and runs 500 times. How many rows is that?">
-
-About 2,000. Multiply the rows by the loops.
+`EXPLAIN` shows the plan with estimates and doesn't run the query. `EXPLAIN ANALYZE` runs it and shows the real rows and times.
 
 </Recall>
 
-<Recall q="Which command really runs the query, EXPLAIN or EXPLAIN ANALYZE?">
+<Recall q="Is a full table scan always bad?">
 
-`EXPLAIN ANALYZE`. Take care with writes, because in PostgreSQL it really changes the data.
+No. It is often the fastest choice for a small table or when most rows match. It is a problem when it reads many rows to keep a few.
+
+</Recall>
+
+<Recall q="What does ROWS remind you to check?">
+
+**R**oute, **O**rder, **W**aste and **S**urprise.
 
 </Recall>

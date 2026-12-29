@@ -1,6 +1,6 @@
 {
   "title": "Performance",
-  "description": "Follow a help desk as its ticket history grows, from speeding up one query to splitting data across servers.",
+  "description": "Find data faster and keep the database quick as it grows.",
   "pages": [
     "indexes",
     "execution-plans",

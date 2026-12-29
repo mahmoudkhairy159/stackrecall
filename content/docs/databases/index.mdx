@@ -1,43 +1,38 @@
 ---
 title: Databases
-description: Design tables, keep changes consistent and find out why a query is slow.
+description: Simple definitions, Laravel examples, and when to use each database concept.
 icon: Database
-template: concept
+template: topic
 ---
 
-### Where should I start?
+### Every topic in one line
 
-Choose the problem you want to solve. Open a question to see which lessons cover it.
+**Design: how to organise the data**
 
-<Recall q="Where should I store Lina's score for SQL Basics?">
+| Topic | What it is |
+| --- | --- |
+| [Entity-relationship modelling](/databases/design/entity-relationship-modelling) | Drawing the things you store and how they connect |
+| [Keys](/databases/design/keys) | Columns that identify a row or link it to another row |
+| [Relationships](/databases/design/relationships) | How rows in one table connect to rows in another |
+| [Constraints](/databases/design/constraints) | Rules that stop bad data from being saved |
+| [Normalization](/databases/design/normalization) | Storing each fact once |
+| [Denormalization](/databases/design/denormalization) | Storing a copy on purpose to make reads faster |
 
-The score describes **one student taking one course**. Store it on the enrollment. Start with [entity-relationship modelling](/databases/design/entity-relationship-modelling), then use [keys](/databases/design/keys) and [constraints](/databases/design/constraints) to prevent duplicate enrollments.
+**Transactions: how to keep the data correct**
 
-</Recall>
+| Topic | What it is |
+| --- | --- |
+| [Transactions and ACID](/databases/transactions/transactions-and-acid) | Several changes that all succeed or all fail |
+| [Isolation levels](/databases/transactions/isolation-levels) | How much one transaction can see of another's work |
+| [Locks and deadlocks](/databases/transactions/locks-and-deadlocks) | Making others wait, and what happens when everyone waits |
 
-<Recall q="Two students click Enroll. Who gets the last seat?">
+**Performance: how to keep it fast**
 
-Only the request that successfully claims the seat can add an enrollment. Use a [transaction](/databases/transactions/transactions-and-acid) to save both changes together. See [locks and deadlocks](/databases/transactions/locks-and-deadlocks) for what happens to the other request.
-
-</Recall>
-
-<Recall q="Why does finding one customer's tickets get slower as the help desk grows?">
-
-The database may be reading every ticket to find a few matches. Read the [execution plan](/databases/performance/execution-plans), try an [index](/databases/performance/indexes) that matches the search, then [measure the difference](/databases/performance/query-optimization).
-
-</Recall>
-
-<Recall q="The help desk keeps growing. Which performance lesson do I need?">
-
-Start at the top and stop when the problem is solved. The last two add the most work to running the database, so leave them until you need them.
-
-| Problem | Lesson | Remember |
-| --- | --- | --- |
-| Finding a few rows takes too long | [Indexes](/databases/performance/indexes) | **ESR**: Equality, Sort, Range |
-| You don't know why a query is slow | [Execution plans](/databases/performance/execution-plans) | **ROWS**: Route, Order, Waste, Surprise |
-| A query does more work than it needs | [Query optimization](/databases/performance/query-optimization) | **FAST**: Find, Ask, Shrink, Test |
-| Later pages of a list are slow | [Pagination](/databases/performance/pagination) | Offset counts. Keyset remembers. |
-| Old data makes one table hard to manage | [Partitioning](/databases/performance/partitioning) | **CUT**: Common filter, Unwanted data, Table too big |
-| One server can't keep up | [Replication and sharding](/databases/performance/replication-and-sharding) | Copy for reads. Cut for writes. |
-
-</Recall>
+| Topic | What it is |
+| --- | --- |
+| [Indexes](/databases/performance/indexes) | A sorted lookup that finds rows without reading the whole table |
+| [Execution plans](/databases/performance/execution-plans) | The steps the database chooses to run a query |
+| [Query optimization](/databases/performance/query-optimization) | Getting the same answer with less work |
+| [Pagination](/databases/performance/pagination) | Loading a long list in small parts |
+| [Partitioning](/databases/performance/partitioning) | Splitting one big table into smaller pieces |
+| [Replication and sharding](/databases/performance/replication-and-sharding) | Copying data to more servers, or dividing it between them |

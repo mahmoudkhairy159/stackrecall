@@ -1,6 +1,6 @@
 {
   "title": "Database design",
-  "description": "Build a school database from a few rules about students, courses and grades.",
+  "description": "Plan tables, connect them and keep their data correct.",
   "pages": [
     "entity-relationship-modelling",
     "keys",

@@ -1,6 +1,6 @@
 ---
 title: Entity-Relationship Modelling
-description: Turn a description of a school into a diagram, then use the diagram to decide which tables and columns you need.
+description: A simple diagram of the things you store, their details and how they connect.
 icon: Network
 level: beginner
 related:
@@ -9,155 +9,105 @@ related:
   - /databases/design/normalization
 ---
 
-## In one line
+## Definition
 
-An **entity-relationship model** shows what you need to keep track of, what you know about each thing and how those things connect.
+**Entity-relationship (ER) modelling** is a way to plan a database by describing its entities, their attributes and the relationships between them. The drawing is called an **ER diagram**, or ERD.
 
-## Why it matters
+**Think of it as** the floor plan of a house. You agree on the rooms and doors before you start building.
 
-Lina takes SQL Basics and Web Design. Omar takes SQL Basics too. Maya teaches both courses.
+## Key points
 
-Where should you store Lina's score of 90 in SQL Basics? A single `score` column on Lina's record would leave nowhere for her Web Design score. A single score on SQL Basics would give Omar the same mark.
-
-The score belongs to **one student taking one course**. That gives us a fourth thing to record alongside students, courses and instructors. We'll call it an **enrollment**.
-
-## How it works
-
-### Start with the rules
-
-Suppose each course has exactly one instructor. Students can take many courses, and a course can have many students. A student can enroll in the same course only once. The school records a score when grading is complete.
-
-| Term | Question to ask | In this school |
+| Part | What it means | Becomes in the database |
 | --- | --- | --- |
-| Entity | What do we track? | A student or a course |
-| Attribute | What fact describes one of them? | A student's email |
-| Relationship | How do they connect? | A student takes a course |
-| Cardinality | How many can be linked? | A course can have many students |
-| Optionality | Can there be none? | A new course can have no students yet |
+| **Entity** | A thing you store, such as a user | A table |
+| **Attribute** | A detail about it, such as an email | A column |
+| **Relationship** | How two things connect | A foreign key or a linking table |
+| **Cardinality** | How many can connect: one or many | Where the foreign key goes |
 
-### Draw the connections
+To build a model:
 
-An entity-relationship diagram, or **ERD**, makes those rules visible. Read each line in both directions. The marks beside a box tell you how many of that thing can match one item at the other end.
-
-```mermaid
-erDiagram
-  INSTRUCTOR ||..o{ COURSE : teaches
-  COURSE ||--o{ ENROLLMENT : has
-  STUDENT ||--o{ ENROLLMENT : makes
-```
-
-- `||` means **exactly one**. Each enrollment belongs to one student and one course.
-- `o{` means **zero or many**. A student can have no enrollments yet, or several.
-- The **solid lines** show that the student ID and course ID identify an enrollment together. The **dotted line** shows that a course has its own ID, independent of its instructor.
-
-### Give each table a job
-
-Finish the sentence **"One row represents ..."** before choosing columns. An `id` identifies a row. A column such as `instructor_id` points to that row from another table.
-
-| One row represents | Columns to store |
-| --- | --- |
-| One instructor | `id`, `name` |
-| One course | `id`, `title`, `instructor_id` |
-| One student | `id`, `name`, `email` |
-| One enrollment | `student_id`, `course_id`, `score` |
+1. **Find the nouns.** They are often your entities.
+2. **List the details** you need for each one.
+3. **Find the verbs** that connect them, such as "a user *writes* posts".
+4. **Ask "how many?"** in both directions.
 
 ## Example
 
-The program builds the four tables in SQLite. It starts the report from `enrollments` because the school wants **one line per enrollment**. Each `JOIN` follows an ID to find a readable name.
+The rule is "a user writes many posts, and each post has one author". Draw it first.
 
-```php title="school.php"
-<?php
-
-declare(strict_types=1);
-
-$db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON');
-$db->exec(<<<'SQL'
-    CREATE TABLE instructors (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL
-    );
-    CREATE TABLE courses (
-        id INTEGER PRIMARY KEY,
-        title TEXT NOT NULL,
-        instructor_id INTEGER NOT NULL REFERENCES instructors(id)
-    );
-    CREATE TABLE students (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE
-    );
-    CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL REFERENCES students(id),
-        course_id INTEGER NOT NULL REFERENCES courses(id),
-        score INTEGER CHECK (score BETWEEN 0 AND 100),
-        PRIMARY KEY (student_id, course_id)
-    ) STRICT;
-
-    INSERT INTO instructors VALUES (7, 'Maya');
-    INSERT INTO courses VALUES (10, 'SQL Basics', 7), (20, 'Web Design', 7);
-    INSERT INTO students VALUES
-        (1, 'Lina', 'lina@example.com'),
-        (2, 'Omar', 'omar@example.com');
-    INSERT INTO enrollments VALUES (1, 10, 90), (1, 20, NULL), (2, 10, 75);
-    SQL);
-
-$report = $db->query(<<<'SQL'
-    SELECT s.name AS student, c.title, i.name AS teacher,
-           COALESCE(e.score, 'Pending') AS score
-    FROM enrollments AS e
-    JOIN students AS s ON s.id = e.student_id
-    JOIN courses AS c ON c.id = e.course_id
-    JOIN instructors AS i ON i.id = c.instructor_id
-    ORDER BY s.id, c.id
-    SQL);
-
-foreach ($report->fetchAll(PDO::FETCH_NUM) as $row) {
-    echo implode(' | ', $row), "\n";
-}
+```mermaid
+erDiagram
+  USER ||--o{ POST : writes
+  USER {
+    int id
+    string email
+  }
+  POST {
+    int id
+    int user_id
+    string title
+  }
 ```
 
-```text title="Output"
-Lina | SQL Basics | Maya | 90
-Lina | Web Design | Maya | Pending
-Omar | SQL Basics | Maya | 75
+`||` means exactly one, and `o{` means zero or more. Then turn the diagram into tables.
+
+```php title="Migration"
+Schema::create('users', function (Blueprint $table) {
+    $table->id();
+    $table->string('email')->unique();
+});
+
+Schema::create('posts', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained();
+    $table->string('title');
+});
 ```
 
-The school stores Maya's name once. It appears three times in the report because three enrollments lead back to her. `COALESCE` displays "Pending" for a missing score and leaves a real score of zero alone.
+Each entity became a table. The relationship became `user_id` on the "many" side.
 
-## Trade-offs
+## When to use
 
-- A sketch makes a wrong assumption cheap to fix. If two instructors can share a course, replace `courses.instructor_id` with a table of course and instructor pairs.
-- Model the history you need. If students can retake a course every term, record which offering they took. The student and course alone no longer identify an attempt.
+- You are starting a new project or a large feature.
+- Several people must agree on what the system stores.
+- You need to understand or explain an existing database.
 
-## Common mistakes
+## When not to use
 
-- **Copying the screen layout.** A report can combine four tables. Storing the whole report would repeat student and instructor details.
-- **Counting in one direction.** Ask both how many students a course can have and how many courses a student can take.
-- **Treating today's records as a rule.** Both courses happen to have the same teacher. The model still allows another instructor tomorrow.
+- The change is tiny, such as adding one column.
+- The data has no fixed structure, such as raw logs.
+- You want to show how a process runs step by step. Use a flowchart instead.
+
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Finds design mistakes before you write code | Takes time at the start |
+| Easy to discuss with non-developers | Goes out of date if nobody updates it |
+| Maps almost directly to tables | Large diagrams are hard to read |
 
 ## Quick recall
 
-<Recall q="Why are there three enrollments for only two students?">
+<Recall q="What is an ER model?">
 
-Lina takes two courses and Omar takes one. Each pairing gets its own row.
-
-</Recall>
-
-<Recall q="Can the school add a course before any students sign up?">
-
-Yes. It needs an instructor, but it can start with zero enrollments.
+A plan of a database that shows its entities, their attributes and the relationships between them.
 
 </Recall>
 
-<Recall q="Where does the score of 90 belong?">
+<Recall q="What is the difference between an entity and an attribute?">
 
-On the enrollment that connects Lina to SQL Basics. It describes that particular pairing.
+An entity is a thing you store, such as a user. An attribute is a detail about it, such as an email. Entities become tables, and attributes become columns.
 
 </Recall>
 
-<Recall q="What question would expose a problem with a single instructor_id on courses?">
+<Recall q="What does cardinality tell you?">
 
-Can two teachers teach the same course together? If so, one column cannot represent all the assignments.
+How many rows on one side can connect to the other side: one or many. It decides where the foreign key goes.
+
+</Recall>
+
+<Recall q="When is an ER diagram worth drawing?">
+
+At the start of a project or large feature, or when a team needs to understand a database together.
 
 </Recall>

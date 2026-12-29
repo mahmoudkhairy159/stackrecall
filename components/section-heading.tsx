@@ -1,5 +1,6 @@
 import {
   BadgeQuestionMark,
+  Ban,
   BookOpenText,
   Boxes,
   CircleAlert,
@@ -27,7 +28,10 @@ const icons: Record<string, LucideIcon> = {
   'real-world-analogy': Store,
   structure: Boxes,
   'php-example': CodeXml,
+  definition: Quote,
+  'key-points': Lightbulb,
   'when-to-use': Target,
+  'when-not-to-use': Ban,
   'how-to-implement': Footprints,
   'pros-and-cons': Scale,
   'related-patterns': Link2,

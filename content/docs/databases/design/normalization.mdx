@@ -1,6 +1,6 @@
 ---
 title: Normalization
-description: See how splitting one table lets you rename a course once, even if a thousand students take it.
+description: Organizing data into linked tables so each fact is stored only once.
 icon: Split
 level: beginner
 related:
@@ -9,144 +9,103 @@ related:
   - /databases/design/relationships
 ---
 
-## In one line
+## Definition
 
-**Normalization** means organizing data into linked tables so each fact has one place to be stored and updated.
+**Normalization** is the process of organizing data into related tables to reduce repeated data and keep it consistent. In short, **store each fact once**.
 
-## Why it matters
+**Think of it as** the contacts on your phone. You save a friend's number once. When it changes, you edit one contact, not every message.
 
-### Before · One table
+## Key points
 
-Lina (student 1) and Omar (student 2) take the same course.
+Normalization has steps called **normal forms**. Most apps aim for the third.
 
-| Student ID | Course ID | Title | Score |
-| --- | --- | --- | --- |
-| 1 | 10 | SQL Basics | 90 |
-| 2 | 10 | SQL Basics | 75 |
-
-The school renames course 10 to **SQL Foundations**. If you edit only Lina's row, Omar still sees SQL Basics. The database now gives two different names for the same course.
-
-## How it works
-
-### After · Two linked tables
-
-To split the table, ask **what does each fact describe?**
-
-**The title describes the course.** Store it once in `courses`.
-
-| Course ID | Title |
+| Form | Simple rule |
 | --- | --- |
-| 10 | SQL Basics |
+| **1NF** | One value per cell. No lists in a column |
+| **2NF** | 1NF, and every other column depends on the **whole** key, not part of it |
+| **3NF** | 2NF, and columns depend **only** on the key, not on each other |
 
-**The score describes one student taking one course.** Store it with both IDs in `enrollments`.
+**Remember:** every column should describe the key, the whole key and nothing but the key.
 
-| Student ID | Course ID | Score |
-| --- | --- | --- |
-| 1 | 10 | 90 |
-| 2 | 10 | 75 |
+It prevents three problems:
 
-Course ID 10 links both enrollments to the same title. A `JOIN` follows that link when you display the class list.
-
-### The first three normal forms
-
-Each normal form adds a rule. Here each student can take a course once, so the enrollment [key](/databases/design/keys) is the pair of student and course IDs.
-
-| Form | Rule in this example | What it changes |
-| --- | --- | --- |
-| **1NF** | One value per field. | Give each enrollment a row instead of listing several course IDs in one cell. |
-| **2NF** | A detail must need the whole key. | The score needs both IDs. The title needs only the course ID, so move it to `courses`. |
-| **3NF** | A detail should describe the key directly. | A teacher's name depends on the teacher ID. Keep that ID on the course and the name in `instructors`. |
+- **Update:** you change a fact in one row and miss its other copies.
+- **Insert:** you can't save a fact until some other data exists.
+- **Delete:** you remove one row and lose an unrelated fact with it.
 
 ## Example
 
-Rename course 10. Only **one stored row** changes.
+This orders table repeats the customer's details.
 
-```sql
-UPDATE courses
-SET title = 'SQL Foundations'
-WHERE id = 10;
+| id | customer_name | customer_email | total |
+| --- | --- | --- | --- |
+| 1 | Sara | sara@example.com | 50 |
+| 2 | Sara | sara@example.com | 80 |
+
+If Sara changes her email, you must update every order. Move her details to their own table instead.
+
+```php title="Migration"
+Schema::create('customers', function (Blueprint $table) {
+    $table->id();
+    $table->string('name');
+    $table->string('email')->unique();
+});
+
+Schema::create('orders', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('customer_id')->constrained();
+    $table->decimal('total', 10, 2);
+});
 ```
 
-Both students now see the new title when you read the class list.
-
-| Student | Course | Score |
-| --- | --- | --- |
-| Lina | SQL Foundations | 90 |
-| Omar | SQL Foundations | 75 |
-
-<details>
-<summary className="cursor-pointer font-semibold">Show the PHP and SQLite example</summary>
-
-```php title="rename-course.php"
-<?php
-
-$db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON');
-$db->exec(<<<'SQL'
-    CREATE TABLE students (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
-    CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL REFERENCES students(id),
-        course_id INTEGER NOT NULL REFERENCES courses(id),
-        score INTEGER,
-        PRIMARY KEY (student_id, course_id)
-    );
-
-    INSERT INTO students VALUES (1, 'Lina'), (2, 'Omar');
-    INSERT INTO courses VALUES (10, 'SQL Basics');
-    INSERT INTO enrollments VALUES (1, 10, 90), (2, 10, 75);
-    UPDATE courses SET title = 'SQL Foundations' WHERE id = 10;
-    SQL);
-
-$rows = $db->query(<<<'SQL'
-    SELECT s.name, c.title, e.score
-    FROM enrollments AS e
-    JOIN students AS s ON s.id = e.student_id
-    JOIN courses AS c ON c.id = e.course_id
-    ORDER BY s.id
-    SQL);
-
-foreach ($rows as $row) {
-    echo "{$row['name']} | {$row['title']} | {$row['score']}\n";
-}
+```php title="Read them together"
+$orders = Order::with('customer')->get();
 ```
 
-```text title="Output"
-Lina | SQL Foundations | 90
-Omar | SQL Foundations | 75
-```
+Sara's email now lives in one row. One update fixes it for every order.
 
-</details>
+## When to use
 
-## Trade-offs
+- The data changes often and must stay correct.
+- You are designing the main tables of an app, such as users, orders and payments.
+- The same detail appears in many rows.
 
-| Task | Original table | Normalized tables |
-| --- | --- | --- |
-| Add a course with no students | No enrollment to put it in | Add a course row |
-| Remove the last enrollment | Lose the course details | Keep the course |
-| Read the class list | Read one table | Join the linked tables |
+## When not to use
 
-## Common mistakes
+- You need to keep a **snapshot**, such as the price at the time of an order. That isn't a duplicate.
+- The tables exist mainly for reports and rarely change.
+- You measured slow joins on an important page. Consider [denormalization](/databases/design/denormalization).
 
-- **Removing every repeated value.** Both students need course ID 10. Each copy records a different student's enrollment.
-- **Confusing a report with storage.** A title can appear on every line of a report even when the database stores it once.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Each fact is updated in one place | Reading needs more joins |
+| Less repeated data to store | More tables to understand |
+| Fewer contradictions in the data | Large reports can be slower |
 
 ## Quick recall
 
-<Recall q="The school adds a course description. Which table should hold it?">
+<Recall q="What is normalization?">
 
-`courses`. Every student taking the course sees the same description.
-
-</Recall>
-
-<Recall q="Why would storing the score on the course give the wrong answer?">
-
-A single score on course 10 couldn't represent both Lina's 90 and Omar's 75.
+Organizing data into related tables to reduce repeated data. Each fact is stored once.
 
 </Recall>
 
-<Recall q="Maya teaches five courses and changes her name. How many rows should you edit?">
+<Recall q="What do 1NF, 2NF and 3NF ask for?">
 
-One row in `instructors`. Each course links to Maya by her instructor ID.
+1NF: one value per cell. 2NF: every column depends on the whole key. 3NF: columns depend only on the key, not on each other.
+
+</Recall>
+
+<Recall q="What is the main drawback of normalization?">
+
+Reading related data needs more joins, which can slow down some queries.
+
+</Recall>
+
+<Recall q="How does normalization differ from denormalization?">
+
+Normalization removes copies to keep data correct. Denormalization adds copies on purpose to make reads faster.
 
 </Recall>

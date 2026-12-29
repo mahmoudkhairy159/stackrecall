@@ -1,6 +1,6 @@
 ---
 title: Keys
-description: Choose a stable way to identify a row, link it to other rows and prevent duplicates.
+description: Columns that identify a row or link it to a row in another table.
 icon: KeyRound
 level: beginner
 related:
@@ -10,143 +10,89 @@ related:
   - /databases/performance/indexes
 ---
 
-## In one line
+## Definition
 
-A **primary key** answers "Which row is this?" A **foreign key** answers "Which row does this point to?"
+A **key** is one or more columns used to identify a row or link it to another row. A **primary key** uniquely identifies each row in its table. A **foreign key** points to a row in another table.
 
-## Why it matters
+**Think of it as** a national ID number. Two people can share a name, but never an ID. Other forms write that number down to refer to you.
 
-Lina changes her email. The school still needs to find both of her courses. If each enrollment stores her email, every link has to change with it.
+## Key points
 
-Give Lina a stable student ID, `1`. The school can update her email once, and both enrollments still point to student 1.
+| Key | What it does |
+| --- | --- |
+| **Primary** | Identifies each row. Unique, never `NULL`, one per table |
+| **Foreign** | Links to a key in another table |
+| **Unique** | Blocks duplicate values in other columns, such as email |
+| **Composite** | Uses two or more columns together |
+| **Candidate** | Any minimal set of columns that could be the primary key |
+| **Natural** | Has a meaning outside the database, such as a country code |
+| **Surrogate** | Created only to identify the row, such as `id` |
 
-## How it works
-
-### Pick an identifier
-
-The school requires every student to have a different email. It also assigns a different ID to each student.
-
-| id | name | email |
-| --- | --- | --- |
-| 1 | Lina | lina@example.com |
-| 2 | Omar | omar@example.com |
-
-A **candidate key** is a minimal set of columns that always identifies one row. Minimal means you can't remove a column and keep that guarantee.
-
-- Both `id` and `email` qualify here. Either can identify a student on its own.
-- `name` happens to be unique today. The school allows another Lina, so it can't serve as a key.
-- The pair `(id, name)` is unique, but `id` already does the job. The pair isn't minimal.
-
-Choose one candidate as the **primary key**. The others are **alternate keys**. Here we choose `id` and keep `email` both required and unique.
-
-### Connect the tables
-
-| student_id | course_id | score |
-| --- | --- | --- |
-| 1 | 10 | 90 |
-| 1 | 20 | Pending |
-| 2 | 10 | 75 |
-
-Follow the first row. The two **foreign keys** point to student 1 (Lina) and course 10 (SQL Basics). Each ID can appear again. The **pair** identifies one enrollment because the school allows a student to join a given course only once.
-
-```sql
-PRIMARY KEY (student_id, course_id)
-```
-
-This is a **composite key**. It uses more than one column. A table can have one primary key even when that key contains several columns.
-
-### Tell the names apart
-
-| Question | Key types | Example |
-| --- | --- | --- |
-| What job does it do? | Primary or foreign | A student ID identifies a student and links enrollments to that student |
-| Where does it come from? | Natural or surrogate | Email has a use outside the database. The school assigns `id` just to identify the row |
-| How many columns? | Simple or composite | One student ID, or a student and course ID together |
-
-The same key can have several labels. `students.id` is a simple, surrogate primary key.
+- **A good primary key never changes.** Other tables depend on it.
+- **One key can have several labels.** `users.id` is both a primary key and a surrogate key.
 
 ## Example
 
-Lina is enrolled in courses 10 and 20. Watch what happens to both enrollments when she updates her email.
+Each user has an ID and a unique email. Each order belongs to one user.
 
-```php title="student-keys.php"
-<?php
+```php title="Migration"
+Schema::create('users', function (Blueprint $table) {
+    $table->id();                          // Primary key
+    $table->string('email')->unique();     // Unique key
+});
 
-declare(strict_types=1);
-
-$db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON');
-$db->exec(<<<'SQL'
-    CREATE TABLE students (
-        id INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE
-    );
-    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
-    CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL REFERENCES students(id),
-        course_id INTEGER NOT NULL REFERENCES courses(id),
-        PRIMARY KEY (student_id, course_id)
-    );
-    INSERT INTO students VALUES (1, 'Lina', 'lina@example.com');
-    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
-    INSERT INTO enrollments VALUES (1, 10), (1, 20);
-    SQL);
-
-$db->exec("UPDATE students SET email = 'lina.new@example.com' WHERE id = 1");
-
-$rows = $db->query(<<<'SQL'
-    SELECT e.course_id, s.id, s.email
-    FROM enrollments AS e
-    JOIN students AS s ON s.id = e.student_id
-    ORDER BY e.course_id
-    SQL);
-foreach ($rows as $row) {
-    echo "Course {$row['course_id']}, student {$row['id']}, {$row['email']}\n";
-}
+Schema::create('orders', function (Blueprint $table) {
+    $table->id();
+    $table->foreignId('user_id')->constrained(); // Foreign key to users.id
+});
 ```
 
-```text title="Output"
-Course 10, student 1, lina.new@example.com
-Course 20, student 1, lina.new@example.com
-```
+A user can change their email at any time. Their orders stay linked because they point to the ID.
 
-Only one row changed. Both results show the new email because the query follows `student_id` back to the same student. The [relationships example](/databases/design/relationships) starts from the other direction to list everyone in course 10.
+## When to use
 
-## Trade-offs
+- **Primary key:** in almost every table.
+- **Foreign key:** when a row belongs to a row in another table.
+- **Composite key:** when only the combination is unique, such as one user and one role.
+- **UUID or ULID as the ID:** when several systems create rows, or when IDs in URLs shouldn't be easy to guess.
 
-- A natural key can work well when it stays short, stable and unique. A surrogate key lets you change a business value such as an email without rewriting links.
-- A composite primary key enforces the rule directly. If you give each enrollment a separate `id`, keep `UNIQUE (student_id, course_id)` as well.
-- A generated number is compact. A UUID is larger but useful when separate systems need to create IDs independently.
+## When not to use
 
-## Common mistakes
+- **Don't use a value that can change** as the primary key, such as an email or phone number.
+- **Don't use a name** as a key. Two people can have the same one.
+- **Don't use a long composite key** if many tables must point to it. A single `id` is simpler.
 
-- **Assuming the name makes the link.** Calling a column `student_id` sets no rule. `REFERENCES students(id)` tells the database which values are valid.
-- **Forgetting optional links.** A single foreign key can be `NULL` if the column allows it. Use `NOT NULL` when the link is required.
-- **Using the same rule for retakes.** If a student can take the same course twice, identify the particular course offering or attempt too.
+## Pros and cons
+
+| Type | Pros | Cons |
+| --- | --- | --- |
+| **Auto-increment ID** | Small, fast and simple | Easy to guess |
+| **UUID** | Can be created anywhere | Larger and harder to read |
+| **Natural key** | Has a real meaning, needs no extra column | May change one day |
+| **Foreign key** | Blocks links to missing rows | Adds a check to writes |
 
 ## Quick recall
 
-<Recall q="Lina and Omar have different names. Why can't name be the primary key?">
+<Recall q="What is the difference between a primary key and a foreign key?">
 
-A second student named Lina is allowed. A key has to work for every valid row the school might add.
-
-</Recall>
-
-<Recall q="Why is (id, email) not a candidate key here?">
-
-Either column identifies a student by itself. The pair has an unnecessary column.
+A primary key identifies a row in its own table. A foreign key points to a row in another table.
 
 </Recall>
 
-<Recall q="Can student 1 enroll in courses 10 and 20 with a composite primary key?">
+<Recall q="What is the difference between a primary key and a unique key?">
 
-Yes. The pairs `(1, 10)` and `(1, 20)` are different. A second `(1, 10)` would fail.
+Both block duplicates. A table has only one primary key, and it can't be `NULL`. A table can have many unique keys, and most databases let them contain `NULL`.
 
 </Recall>
 
-<Recall q="The school introduces an enrollment ID. What still stops Lina from joining the same course twice?">
+<Recall q="What makes a good primary key?">
 
-A unique constraint on the student and course together. Two different enrollment IDs could otherwise describe the same pair.
+It is unique, always present and never changes.
+
+</Recall>
+
+<Recall q="What is the difference between a natural key and a surrogate key?">
+
+A natural key has a meaning in real life, such as a country code. A surrogate key exists only to identify the row, such as an automatic `id`.
 
 </Recall>

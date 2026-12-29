@@ -1,6 +1,6 @@
 ---
 title: Pagination
-description: Choose between numbered pages and a cursor, and see why tickets repeat or disappear when the list changes.
+description: Splitting a long list into small pages, using page numbers or a cursor.
 icon: BookOpen
 level: intermediate
 related:
@@ -10,229 +10,83 @@ related:
   - /laravel-performance/large-datasets
 ---
 
-## In one line
+## Definition
 
-**Offset counts. Keyset remembers.** Offset skips a number of rows. Keyset continues after the last row you saw.
+**Pagination** means splitting a long list of results into small pages and loading one page at a time.
 
-## Why it matters
+**Think of it as** reading a book. You can count pages from the cover to find your place, or you can use a bookmark.
 
-Customer 42 opens a help desk inbox. It shows three tickets at a time, newest first. Page 1 shows tickets 6, 5 and 4. Then the list changes before page 2 loads.
+## Key points
 
-| What happens | The list now | Page 2 with offset (skip 3) | Problem |
-| --- | --- | --- | --- |
-| Nothing | 6, 5, 4, 3, 2, 1 | 3, 2, 1 | None |
-| Ticket 7 arrives | 7, 6, 5, 4, 3, 2, 1 | **4**, 3, 2 | Ticket 4 appears twice |
-| Ticket 6 is deleted | 5, 4, 3, 2, 1 | 2, 1 | **Ticket 3 is never shown** |
+There are two main ways to paginate.
 
-Continue after ticket 4 instead and you get 3, 2, 1 every time. Offset has a second problem: the further you go, the more rows it must skip.
+- **Offset** counts from the start: "skip 40 rows, then give me 20."
+- **Keyset**, also called **cursor** pagination, continues from the last row: "give me 20 rows after this one."
 
-## How it works
+**Remember:** Offset counts. Keyset remembers.
 
-Imagine reading a long book. **Offset** counts pages from the cover each time you open it. If someone adds a page at the front, you land in the wrong place. **Keyset** uses a bookmark. You open the book there and read on.
-
-### Offset counts positions
-
-For page 2 of three tickets, skip three. For page 3, skip six. The formula is `(page - 1) * page_size`.
-
-```sql
-SELECT id, created_at FROM tickets
-WHERE customer_id = 42
-ORDER BY created_at DESC, id DESC
-LIMIT 3 OFFSET 3;
-```
-
-`LIMIT` caps the rows you **receive**. The database still walks past every row it skips.
-
-### Keyset keeps a bookmark
-
-The bookmark is called a **cursor**. It holds the sort values of the last row on the page. Suppose tickets 4 and 3 both arrived at 09:00. Page 1 ends at ticket 4, so save **both** its time and its ID.
-
-```sql
-SELECT id, created_at FROM tickets
-WHERE customer_id = 42
-  AND (created_at, id) < ('2026-02-01 09:00', 4)
-ORDER BY created_at DESC, id DESC
-LIMIT 3;
-```
-
-The pair means **an earlier time, or the same time with a smaller ID**. Ticket 3 qualifies even though its time is also 09:00. For the first page, leave out this condition.
-
-An [index](/databases/performance/indexes) on `(customer_id, created_at DESC, id DESC)` lets the database jump to the bookmark.
-
-### See what a deep page costs
-
-Here is one test on a table of 1,000,000 tickets (PostgreSQL 18). It pages through everyone's tickets, with an index on `(created_at DESC, id DESC)`. Your numbers will differ.
-
-| Method, halfway down the list | Index entries walked | Tickets returned |
-| --- | --- | --- |
-| `LIMIT 20 OFFSET 500000` | **500,020** | 20 |
-| Keyset with `LIMIT 20` | **20** | 20 |
-
-Offset gets slower on every page. In this test, keyset jumps straight to its place, so page 25,000 costs about the same as page 1.
-
-### Build a safe cursor
-
-**Memory tip.** Check your cursor in the **SUN**.
-
-| | Rule | In the inbox |
-| --- | --- | --- |
-| **S** | **Same order** every time | Every page sorts by `created_at DESC, id DESC` |
-| **U** | **Unique** tie-breaker | `id` decides between two tickets at 09:00 |
-| **N** | **Next** cursor from the last row | Save the time and ID of the last ticket shown |
-
-### Write the comparison another way
-
-The pair is short, and PostgreSQL uses an index well for it. MySQL may still read every earlier row, and SQL Server doesn't support pairs at all. This longer form means the same thing.
-
-```sql
-AND created_at <= '2026-02-01 09:00'
-AND (created_at < '2026-02-01 09:00' OR id < 4)
-```
-
-Read it aloud: nothing later than 09:00, and at 09:00 only smaller IDs. **Keep the first line.** It gives the index a clear place to start. With only an `OR` condition, PostgreSQL can walk past every earlier row, just like offset.
-
-Whichever form you use, check the [plan](/databases/performance/execution-plans) on a late page.
-
-### Know if there is another page
-
-Ask for **one extra row**. For a page of three, use `LIMIT 4`. If four rows come back, there is a next page. Show the first three, and take the cursor from the third.
-
-A total such as "page 2 of 25,000" needs a separate `COUNT(*)`. On a large list, that count can cost more than the page itself. Many inboxes only need a "Load more" button.
-
-### Go back a page
-
-Start from the **first** ticket on the current page and flip everything.
-
-```sql
-SELECT id, created_at FROM tickets
-WHERE customer_id = 42
-  AND (created_at, id) > ('2026-02-01 09:00', 3)
-ORDER BY created_at ASC, id ASC
-LIMIT 3;
-```
-
-This returns 4, 5, 6. Reverse the rows in your code to show 6, 5, 4.
-
-### Send the cursor through an API
-
-APIs usually encode the cursor as one string, such as `?cursor=eyJ0aW1l...`. Clients pass it back without reading it, so you can change its contents later.
-
-Encoding hides nothing and grants nothing. **Validate the cursor, and still filter by the signed-in customer.** Otherwise an edited cursor could cause errors, or a missing filter could show someone else's tickets.
-
-Laravel has a method for each style.
-
-| Method | Technique | What the user gets |
-| --- | --- | --- |
-| `paginate(20)` | Offset plus a total count | Page numbers and a total |
-| `simplePaginate(20)` | Offset without the count | Previous and Next |
-| `cursorPaginate(20)` | Keyset | Previous and Next |
-
-`simplePaginate` saves the count, but it still skips rows. `cursorPaginate` needs a unique order and sort columns without `NULL` values.
+Both need a fixed order. **Finish with a unique column such as `id`**, so rows with the same date always keep the same order.
 
 ## Example
 
-Load page 1, add a ticket, then load page 2 both ways. Each query asks for one extra row to learn whether more tickets follow.
+Laravel has three methods. Each one returns 20 tickets per page.
 
-```php title="ticket-pages.php"
-<?php
+```php title="Three ways to paginate"
+$query = Ticket::orderByDesc('created_at')->orderByDesc('id');
 
-declare(strict_types=1);
+// Offset, with page numbers and a total
+$tickets = $query->paginate(20);
 
-const PAGE_SIZE = 3;
+// Offset, with only Previous and Next
+$tickets = $query->simplePaginate(20);
 
-$db = new PDO('sqlite::memory:');
-$db->exec(<<<'SQL'
-    CREATE TABLE tickets (
-        id INTEGER PRIMARY KEY,
-        customer_id INTEGER NOT NULL,
-        created_at TEXT NOT NULL
-    );
-    CREATE INDEX inbox ON tickets (customer_id, created_at DESC, id DESC);
-    INSERT INTO tickets VALUES
-        (1, 42, '2026-02-01 07:00'), (2, 42, '2026-02-01 08:00'),
-        (3, 42, '2026-02-01 09:00'), (4, 42, '2026-02-01 09:00'),
-        (5, 42, '2026-02-01 10:00'), (6, 42, '2026-02-01 11:00');
-    SQL);
-
-/** Shows one page and returns its last ticket, which becomes the cursor. */
-function showPage(string $label, array $rows): array
-{
-    $page = array_slice($rows, 0, PAGE_SIZE);
-    $more = count($rows) > PAGE_SIZE ? 'yes' : 'no';
-    echo $label, ': ', implode(', ', array_column($page, 'id')), " | More? $more\n";
-
-    return $page[array_key_last($page)];
-}
-
-$base = 'SELECT id, created_at FROM tickets WHERE customer_id = 42';
-$order = ' ORDER BY created_at DESC, id DESC LIMIT ' . (PAGE_SIZE + 1);
-
-$cursor = showPage('Page 1', $db->query($base . $order)->fetchAll(PDO::FETCH_ASSOC));
-
-$db->exec("INSERT INTO tickets VALUES (7, 42, '2026-02-01 12:00')");
-
-$offset = $db->query($base . $order . ' OFFSET ' . PAGE_SIZE);
-showPage('Offset', $offset->fetchAll(PDO::FETCH_ASSOC));
-
-$keyset = $db->prepare($base . ' AND (created_at, id) < (?, ?)' . $order);
-$keyset->execute([$cursor['created_at'], $cursor['id']]);
-showPage('Keyset', $keyset->fetchAll(PDO::FETCH_ASSOC));
+// Keyset, with only Previous and Next
+$tickets = $query->cursorPaginate(20);
 ```
 
-```text title="Output"
-Page 1: 6, 5, 4 | More? yes
-Offset: 4, 3, 2 | More? yes
-Keyset: 3, 2, 1 | More? no
-```
+Use one of them. `paginate()` also runs a count query to get the total. `simplePaginate()` skips the count. `cursorPaginate()` skips the count and doesn't walk past earlier rows, if an index matches the order.
 
-Offset shows ticket 4 again. Keyset continues at ticket 3, even though it shares a time with ticket 4.
+## When to use
 
-## Trade-offs
+- **Any list that can keep growing**, such as tickets, orders or search results.
+- **Offset** for admin tables and small lists where people jump to a page number.
+- **Keyset** for infinite scroll, "Load more" buttons, APIs and very large tables.
 
-| Need | Better starting point |
-| --- | --- |
-| Jump straight to page 37 | Offset, because you can calculate the position |
-| A small admin table | Offset, because it is simple and the skips are short |
-| Keep loading older tickets | Keyset with a matching index |
-| Export a list exactly as it was | A [consistent snapshot](/databases/transactions/isolation-levels) across all the reads |
+## When not to use
 
-A cursor remembers a **position**. A snapshot preserves the **data** at one moment. If ticket 3 is deleted before page 2 loads, keyset won't bring it back.
+- **No pagination:** the list is short and will stay short, such as a list of countries.
+- **Not offset:** people go deep into a very large list, or new rows arrive all the time.
+- **Not keyset:** people need page numbers, or the list is sorted by a value that changes often.
 
-## Common mistakes
+## Pros and cons
 
-- **Sorting only by time.** Equal times leave the order uncertain, so rows can repeat or vanish. Add a unique tie-breaker for both methods.
-- **Saving only the time in the cursor.** `created_at < '09:00'` skips ticket 3, which arrived in the same minute.
-- **Sorting by a value that changes.** Editing a ticket moves it when you sort by `updated_at`. Prefer `created_at` for this inbox.
-- **Reusing a cursor after changing filters.** Start again from page 1 when the customer, status or sort order changes.
+| | Pros | Cons |
+| --- | --- | --- |
+| **Offset** | Simple. Can jump to any page. Can show a total | Later pages get slower. Rows can repeat or go missing when the list changes |
+| **Keyset** | Fast on every page with the right index. New rows don't shift the next page | No jump to page 10. Needs a unique order |
 
 ## Quick recall
 
-<Recall q="What is the one-line difference between offset and keyset?">
+<Recall q="What is pagination, and why do we use it?">
 
-**Offset counts. Keyset remembers.** Offset counts rows from the start. Keyset continues from a bookmark.
-
-</Recall>
-
-<Recall q="What does SUN remind you to check in a cursor?">
-
-**S**ame order every time, **U**nique tie-breaker, **N**ext cursor from the last row.
+Splitting a long list into small pages. It loads less data at a time, so pages are faster and use less memory.
 
 </Recall>
 
-<Recall q="You read page 1, then a ticket on it is deleted. What can offset do to page 2?">
+<Recall q="What is the difference between offset and keyset pagination?">
 
-Skip a ticket. Everything moves up one place, so the first ticket of the old page 2 is now on page 1, which you already read.
-
-</Recall>
-
-<Recall q="Why can returning 20 rows after skipping 500,000 be slow?">
-
-The database must walk past the 500,000 rows first. With a matching index, a cursor jumps to the right place.
+Offset counts and skips rows from the start. Keyset remembers the last row and continues after it.
 
 </Recall>
 
-<Recall q="How do you know there is a next page without counting everything?">
+<Recall q="Why does offset pagination get slower on later pages?">
 
-Ask for one row more than the page shows. If the extra row comes back, there is another page.
+The database must walk past every skipped row before it reaches the page you asked for.
+
+</Recall>
+
+<Recall q="When should you choose keyset over offset?">
+
+For large or busy lists that people read in order, such as an infinite scroll. Choose offset when they need page numbers.
 
 </Recall>

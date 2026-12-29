@@ -1,6 +1,6 @@
 ---
 title: Transactions and ACID
-description: Group related writes so a failed course transfer leaves the student in the original class.
+description: A group of database changes that all succeed together or all fail together.
 icon: ArrowLeftRight
 level: beginner
 related:
@@ -9,136 +9,85 @@ related:
   - /databases/design/constraints
 ---
 
-## In one line
+## Definition
 
-A **transaction** groups database changes into one decision. Commit the whole group or roll it back.
+A **transaction** is a group of database operations that runs as one unit. Either all of them succeed, or none of them do.
 
-## Why it matters
+**ACID** is the set of four guarantees that make transactions reliable: Atomicity, Consistency, Isolation and Durability.
 
-Lina wants to switch from SQL Basics to Web Design. The app removes her old enrollment, then tries to add the new one. What if the second step fails?
+**Think of it as** a bank transfer. Money must leave one account and arrive in the other. If the second step fails, the first must be undone.
 
-With **autocommit**, each successful statement outside an explicit transaction commits on its own. The first change can stick, leaving Lina in neither class. Both changes belong to **one decision** about her schedule.
+## Key points
 
-## How it works
+- **Commit** saves all the changes.
+- **Rollback** undoes all the changes.
 
-| Step | What it does | Course transfer |
+| Letter | Meaning | In simple words |
 | --- | --- | --- |
-| `BEGIN` | Start a transaction | Begin the switch |
-| Run the changes | Check each result | Remove the old enrollment and add the new one |
-| `COMMIT` | Save the changes together | Lina is in Web Design |
-| `ROLLBACK` | Undo the uncommitted changes | Lina keeps SQL Basics |
+| **A** | Atomicity | All or nothing |
+| **C** | Consistency | The data follows its rules before and after |
+| **I** | Isolation | Transactions running together don't get in each other's way |
+| **D** | Durability | Once saved, the change survives a crash |
 
-Commit and rollback are **alternative endings**. Use rollback if the transfer can't be completed.
-
-### What ACID means
-
-| Property | Question | In this transfer |
-| --- | --- | --- |
-| **A**tomicity | Can half a change stick? | Both steps succeed or both are undone. |
-| **C**onsistency | Do the rules still hold? | A foreign key blocks a transfer to a missing course. |
-| **I**solation | What can others see? | At Read Committed, other sessions can't see the unfinished switch. |
-| **D**urability | Will it survive a crash? | With durable settings, a committed transfer survives a restart. |
-
-**Memory tip.** Think of ACID as four questions. Is it complete? Is it valid? What can others see? Will it last?
-
-The database enforces the [constraints](/databases/design/constraints) you define. The app still has to check that Lina was in the original course. A `DELETE` statement can succeed while removing zero rows.
+How strong the isolation is depends on the [isolation level](/databases/transactions/isolation-levels).
 
 ## Example
 
-Lina starts in course 10. The first transfer asks for course 99, which doesn't exist. The second asks for course 20. Check her schedule after each attempt.
+Move 100 from one bank account to another.
 
-```php title="transfer.php"
-<?php
-
-declare(strict_types=1);
-
-$db = new PDO('sqlite::memory:');
-$db->exec('PRAGMA foreign_keys = ON');
-$db->exec(<<<'SQL'
-    CREATE TABLE courses (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
-    CREATE TABLE enrollments (
-        student_id INTEGER NOT NULL,
-        course_id INTEGER NOT NULL REFERENCES courses (id),
-        PRIMARY KEY (student_id, course_id)
-    );
-    INSERT INTO courses VALUES (10, 'SQL Basics'), (20, 'Web Design');
-    INSERT INTO enrollments VALUES (1, 10);
-    SQL);
-
-foreach ([99, 20] as $target) {
-    $db->beginTransaction();
-    try {
-        $removed = $db->exec(
-            'DELETE FROM enrollments WHERE student_id = 1 AND course_id = 10'
-        );
-        if ($removed !== 1) {
-            throw new RuntimeException('Original enrollment missing');
-        }
-
-        $db->prepare('INSERT INTO enrollments VALUES (1, ?)')->execute([$target]);
-        $db->commit();
-        $result = 'committed';
-    } catch (Throwable $error) {
-        if ($db->inTransaction()) {
-            $db->rollBack();
-        }
-        if (!($error instanceof PDOException) || $error->getCode() !== '23000') {
-            throw $error;
-        }
-        $result = 'rolled back';
-    }
-
-    $course = $db->query(<<<'SQL'
-        SELECT title FROM courses
-        JOIN enrollments ON course_id = courses.id
-        WHERE student_id = 1
-        SQL)->fetchColumn();
-    echo "Course $target: $result. Lina is in $course.\n";
-}
+```php title="Bank transfer"
+DB::transaction(function () use ($from, $to) {
+    $from->decrement('balance', 100);
+    $to->increment('balance', 100);
+});
 ```
 
-```text title="Output"
-Course 99: rolled back. Lina is in SQL Basics.
-Course 20: committed. Lina is in Web Design.
-```
+If anything inside throws an exception, Laravel rolls back both changes. If everything works, it commits them together.
 
-The foreign key rejects course 99. The rollback restores the row the app just deleted. That row is still there when the second transfer starts.
+A real transfer must also check the balance safely. See [locks](/databases/transactions/locks-and-deadlocks).
 
-This example uses an in-memory database to show commit and rollback. Its data disappears when the connection closes.
+## When to use
 
-## Trade-offs
+- Two or more writes must succeed or fail together.
+- You save a parent and its children, such as an order and its items.
+- You read a value, then change data based on it. You may also need a lock.
 
-- A single write often works with autocommit. Group several writes when they must succeed together.
-- Open transactions can hold [locks](/databases/transactions/locks-and-deadlocks). Ask Lina to confirm the switch before starting the transaction.
+## When not to use
 
-## Common mistakes
+- You only run one simple write. The database already treats it as all or nothing.
+- The work includes slow steps, such as calling an API. Do those outside the transaction.
+- You need to undo something outside the database. A rollback can't unsend an email.
 
-- **Assuming an error undoes everything.** Some errors cancel only one statement. Roll back the transaction if it's still open.
-- **Sending confirmation too early.** A rollback can't recall an email. Send it after commit, or save a notification job in the same transaction for later delivery.
-- **Mixing schema changes with enrollment changes.** In MySQL, `ALTER TABLE` can commit a transaction before the app is ready.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| No half-finished changes | Long transactions make others wait |
+| Errors are easy to undo | Adds some work for the database |
+| Saved data survives a crash | Covers only the database, not emails or APIs |
 
 ## Quick recall
 
-<Recall q="What goes wrong if the delete commits before the insert fails?">
+<Recall q="What is a database transaction?">
 
-Lina loses her original enrollment. A later rollback can't undo a change that already committed.
-
-</Recall>
-
-<Recall q="Which ACID properties protect Lina when she requests course 99?">
-
-**Consistency** relies on the foreign key to reject the unknown course. **Atomicity** lets the app undo the whole switch, including the delete.
+A group of operations that runs as one unit. All of them succeed, or none of them do.
 
 </Recall>
 
-<Recall q="The DELETE changed zero rows. Should the transfer continue?">
+<Recall q="What does ACID stand for?">
 
-No. A switch requires an existing enrollment. Check the affected row count before adding the new one.
+**A**tomicity (all or nothing), **C**onsistency (rules are kept), **I**solation (transactions don't disturb each other) and **D**urability (saved changes survive a crash).
 
 </Recall>
 
-<Recall q="Which property controls what another session can see during the switch?">
+<Recall q="What is the difference between commit and rollback?">
 
-**Isolation**. The [isolation level](/databases/transactions/isolation-levels) determines which changes that session can see.
+Commit saves every change in the transaction. Rollback undoes every change.
+
+</Recall>
+
+<Recall q="Why should transactions be short?">
+
+They can hold locks until they finish, so a long transaction makes other requests wait.
 
 </Recall>

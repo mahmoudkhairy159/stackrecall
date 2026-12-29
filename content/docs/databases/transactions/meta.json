@@ -1,6 +1,6 @@
 {
   "title": "Transactions",
-  "description": "Handle a failed course transfer, a changing class list and two requests for the last seat.",
+  "description": "Keep data correct when several changes happen together or at the same time.",
   "pages": [
     "transactions-and-acid",
     "isolation-levels",

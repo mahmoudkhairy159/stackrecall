@@ -1,6 +1,6 @@
 ---
 title: Query Optimization
-description: Use four steps to find a slow query, remove the work it doesn't need and check that the answer is still right.
+description: Getting the same answer from the database with less work and in less time.
 icon: Gauge
 level: intermediate
 related:
@@ -10,234 +10,92 @@ related:
   - /laravel-performance/finding-slow-code
 ---
 
-## In one line
+## Definition
 
-Query optimization means **getting the same answer with less work**, then measuring to prove it.
+**Query optimization** is the process of improving a query so it returns the same result faster and with less work.
 
-## Why it matters
+**Think of it as** shopping with a list. You make one trip and take only what you need, instead of driving back to the shop for each item.
 
-The help desk needs customer 42's tickets for **April 10 only**. It already has an [index](/databases/performance/indexes) on `(customer_id, created_at)`, but the page is still slow for customers with years of history.
+## Key points
 
-```sql
-SELECT id
-FROM tickets
-WHERE customer_id = 42
-  AND DATE(created_at) = '2026-04-10'
-ORDER BY created_at, id;
-```
+- **Shrink three things:** the rows you read, the columns you load and the trips to the database.
+- **Measure first.** A quick query that runs 1,000 times can cost more than one slow query.
+- **The answer must stay the same.** A faster query with wrong results is a bug.
 
-The index is fine. The query asks its question in a way that uses only half of it. A bigger server would do the same wasted work a little faster.
-
-## How it works
-
-**Memory tip.** To make a query fast, go **FAST**.
-
-| | Step | The question it answers |
-| --- | --- | --- |
-| **F** | **Find** the slow query | Which query costs us the most in total? |
-| **A** | **Ask** the plan | Where does the work go? |
-| **S** | **Shrink** the work | What can we stop reading, sending or repeating? |
-| **T** | **Test** the result | Is it still correct, and is it really faster? |
-
-### Find the slow query
-
-The slowest query isn't always the most expensive one. Look at the total.
-
-**Total time = time per call × number of calls**
-
-| Query | Time per call | Calls per hour | Total per hour |
-| --- | --- | --- | --- |
-| Monthly report | 2 s | 3 | 6 s |
-| Customer lookup | 5 ms | 10,000 | **50 s** |
-
-The lookup looks harmless, yet it costs eight times more. The report may still deserve a fix if someone is waiting for it.
-
-Let the database find these for you.
-
-- **MySQL:** the slow query log records statements that take longer than a limit you set. Lower the limit to catch quick queries that run often.
-- **PostgreSQL:** the `pg_stat_statements` extension adds up calls and time for each query shape.
-
-Save the SQL **with its real values**. Customer 42 may be slow while customer 17 is fine.
-
-### Ask the plan
-
-Run the query with [`EXPLAIN`](/databases/performance/execution-plans) before you change anything. You want the step that reads many rows and keeps few. For our query, the plan finds customer 42 with the index, then checks the date of **every ticket that customer ever opened**.
-
-### Shrink the work
-
-There are three things to shrink: **rows, columns and trips**.
-
-**1. Read fewer rows.** The index stores timestamps, but `DATE(created_at)` asks about the result of a function. The database can't jump to that result in the index. Leave the column alone and give the index a start and a stop.
-
-```sql
-SELECT id
-FROM tickets
-WHERE customer_id = 42
-  AND created_at >= '2026-04-10 00:00:00'
-  AND created_at <  '2026-04-11 00:00:00'
-ORDER BY created_at, id;
-```
-
-This is a **half-open range**. It includes the start and excludes the end, so each ticket belongs to exactly one day.
-
-| Timestamp | Keep it? | Reason |
-| --- | --- | --- |
-| Apr 9, 23:59:59 | No | Before the start |
-| Apr 10, 00:00:00 | Yes | At the start |
-| Apr 10, 23:59:59.500 | Yes | Still April 10 |
-| Apr 11, 00:00:00 | No | At the next day's start |
-
-Here is one test on a table of 1,000,000 tickets (PostgreSQL 18), where customer 42 owns 5,000. Your numbers will differ.
-
-| Filter | Tickets checked | Pages read | Tickets returned |
-| --- | --- | --- | --- |
-| `DATE(created_at) = ...` | 5,000 | 5,022 | 7 |
-| Half-open range | 7 | 10 | 7 |
-
-Both queries used **the same index**. A **page** is the block of data the database reads at once, 8 KB by default in PostgreSQL.
-
-In Laravel, `whereDate('created_at', ...)` also applies a function or cast to the column. For a large table, use two `where` conditions instead.
-
-**2. Send fewer columns.** The ticket list shows an ID and a status, so don't download every description.
-
-```sql
--- Before: sends every long description
-SELECT * FROM tickets WHERE customer_id = 42;
-
--- After: sends only what the page shows
-SELECT id, status FROM tickets WHERE customer_id = 42;
-```
-
-A shorter list can also let an index answer the query without visiting the table.
-
-**3. Make fewer trips.** Loading a list, then running one more query per row, is the [N+1 problem](/laravel-performance/n-plus-one-queries). Twenty tickets cost 21 trips.
-
-```sql
--- Before: repeated for each ticket on the page
-SELECT id, name FROM customers WHERE id = 42;
-SELECT id, name FROM customers WHERE id = 17;
-
--- After: one trip for all of them
-SELECT id, name FROM customers WHERE id IN (42, 17);
-```
-
-A join works too. Three more swaps are worth knowing.
-
-| Instead of | Try | Why |
-| --- | --- | --- |
-| Loading all tickets in PHP to count them | `COUNT(*)` | One number travels, not every row |
-| `COUNT(*) > 0` to see if any ticket exists | `EXISTS (...)` | It can stop at the first match |
-| `subject LIKE '%refund%'` on a big table | Full-text search, if you want whole words | An ordinary index has no starting point when the text begins with `%` |
-
-### Test the result
-
-1. **Is it the same answer?** Compare the IDs **and their order**, not only the number of rows. Include the edges, such as midnight and a customer with no tickets.
-2. **Is the data realistic?** Everything is fast with five rows. Use a production-sized table, and try both a small and a large customer.
-3. **Is the comparison fair?** The first run may read from disk, while the second finds the data in memory. Run each version several times and compare typical times.
-
-Change **one thing at a time**, or you won't know what helped.
-
-### Know when to stop
-
-Stop when the page meets its target. If the query already does little work but runs constantly with the same answer, consider [caching](/system-design/caching). Shrink first, because a cache only hides a slow query until the entry expires.
+**Remember FAST:** **F**ind the slow query, **A**sk the [execution plan](/databases/performance/execution-plans), **S**hrink the work, **T**est the result.
 
 ## Example
 
-Run both filters against the same SQLite index. All timestamps use UTC and the same text format. The answer must include the ticket at midnight on April 10 and exclude the one at midnight on April 11.
+This page shows 20 tickets with each customer's name. The first version makes 21 trips: one for the tickets, then one for each ticket's customer. This is the [N+1 problem](/laravel-performance/n-plus-one-queries).
 
-```php title="ticket-day.php"
-<?php
+```php title="Before: 21 queries"
+$tickets = Ticket::latest()->limit(20)->get();
 
-declare(strict_types=1);
-
-$db = new PDO('sqlite::memory:');
-$db->exec(<<<'SQL'
-    CREATE TABLE tickets (
-        id INTEGER PRIMARY KEY,
-        customer_id INTEGER NOT NULL,
-        created_at TEXT NOT NULL,
-        status TEXT NOT NULL
-    );
-    INSERT INTO tickets VALUES
-        (101, 42, '2026-04-09 18:30:00', 'closed'),
-        (102, 42, '2026-04-10 00:00:00', 'open'),
-        (103, 43, '2026-04-10 09:00:00', 'open'),
-        (104, 42, '2026-04-10 23:59:59', 'closed'),
-        (105, 42, '2026-04-11 00:00:00', 'open');
-    CREATE INDEX tickets_customer_time ON tickets (customer_id, created_at);
-    SQL);
-
-$filters = [
-    'Function' => "DATE(created_at) = '2026-04-10'",
-    'Range' => <<<'SQL'
-        created_at >= '2026-04-10 00:00:00'
-        AND created_at < '2026-04-11 00:00:00'
-        SQL,
-];
-
-foreach ($filters as $label => $filter) {
-    $sql = "SELECT id FROM tickets WHERE customer_id = 42
-            AND $filter ORDER BY created_at, id";
-    $ids = $db->query($sql)->fetchAll(PDO::FETCH_COLUMN);
-    echo $label, ': ', implode(', ', $ids), "\n";
+foreach ($tickets as $ticket) {
+    echo $ticket->customer->name; // Runs a query each time
 }
 ```
 
-```text title="Output"
-Function: 102, 104
-Range: 102, 104
+```php title="After: 2 queries"
+$tickets = Ticket::select('id', 'subject', 'customer_id')
+    ->with('customer:id,name')
+    ->latest()
+    ->limit(20)
+    ->get();
 ```
 
-The IDs and their order agree. Now compare what SQLite's `EXPLAIN QUERY PLAN` says about each search.
+`with()` loads all the customers in one trip. `select()` loads only the columns the page shows.
 
-| Filter | Index search conditions | Entries in that section |
+Other common fixes:
+
+| Instead of | Use | Why |
 | --- | --- | --- |
-| Function | `customer_id=?` | All four tickets for customer 42 |
-| Range | `customer_id=? AND created_at>? AND created_at<?` | Only tickets 102 and 104 |
+| `Ticket::all()->count()` | `Ticket::count()` | The database counts, so PHP loads no tickets |
+| `count() > 0` | `exists()` | Can stop at the first match |
+| `whereDate('created_at', $day)` | `where('created_at', '>=', $start)` and `where('created_at', '<', $end)` | Lets the database use an ordinary index on the date |
 
-Same answer, less work. That is the whole goal.
+## When to use
 
-## Trade-offs
+- A page or job is slow, and you measured that the database is the cause.
+- A query runs very often, even if each run is quick.
+- A table is growing and its queries get slower every month.
 
-- **Rewrite or add an index?** A rewrite costs nothing on writes, so try it first. An extra index uses storage and slows writes a little.
-- **Range or expression index?** The range reuses an ordinary index. If you can't change the query, some databases can index the expression itself.
-- **Join or batch lookup?** A join takes one trip but repeats the customer's details on every ticket row. A batch takes two trips and sends each customer once.
+## When not to use
 
-## Common mistakes
+- The query is already fast enough for its users.
+- You haven't measured. The slow part may be an API call or your PHP code.
+- The same answer is requested again and again. If the query is already efficient, [caching](/system-design/caching) may help more.
 
-- **Using `BETWEEN` with both midnights.** It includes both ends, so a ticket at exactly midnight appears in two daily reports.
-- **Ignoring time zones.** For a local day, find both local midnights and convert each to the storage time zone. A local day can last 23 or 25 hours.
-- **Seeing an index in the plan and stopping there.** The slow version used one too. Check how many rows it read.
-- **Fixing the query you suspect.** Measure first. The real cost is often a small query that runs all day.
+## Pros and cons
+
+| Pros | Cons |
+| --- | --- |
+| Faster pages without a bigger server | Takes time to measure and test |
+| Less load on the database | Optimized code can be harder to read |
+| Often needs only a small code change | A careless rewrite can change the result |
 
 ## Quick recall
+
+<Recall q="What is query optimization?">
+
+Improving a query so it returns the same result faster and with less work.
+
+</Recall>
+
+<Recall q="Which three things can you shrink in a query?">
+
+The rows it reads, the columns it loads and the number of trips to the database.
+
+</Recall>
+
+<Recall q="What is the N+1 problem, and how does Laravel solve it?">
+
+One query loads a list, then one more query runs for each item in it. Eager loading with `with()` loads the related rows together.
+
+</Recall>
 
 <Recall q="What does FAST stand for?">
 
 **F**ind the slow query, **A**sk the plan, **S**hrink the work, **T**est the result.
-
-</Recall>
-
-<Recall q="Query A takes 2 seconds and runs 3 times an hour. Query B takes 5 ms and runs 10,000 times. Which costs more?">
-
-Query B. It uses 50 seconds an hour, while A uses 6. Multiply the time per call by the number of calls.
-
-</Recall>
-
-<Recall q="Both queries use the same index. Why is the date range faster than DATE(created_at)?">
-
-The function version finds customer 42, then checks every ticket that customer has. The range also uses the date to jump to the right section.
-
-</Recall>
-
-<Recall q="Name the three things you can shrink.">
-
-Rows read, columns sent and trips to the database.
-
-</Recall>
-
-<Recall q="Your rewrite is faster and returns the same number of rows. Is it ready?">
-
-Not yet. Two different lists can have the same length. Compare the IDs and their order, and test with realistic data.
 
 </Recall>
