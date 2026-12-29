@@ -26,3 +26,18 @@ Only the request that successfully claims the seat can add an enrollment. Use a 
 The database may be reading every ticket to find a few matches. Read the [execution plan](/databases/performance/execution-plans), try an [index](/databases/performance/indexes) that matches the search, then [measure the difference](/databases/performance/query-optimization).
 
 </Recall>
+
+<Recall q="The help desk keeps growing. Which performance lesson do I need?">
+
+Start at the top and stop when the problem is solved. The last two add the most work to running the database, so leave them until you need them.
+
+| Problem | Lesson | Remember |
+| --- | --- | --- |
+| Finding a few rows takes too long | [Indexes](/databases/performance/indexes) | **ESR**: Equality, Sort, Range |
+| You don't know why a query is slow | [Execution plans](/databases/performance/execution-plans) | **ROWS**: Route, Order, Waste, Surprise |
+| A query does more work than it needs | [Query optimization](/databases/performance/query-optimization) | **FAST**: Find, Ask, Shrink, Test |
+| Later pages of a list are slow | [Pagination](/databases/performance/pagination) | Offset counts. Keyset remembers. |
+| Old data makes one table hard to manage | [Partitioning](/databases/performance/partitioning) | **CUT**: Common filter, Unwanted data, Table too big |
+| One server can't keep up | [Replication and sharding](/databases/performance/replication-and-sharding) | Copy for reads. Cut for writes. |
+
+</Recall>

@@ -1,6 +1,6 @@
 ---
 title: Partitioning
-description: See how a database routes tickets into monthly partitions and skips months a query cannot match.
+description: Split one big ticket table into monthly pieces, so queries can skip months and old data leaves in one step.
 icon: CalendarRange
 level: advanced
 related:
@@ -11,27 +11,31 @@ related:
 
 ## In one line
 
-Partitioning gives the app **one table to query** while the database stores groups of rows in separate pieces called **partitions**.
+Partitioning gives the app **one table to query** while the database stores its rows in separate pieces called **partitions**.
 
 ## Why it matters
 
-A help desk keeps years of tickets. Most reports ask about one month. The team also archives whole months of old tickets.
+A help desk keeps years of tickets. Most reports ask about one month, and the team removes whole months of old tickets.
 
-Imagine a filing cabinet with one drawer per month. To find February's tickets, open February's drawer. To find all open tickets, you may need to check every drawer.
+Imagine a filing cabinet with **one drawer per month**.
+
+- **To find February's tickets**, open one drawer and leave the rest shut.
+- **To remove January**, take out the whole drawer. You don't have to pull its tickets one by one.
+- **To find every open ticket**, you still check every drawer. The labels only tell you the month.
 
 ## How it works
 
 ### Pick the rule that places a row
 
-The **partition key** is the value the database uses to choose where a row belongs.
+The **partition key** is the column, or columns, that decide where a row belongs. The rule can take three forms.
 
-| Rule | How it groups rows | Example |
+| Rule | How it groups rows | Help desk example |
 | --- | --- | --- |
-| Range | Values between two boundaries | One month of `created_at` |
-| List | Named values | A group of support regions |
-| Hash | A calculation on the key chooses a group | Spread customer IDs across a fixed number of groups |
+| **Range** | Values between two boundaries | One month of `created_at` |
+| **List** | Named values | Support regions |
+| **Hash** | A calculation on the key picks a group | Customers spread over four groups |
 
-The help desk picks **range** because both reports and archiving work by month. In PostgreSQL, the parent table defines the rule and each partition defines its boundaries.
+The help desk picks range because its reports and its cleanup both work by month. In PostgreSQL, the parent table names the key and each partition sets its boundaries.
 
 ```sql
 CREATE TABLE tickets (
@@ -47,102 +51,202 @@ CREATE TABLE tickets_jan PARTITION OF tickets
 
 CREATE TABLE tickets_feb PARTITION OF tickets
     FOR VALUES FROM ('2026-02-01') TO ('2026-03-01');
+
+CREATE INDEX ON tickets (customer_id); -- Creates one index per partition.
 ```
 
-Each range **includes the start and excludes the end**. A ticket created at midnight on February 1 goes into February. The app inserts into `tickets`, and the database routes the row.
+Each range **includes the start and excludes the end**. A ticket created at midnight on February 1 goes into February.
 
-### Work out which pieces a query can skip
+For the other two rules, only the key and the boundaries change.
+
+```sql
+-- List: the parent uses PARTITION BY LIST (region)
+FOR VALUES IN ('north', 'south')
+
+-- Hash: the parent uses PARTITION BY HASH (customer_id)
+FOR VALUES WITH (MODULUS 4, REMAINDER 0)
+```
+
+### One rule, used twice
+
+The app only talks to `tickets`. The database uses the same rule to place new rows and to skip drawers when it reads.
+
+```mermaid
+flowchart TD
+  write["INSERT a ticket from Feb 9"] --> parent["tickets"]
+  read["SELECT tickets from February"] --> parent
+  parent -.->|"Skipped"| jan["tickets_jan"]
+  parent -->|"Used"| feb["tickets_feb"]
+```
+
+Skipping partitions that can't contain a match is called **partition pruning**.
+
+### Check which drawers were opened
+
+Ask PostgreSQL for the [execution plan](/databases/performance/execution-plans). These come from PostgreSQL 18 with about 81,000 tickets in the two months, trimmed to the lines that matter.
 
 ```sql
 SELECT COUNT(*) FROM tickets
-WHERE created_at >= '2026-02-01'
-  AND created_at <  '2026-03-01'
+WHERE created_at >= '2026-02-01' AND created_at < '2026-03-01'
   AND customer_id = 42;
 ```
 
-**Partition pruning** means skipping partitions the database can prove contain no matching rows. Here the date range rules out January. An [index](/databases/performance/indexes) on `customer_id` can then help find customer 42 inside February.
+```text title="With a date range"
+Aggregate
+  ->  Bitmap Heap Scan on tickets_feb
+        ->  Bitmap Index Scan on tickets_feb_customer_id_idx
+```
 
-Remove the date conditions and customer 42 could have tickets in either month. Check the [execution plan](/databases/performance/execution-plans) to see which partitions the database actually visits.
+January isn't in the plan at all. Now remove the dates and ask only for customer 42.
+
+```text title="Without a date"
+Aggregate
+  ->  Append
+        ->  Index Only Scan using tickets_jan_customer_id_idx on tickets_jan
+        ->  Index Only Scan using tickets_feb_customer_id_idx on tickets_feb
+```
+
+`Append` joins the results from several partitions. With five years of monthly data, this query would search 60 of them.
+
+The filter must also leave the key alone. `WHERE date_trunc('month', created_at) = '2026-02-01'` means the same month, but PostgreSQL opened **both** partitions. Compare the plain column with a range instead.
+
+### Partition or index?
+
+| | Partition | Index |
+| --- | --- | --- |
+| In the cabinet | Chooses the **drawer** | Finds the **folder** inside it |
+| Best at | Skipping or removing large groups | Finding a few rows |
+| Removing old rows | One step for the whole group | Must be updated as rows go |
+
+They work together. The date chose February, then the [index](/databases/performance/indexes) found customer 42 inside it.
+
+### Look after the drawers each month
+
+1. **Create** next month's partition before it is needed.
+2. **Detach** the oldest one. It becomes an ordinary table that `tickets` no longer includes.
+3. **Archive** that table if you must keep the data.
+4. **Drop** it once you're sure. This deletes its rows.
+
+```sql
+CREATE TABLE tickets_mar PARTITION OF tickets
+    FOR VALUES FROM ('2026-03-01') TO ('2026-04-01');
+
+ALTER TABLE tickets DETACH PARTITION tickets_jan;
+-- Archive tickets_jan here.
+DROP TABLE tickets_jan;
+```
+
+Compare that with `DELETE`. It removes January row by row, and PostgreSQL leaves the dead rows behind for a later cleanup called **vacuum**. Detaching and dropping avoid that work. They still need a brief but strong lock, so run them at a quiet time.
+
+### Should you partition?
+
+**Memory tip.** Before you cut a table into pieces, ask **CUT**.
+
+| | Question | For the help desk |
+| --- | --- | --- |
+| **C** | **Common filter?** Do most queries filter on the key? | Yes, reports ask for a month |
+| **U** | **Unwanted data leaves together?** Can you remove a whole piece at once? | Yes, a month at a time |
+| **T** | **Table too big?** Have you measured a problem that a good index can't fix? | Check this before you start |
+
+Three yes answers make a strong case. If the only problem is one slow customer search, start with an index.
 
 ## Example
 
-This PHP **simulation** uses arrays for the two drawers. It shows the choice of partitions, without setting up a database server or measuring query speed.
+This PHP **simulation** uses an array for each drawer. It shows the choice of drawers and doesn't measure database speed.
 
 ```php title="ticket-months.php"
 <?php
 
 declare(strict_types=1);
 
-$months = [];
+$months = ['2026-01' => [], '2026-02' => []];
+
 foreach ([
     [1, 42, '2026-01-31'],
     [2, 42, '2026-02-01'],
     [3, 17, '2026-02-09'],
     [4, 42, '2026-02-28'],
+    [5, 42, '2026-03-01'],
 ] as [$id, $customer, $date]) {
     $month = substr($date, 0, 7);
+    if (!isset($months[$month])) {
+        echo "Ticket $id rejected: no drawer for $month\n";
+        continue;
+    }
     $months[$month][$id] = $customer;
 }
 
+/** @param array<string, array<int, int>> $months Month => [ticket ID => customer ID] */
 function findTickets(array $months, int $customer, ?string $month): void
 {
-    $selected = $month === null ? $months : [$month => $months[$month]];
+    // Pruning: with a month, open one drawer. Without one, open them all.
+    $opened = $month === null ? $months : [$month => $months[$month]];
+
     $matches = [];
-    foreach ($selected as $tickets) {
-        foreach ($tickets as $id => $owner) {
-            if ($owner === $customer) {
-                $matches[] = $id;
-            }
-        }
+    foreach ($opened as $tickets) {
+        array_push($matches, ...array_keys($tickets, $customer, true));
     }
-    echo 'Months checked: ', count($selected), ' | Tickets: ', implode(', ', $matches), "\n";
+    echo 'Opened ', implode(' and ', array_keys($opened)), ' | Tickets: ', implode(', ', $matches), "\n";
 }
 
 findTickets($months, 42, '2026-02');
 findTickets($months, 42, null);
+
+unset($months['2026-01']); // Remove a whole drawer.
+findTickets($months, 42, null);
 ```
 
 ```text title="Output"
-Months checked: 1 | Tickets: 2, 4
-Months checked: 2 | Tickets: 1, 2, 4
+Ticket 5 rejected: no drawer for 2026-03
+Opened 2026-02 | Tickets: 2, 4
+Opened 2026-01 and 2026-02 | Tickets: 1, 2, 4
+Opened 2026-02 | Tickets: 2, 4
 ```
 
-The first search skips January entirely. It still checks ownership inside February, which is why ticket 3 stays out of the results.
+The first search never opens January. It still checks the customer inside February, which is why ticket 3 stays out.
 
 ## Trade-offs
 
-- **Archiving.** PostgreSQL can detach a whole month and keep it as a separate table. Dropping the partition deletes its data. Both operations can require locks.
-- **Uniqueness.** A primary or unique key on this PostgreSQL parent must include `created_at`. The pair `(id, created_at)` allows the same ID at two different times. Check whether your app needs globally unique IDs.
-- **Portability.** Rules differ by database. For example, MySQL 8.4 partitioned InnoDB tables cannot have foreign keys or be referenced by them.
+- **Faster cleanup, more upkeep.** Removing a month is easy, but something must create the next one on time.
+- **Uniqueness.** In PostgreSQL and MySQL, a primary or unique key must include the partition key's columns. `PRIMARY KEY (id, created_at)` allows the same `id` at two different times, so the ID alone is no longer guaranteed unique.
+- **Different rules in each database.** For example, partitioned InnoDB tables in MySQL 8.4 can't have foreign keys or be referenced by them.
+- **Changing your mind.** PostgreSQL can't switch an ordinary table to a partitioned one in place. You create a new partitioned table and migrate the data.
 
 ## Common mistakes
 
-- **Partitioning before measuring.** If most queries ask for one customer across all dates, try a customer index first.
-- **Creating too many pieces.** Daily partitions add planning and maintenance work. Choose a size that matches your queries and retention policy.
-- **Missing the next month.** With only the two partitions above, a March insert fails. Create upcoming partitions in advance or plan for a default partition.
+- **Partitioning before measuring.** If most queries ask for one customer across all dates, monthly drawers mean more places to look. Try an index first.
+- **Creating too many pieces.** Daily partitions add planning and maintenance work. Choose a size that matches your queries and how you remove data.
+- **Forgetting next month.** Without a March partition, PostgreSQL refuses the ticket with `no partition of relation "tickets" found for row`.
+- **Treating the default partition as the fix.** `PARTITION OF tickets DEFAULT` catches rows with no other home. But once it holds a March ticket, creating `tickets_mar` fails until you move that row out. Use it as a safety net and check that it stays empty.
 
 ## Quick recall
 
 <Recall q="Which partition takes a ticket created at midnight on February 1?">
 
-February. January's upper boundary is excluded, and February's lower boundary is included.
+February. January's end is excluded, and February's start is included.
 
 </Recall>
 
-<Recall q="Can a monthly partition rule skip January for a query that only asks for open tickets?">
+<Recall q="A query asks for all open tickets. Can monthly partitions skip January?">
 
-No. An open ticket could have been created in January. A date filter can rule that month out.
-
-</Recall>
-
-<Recall q="How can pruning and an index help the same query?">
-
-Pruning chooses the drawers to open. An index helps find the right rows inside those drawers.
+No. An open ticket could have been created in January. Only a filter on `created_at` can rule that month out.
 
 </Recall>
 
-<Recall q="Why might the help desk detach an old partition before dropping it?">
+<Recall q="How do a partition and an index help the same query?">
 
-Detaching leaves the rows available in a separate table for archiving or checking. Dropping the table removes those rows.
+The partition chooses the drawer. The index finds the right folder inside it.
+
+</Recall>
+
+<Recall q="What does CUT ask before you partition a table?">
+
+**C**ommon filter? **U**nwanted data leaves together? **T**able too big for a good index to be enough?
+
+</Recall>
+
+<Recall q="Why detach an old month before dropping it?">
+
+Detaching keeps its rows in a separate table, so you can archive or check them. Dropping deletes them. Both avoid a slow row-by-row `DELETE`.
 
 </Recall>

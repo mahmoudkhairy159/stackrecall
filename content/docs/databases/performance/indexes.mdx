@@ -1,6 +1,6 @@
 ---
 title: Indexes
-description: See how the order of columns in an index helps the database find a customer's tickets and return them in time order.
+description: See how an index finds a customer's tickets quickly, how to order its columns with ESR and when it can't help.
 icon: TableOfContents
 level: intermediate
 related:
@@ -11,11 +11,11 @@ related:
 
 ## In one line
 
-An index gives the database **a way to find matching rows** without checking every row in a table.
+An index is **a sorted list that points to rows**, so the database can jump to the matches without checking the whole table.
 
 ## Why it matters
 
-A help desk has millions of tickets. An agent wants customer 42's tickets from April 10 onward, oldest first.
+A help desk has a million tickets. An agent wants customer 42's tickets from April 10 onward, oldest first.
 
 ```sql
 SELECT id, created_at, status
@@ -24,20 +24,36 @@ WHERE customer_id = 42 AND created_at >= '2026-04-10 00:00:00'
 ORDER BY created_at;
 ```
 
-Without a useful index, the database may check every ticket, keep the few that match and sort them. What if it could open customer 42's section at April 10 and read forward?
+Here is one test on a table of 1,000,000 tickets (PostgreSQL 18), where customer 42 owns 5,000. Your numbers will differ.
+
+| | Tickets checked | Pages read | Tickets returned |
+| --- | --- | --- | --- |
+| No useful index | 1,000,000 | 33,334 | 557 |
+| Index on customer and time | 557 | 562 | 557 |
+
+A **page** is the block of data a database reads at once, 8 kB in PostgreSQL. The answer is the same. The index removed the wasted reading.
 
 ## How it works
 
 ### Find the starting point
 
-A **B-tree** index keeps entries in order. Think of a book index. Look up a topic, then follow the page numbers to the text. A database uses a tree of pages to find the first relevant entry, then reads nearby entries in order.
+Think of the index at the back of a book. The topics are sorted, so you find yours quickly and follow the page number to the text.
+
+Most database indexes are **B-trees**. The database starts at the root page, follows a few signposts down to a leaf page, then reads the sorted entries from there.
 
 ```sql
 CREATE INDEX tickets_customer_time
 ON tickets (customer_id, created_at);
 ```
 
-This is a **composite index** because it uses more than one column. It groups tickets by customer first, then sorts each customer's entries by time.
+```mermaid
+flowchart TD
+  root["Root page"] --> early["Leaf · customers 1–41"]
+  root --> match["Leaf · customers 42–50"]
+  match -->|"First match"| ticket["Ticket 102 in the table"]
+```
+
+This is a **composite index** because it uses more than one column. It sorts by customer first, then by time within each customer.
 
 | Customer | Created | Ticket | For this query |
 | --- | --- | --- | --- |
@@ -47,41 +63,96 @@ This is a **composite index** because it uses more than one column. It groups ti
 | 42 | Apr 11, 00:00 | 105 | Keep |
 | 43 | Apr 10, 09:00 | 103 | **Stop here** |
 
-Notice that ticket 103 comes after 105. The date order starts over for each customer. That's why the same index works differently for different questions.
+Ticket 103 comes after 105, although it is older. The dates start over for each customer.
+
+### Read an index from the left
+
+A phone book sorted by last name, then first name, is great for finding "Hassan, Lina". It is little help for finding everyone called Lina. A composite index works the same way.
+
+| What you ask for | How `(customer_id, created_at)` helps |
+| --- | --- |
+| All tickets for customer 42 | Their entries are together |
+| Customer 42 since April 10 | Start at that date within the customer's entries |
+| Customer 42 in time order | The entries are already in that order |
+| Everyone since April 10 | Little help, because the dates start over for each customer |
+
+This is the **leftmost prefix** rule: use the columns from the left without skipping one. The order of conditions in `WHERE` doesn't matter. The order of columns in the index does.
+
+Some databases, including PostgreSQL 18 and MySQL 8, can sometimes skip over a first column that has only a few different values. This is called a **skip scan**. Don't count on it for a column like `customer_id`.
 
 ### Choose the column order
 
-A **leftmost prefix** is an unbroken sequence of columns from the start of an index. The more of that sequence you can narrow down, the smaller the section you usually need to read.
+**Memory tip.** Remember **ESR**.
 
-| What you ask for | How this index helps |
-| --- | --- |
-| All tickets for customer 42 | Their entries are together |
-| Customer 42 since April 10 | Start at the date within that customer's entries |
-| Customer 42 in time order | The entries are already in that order |
-| Everyone since April 10 | The date range starts in a different place for each customer |
+| | Put here | Example |
+| --- | --- | --- |
+| **E** | **Equality** columns, matched with `=` | `customer_id = 42` |
+| **S** | **Sort** columns, from `ORDER BY` | `ORDER BY created_at` |
+| **R** | **Range** columns, matched with `>`, `<` or `BETWEEN` | `priority > 3` |
 
-For this query, put the exact match first and the range second. Reversing the **index columns** would put all recent tickets together, mixing customers. Reversing the conditions in `WHERE` leaves the index unchanged.
+In our first query, `created_at` is both the sort and the range, so one column does both jobs.
 
-If an index starts with `(customer_id, status, created_at)`, dates restart for every status too. That order suits a query for **one customer's open tickets**. For all statuses, the database may need several searches or an extra sort.
+Now an agent wants customer 42's open tickets, newest first.
 
-### Decide whether to fetch the row
-
-Imagine the index has two leaf pages. The **root** directs the search to a range of customers. A **leaf** holds the entries for that range. Follow customer 42 to the first matching ticket.
-
-```mermaid
-flowchart TD
-  root["Root page"] --> early["Leaf · customers 1–41"]
-  root --> match["Leaf · customers 42–50"]
-  match -->|"First match"| ticket["Ticket 102 in the table"]
+```sql
+SELECT id FROM tickets
+WHERE customer_id = 42 AND status = 'open'
+ORDER BY created_at DESC
+LIMIT 20;
 ```
 
-The index gives us the ticket's time. To read its `status`, SQLite follows the entry to ticket 102 in the table.
+There are two equality columns and one sort column, so ESR suggests this index.
 
-A **covering index** contains all the values a particular query needs. If we added `status` as the last index column, SQLite could answer this query from the index alone. In the table below, `id` is the row identifier, which SQLite already stores in the index.
+```sql
+CREATE INDEX tickets_customer_status_time
+ON tickets (customer_id, status, created_at);
+```
+
+In the same test, both indexes gave the right 20 tickets.
+
+| Index | Entries visited to find 20 tickets |
+| --- | --- |
+| `(customer_id, created_at)` | 1,084, because closed tickets must be checked and skipped |
+| `(customer_id, status, created_at)` | 20 |
+
+The database reads the index backward for "newest first", so you don't need a separate descending index here.
+
+Why does the sort come before the range? After a range such as `priority > 3`, entries are ordered by priority first, so the database must sort them again by time. **ESR is a guide, not a law.** If the range keeps only a handful of rows, putting it earlier and sorting those few can win. Check the [execution plan](/databases/performance/execution-plans).
+
+### Avoid the trip to the table
+
+An index entry has the customer and the time. To read the `status`, the database must follow the pointer to the ticket's row.
+
+A **covering index** holds every value the query needs, so the database can skip that trip. In the test, asking only for `created_at` read 7 pages, while adding `status` read 562. PostgreSQL may still visit the table for recently changed rows.
+
+### Know the kinds of index
+
+| Kind | What it does | Help desk use |
+| --- | --- | --- |
+| Primary key | Identifies each row | Open ticket 102 |
+| Unique | Finds rows and rejects duplicates | One account per email |
+| Composite | Sorts by several columns | One customer's tickets by time |
+| Covering | Answers a query without the table | A list that shows only times |
+| Partial | Indexes only some rows | Open tickets only |
+| Expression | Indexes a calculated value | Search by `LOWER(email)` |
+
+One index can be several of these. PostgreSQL and SQLite support partial indexes. MySQL doesn't.
+
+### Know when an index can't help
+
+| What gets in the way | Example | What to try |
+| --- | --- | --- |
+| The first column is missing | Only `created_at >= ...` | An index that starts with `created_at` |
+| A function hides the column | `DATE(created_at) = '2026-04-10'` | A [date range](/databases/performance/query-optimization) or an expression index |
+| The text starts with a wildcard | `subject LIKE '%refund%'` | Full-text search, which finds words and needs a different query |
+| The types differ | In MySQL, a text `phone` compared with the number `5550100` | Pass the value as text |
+| Most rows match | `status = 'closed'` | Nothing. Reading the table is cheaper |
+
+The last row was true in the test. About 98% of tickets were closed, and PostgreSQL ignored an index on `status` for that search.
 
 ## Example
 
-This SQLite example runs the same query before and after adding the index. Both runs should give the same ticket list. The next lesson shows how to check the [execution plan](/databases/performance/execution-plans) to see what work changed.
+This SQLite example runs the same query before and after adding the index. An index changes the work, never the answer.
 
 ```php title="tickets.php"
 <?php
@@ -132,15 +203,31 @@ Ticket 101 is too early. Ticket 103 belongs to another customer. Ticket 105 qual
 
 ## Trade-offs
 
-- An index can save work on reads. It also takes disk space, and writes must maintain its entries.
-- A wider index can cover more queries but costs more to store. Add columns for a measured need.
-- When most tickets match, scanning the table may cost less than looking up many rows individually.
+Every index speeds up some reads and **adds work to writes**. Adding a ticket also adds an entry to each index, except a partial index that leaves it out.
+
+| In the test | Size |
+| --- | --- |
+| The `tickets` table | 260 MB |
+| Index on `(customer_id, created_at)` | 30 MB |
+| Partial index on `(created_at)`, open tickets only | 456 kB |
+
+The partial index is tiny because only about 2% of tickets are open.
+
+```sql
+CREATE INDEX tickets_open_time
+ON tickets (created_at)
+WHERE status = 'open';
+```
+
+- **Remove what you don't use.** `(customer_id)` is usually redundant once you have `(customer_id, created_at)`. For unused indexes, check `idx_scan` in PostgreSQL's `pg_stat_user_indexes`, or `sys.schema_unused_indexes` in MySQL. Look over a full business cycle, check every replica because each server counts its own reads, and keep unique indexes that enforce a rule.
+- **Know your engine.** In MySQL InnoDB, the table itself is stored in primary key order. Every other index stores the primary key as its pointer, so a long primary key makes them all bigger.
 
 ## Common mistakes
 
-- **Choosing an index from a column name alone.** Look at the filters and the requested order together.
-- **Assuming the second column is useless on its own.** Some databases can try a separate search for each leading value. This is called a *skip scan*. Check the plan before relying on it.
-- **Dropping `ORDER BY` because the index is sorted.** Only `ORDER BY` requests a result order. Add a unique tie-breaker such as `id` when [paging through results](/databases/performance/pagination).
+- **Adding one index per column.** Three separate indexes rarely replace one composite index that matches the query.
+- **Assuming foreign keys are indexed.** PostgreSQL doesn't index the referencing column, such as `tickets.customer_id`. MySQL InnoDB creates an index if none fits.
+- **Dropping `ORDER BY` because the index is sorted.** Only `ORDER BY` guarantees the order. Add a unique tie-breaker such as `id` when [paging through results](/databases/performance/pagination).
+- **Building an index on a busy table without a plan.** In PostgreSQL, a plain `CREATE INDEX` blocks writes until it finishes. `CREATE INDEX CONCURRENTLY` takes longer but lets writes continue.
 
 ## Quick recall
 
@@ -150,20 +237,26 @@ Customer ID comes first. All of customer 42's entries appear before customer 43'
 
 </Recall>
 
-<Recall q="Which index would you test for a daily report across all customers?">
+<Recall q="What does ESR stand for, and what does it help you choose?">
 
-One starting with `created_at`. That puts the day's entries together across customers.
-
-</Recall>
-
-<Recall q="An index on customer and time covers a query. You add status to SELECT. What changes?">
-
-If the index lacks `status`, the database must fetch that value elsewhere. The index can still help locate the rows.
+**E**quality, **S**ort, **R**ange. It suggests the order of columns in a composite index.
 
 </Recall>
 
-<Recall q="Why might a database choose a scan when an index exists?">
+<Recall q="Which index fits one customer's open tickets, newest first?">
 
-On a small table or when most rows match, reading the table directly can be cheaper.
+`(customer_id, status, created_at)`. The two equality columns come first, then the sort column.
+
+</Recall>
+
+<Recall q="The index starts with customer_id. Will it help a daily report across all customers?">
+
+Not much. The day's entries are scattered across customers. Test an index that starts with `created_at`.
+
+</Recall>
+
+<Recall q="Why might a database scan the table when an index exists?">
+
+The table is small, or most rows match. Reading everything once is then cheaper than following many pointers.
 
 </Recall>
