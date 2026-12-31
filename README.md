@@ -1,6 +1,6 @@
 # StackRecall
 
-Software topics, written to be restudied. **[Read them online](https://mahmoudkhairy159.github.io/stackrecall/)**
+Software topics, written to be restudied. **[Read them online](https://commitserve.com/)**
 
 Each topic explains why it matters, how it works and where it goes wrong, with a worked example. It ends with questions to test what you still remember.
 
@@ -16,7 +16,7 @@ bun run new solid/open-closed
 This creates `content/docs/solid/open-closed.mdx` from a template. Replace every `TODO`, then:
 
 ```bash
-bun run dev      # http://localhost:3000/stackrecall
+bun run dev      # http://localhost:3000
 bun run check
 ```
 

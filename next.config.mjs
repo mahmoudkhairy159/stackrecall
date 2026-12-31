@@ -2,8 +2,9 @@ import { createMDX } from 'fumadocs-mdx/next';
 
 const withMDX = createMDX();
 
-// GitHub Pages serves a project site from /<repo-name>.
-const basePath = '/stackrecall';
+// Served at the domain root (commitserve.com). GitHub Pages compatibility was
+// dropped when the site moved to its own domain — no basePath needed.
+const basePath = '';
 
 /** @type {import('next').NextConfig} */
 const config = {
